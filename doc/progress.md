@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-11-30 — Fly plan; deny.toml allows wildcard paths of private crates
+
+`doc/wasm-workers/plan-fly.md`: the plan for epic #343 (Wasm workers on one Fly machine). `deny.toml` sets `allow-wildcard-paths = true`: the private `bpmnkit-fuzz` uses versionless path deps, which kept main red under bosun's cargo-deny gate.
+
 ## 2026-11-28 — deny.toml: main green under bosun's cargo-deny gate
 
 `deny.toml` allows `BSD-2-Clause` (`arrayref`) and `OFL-1.1` (bundled fonts) and ignores RUSTSEC-2026-0543/0555 (chrono and chrono-tz unmaintained, no safe upgrade; `bpmnkit-feel` depends on both, a migration is its own task). The setup merge ran cargo-deny with the base's (missing) config, so it fell back to defaults.

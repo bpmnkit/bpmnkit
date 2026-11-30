@@ -21,6 +21,8 @@ allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "ISC", "Zlib", "CDL
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
+# Path deps of private (publish = false) crates, e.g. bpmnkit-fuzz, carry no version.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
