@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-01 — check that workspace imports are declared or built first
+
+`scripts/check-test-deps.mjs` fails when a package's `tests/` or `src/` import a `@bpmnkit/*` workspace package that it neither declares nor builds first via `test.dependsOn: ["<pkg>#build"]` in its `turbo.json`. Runs in `pnpm lint` (bosun's lint gate), `pnpm check` and CI; it would have caught #350 in under a second (#352).
+
 ## 2026-12-01 — flow tests build the engine first
 
 `packages/flow/turbo.json`: `test` depends on `@bpmnkit/engine#build`, as patterns does since #357. `tests/flow.test.ts` and `tests/loop.test.ts` import `@bpmnkit/engine`, which flow does not declare, so bosun's bare `turbo test` on main ran them before the engine was built (main red, #350).
