@@ -1336,3 +1336,116 @@ describe("decimal FEEL numbers", () => {
 		expect(instance.variables_snapshot.sum).toBe(0.3)
 	})
 })
+
+// ── Inclusive gateway join (#340) ─────────────────────────────────────────────
+
+describe("inclusive gateway join", () => {
+	// fork → a (job "a") / b (job "b") → join → end; conditions pick the branches.
+	const body = `
+  <bpmn:inclusiveGateway id="fork"/>
+  ${job("a", "a")}
+  ${job("b", "b")}
+  <bpmn:inclusiveGateway id="join"/>
+  ${flow("fa", "fork", "a", "= takeA")}
+  ${flow("fb", "fork", "b", "= takeB")}
+  ${flow("ja", "a", "join")}
+  ${flow("jb", "b", "join")}`
+	const xml = `<bpmn:process id="p" isExecutable="true">
+  <bpmn:startEvent id="start"/>${body}
+  <bpmn:endEvent id="end"/>
+  ${flow("f1", "start", "fork")}
+  ${flow("f2", "join", "end")}
+</bpmn:process>`
+
+	const completeAll = (engine: Engine) => {
+		engine.registerJobWorker("a", (j) => j.complete())
+		engine.registerJobWorker("b", (j) => j.complete())
+	}
+	const count = (events: ProcessEvent[], id: string) =>
+		entered(events).filter((e) => e === id).length
+
+	it("joins both branches into one token", async () => {
+		const { instance, events } = run(xml, "p", { takeA: true, takeB: true }, completeAll)
+		await flush()
+		expect(instance.state).toBe("completed")
+		expect(count(events, "join")).toBe(1)
+		expect(count(events, "end")).toBe(1)
+	})
+
+	it("fires without waiting when only one branch was taken", async () => {
+		const { instance, events } = run(xml, "p", { takeA: true, takeB: false }, completeAll)
+		await flush()
+		expect(instance.state).toBe("completed")
+		expect(entered(events)).not.toContain("b")
+		expect(count(events, "end")).toBe(1)
+	})
+
+	it("waits while a task on another taken branch is still running", async () => {
+		let jobs: Job[] = []
+		const { instance, events } = run(xml, "p", { takeA: true, takeB: true }, (engine) => {
+			engine.registerJobWorker("a", (j) => j.complete())
+			jobs = holdJobs(engine, "b")
+		})
+		await flush()
+		expect(instance.waitingJoins).toEqual(["join"])
+		expect(entered(events)).not.toContain("end")
+		expect(instance.state).toBe("active")
+		jobs[0]?.complete()
+		await flush()
+		expect(instance.state).toBe("completed")
+		expect(instance.waitingJoins).toEqual([])
+		expect(count(events, "join")).toBe(1)
+		expect(count(events, "end")).toBe(1)
+	})
+
+	it("fires once per wave in a loop", async () => {
+		const loop = `<bpmn:process id="p" isExecutable="true">
+  <bpmn:startEvent id="start"/>
+  <bpmn:exclusiveGateway id="merge"/>${body}
+  <bpmn:exclusiveGateway id="again" default="out"/>
+  <bpmn:endEvent id="end"/>
+  ${flow("f1", "start", "merge")}
+  ${flow("f2", "merge", "fork")}
+  ${flow("f3", "join", "again")}
+  ${flow("back", "again", "merge", "= n &lt; 2")}
+  ${flow("out", "again", "end")}
+</bpmn:process>`
+		const { instance, events } = run(loop, "p", { takeA: true, takeB: true, n: 0 }, (engine) => {
+			engine.registerJobWorker("a", (j) => j.complete({ n: (j.variables.n as number) + 1 }))
+			engine.registerJobWorker("b", (j) => j.complete())
+		})
+		await flush()
+		await flush()
+		expect(instance.state).toBe("completed")
+		expect(count(events, "join")).toBe(2)
+		expect(count(events, "end")).toBe(1)
+	})
+
+	it("joins inside a sub-process", async () => {
+		const nested = `<bpmn:process id="p" isExecutable="true">
+  <bpmn:startEvent id="start"/>
+  <bpmn:subProcess id="sub">
+    <bpmn:startEvent id="subStart"/>${body}
+    <bpmn:endEvent id="subEnd"/>
+    ${flow("s1", "subStart", "fork")}
+    ${flow("s2", "join", "subEnd")}
+  </bpmn:subProcess>
+  <bpmn:endEvent id="end"/>
+  ${flow("f1", "start", "sub")}
+  ${flow("f2", "sub", "end")}
+</bpmn:process>`
+		let jobs: Job[] = []
+		const { instance, events } = run(nested, "p", { takeA: true, takeB: true }, (engine) => {
+			engine.registerJobWorker("a", (j) => j.complete())
+			jobs = holdJobs(engine, "b")
+		})
+		await flush()
+		expect(instance.waitingJoins).toEqual(["join"])
+		expect(entered(events)).not.toContain("subEnd")
+		jobs[0]?.complete()
+		await flush()
+		expect(instance.state).toBe("completed")
+		expect(count(events, "subEnd")).toBe(1)
+		expect(count(events, "end")).toBe(1)
+	})
+})
