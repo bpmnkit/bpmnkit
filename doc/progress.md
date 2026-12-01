@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-01 — bosun test gate installs the wasm toolchain
+
+bosun's nightly/push run on main runs every gate; its TS test gate builds `@bpmnkit/reebe-wasm`, which needs wasm-pack and the wasm32 target that bosun's workflow lacks. `scripts/bosun-test-gate.sh` installs them (same pin as `ci.yml`) when missing, then runs `turbo test`.
+
 ## 2026-11-30 — Fly plan; deny.toml allows wildcard paths of private crates
 
 `doc/wasm-workers/plan-fly.md`: the plan for epic #343 (Wasm workers on one Fly machine). `deny.toml` sets `allow-wildcard-paths = true`: the private `bpmnkit-fuzz` uses versionless path deps, which kept main red under bosun's cargo-deny gate.
