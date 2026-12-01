@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-01 — patterns tests build the engine first
+
+`packages/patterns/turbo.json`: `test` depends on `@bpmnkit/engine#build`. Three pattern tests import `@bpmnkit/engine/testing/vitest`, but patterns does not declare the engine, so a bare `turbo test` (bosun's gate on main) ran them before the engine was built; `ci.yml` builds everything first and hid it.
+
 ## 2026-12-01 — bosun test gate installs the wasm toolchain
 
 bosun's nightly/push run on main runs every gate; its TS test gate builds `@bpmnkit/reebe-wasm`, which needs wasm-pack and the wasm32 target that bosun's workflow lacks. `scripts/bosun-test-gate.sh` installs them (same pin as `ci.yml`) when missing, then runs `turbo test`.
