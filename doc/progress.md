@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-01 — bosun test gate builds the workspace before testing
+
+`scripts/bosun-test-gate.sh` runs `turbo build` for the whole workspace, then `turbo test`, as `ci.yml` does. `@bpmnkit/flow` tests also import `@bpmnkit/engine` without declaring it (like `patterns`, #357), so fixing per package would go on; building first ends the class. The script now always adds the wasm32 target, prints `wasm-pack --version` and removes its temp dir.
+
 ## 2026-12-01 — patterns tests build the engine first
 
 `packages/patterns/turbo.json`: `test` depends on `@bpmnkit/engine#build`. Three pattern tests import `@bpmnkit/engine/testing/vitest`, but patterns does not declare the engine, so a bare `turbo test` (bosun's gate on main) ran them before the engine was built; `ci.yml` builds everything first and hid it.
