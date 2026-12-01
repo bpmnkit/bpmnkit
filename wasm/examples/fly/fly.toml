@@ -1,0 +1,46 @@
+# One machine: reebe (REST 8080), builder API (8787) and the worker host, see start.sh.
+# Deploy with deploy.sh (build context is the repo root).
+app = "bpmnkit-wasm"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[mounts]
+  source = "bpmnkit_data"
+  destination = "/data"
+
+[[services]]
+  # Builder API; every endpoint but /healthz needs the bearer token.
+  protocol = "tcp"
+  internal_port = 8787
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]
+
+  [[services.http_checks]]
+    path = "/healthz"
+    method = "get"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10m" # --warm builds the dependency set before the listener binds
+
+[[services]]
+  # Reebe REST (Camunda 8 compatible /v2/*).
+  protocol = "tcp"
+  internal_port = 8080
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[services.ports]]
+    port = 8443
+    handlers = ["tls", "http"]
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "4gb"

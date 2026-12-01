@@ -27,7 +27,7 @@ bpmnkit-wasm-builder <command> [options]
   keygen [--key FILE] [--pub FILE]          new ed25519 key pair as hex (default key.hex, pub.hex)
 
 endpoints: POST /check, POST /builds -> {id}, GET /builds/{id}, GET /builds/{id}/events (NDJSON),
-           GET /healthz";
+           GET /healthz (no auth) -> `ok <version>`";
 
 #[derive(Default)]
 struct Opts {
