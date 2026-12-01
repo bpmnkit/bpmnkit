@@ -8,14 +8,19 @@
 //! assert_eq!(evaluate("x * 3 + 1", &ctx).unwrap(), Value::from(7));
 //! ```
 //!
-//! Numbers are exact decimals (28 significant digits), contexts keep insertion
+//! Numbers are DMN Decimal128, as Camunda 8 computes them ([`Decimal`]: 34
+//! significant digits, rounded half-even; `sqrt`, `exp`, `log` and fractional
+//! powers in float64), contexts keep insertion
 //! order, and evaluation never fails: like FEEL, an invalid operation yields
 //! `null`. Only parsing reports errors. [`evaluate_with_diagnostics`] also
 //! says why a result became null, as FEEL-Scala's suppressed failures do.
 
 pub mod ast;
 mod builtins;
+mod decimal;
 mod evaluator;
+pub use evaluator::MAX_ITERATIONS;
+mod format;
 mod lexer;
 mod ops;
 mod parser;
@@ -26,8 +31,9 @@ use std::cell::RefCell;
 use std::fmt;
 use std::sync::Arc;
 
+pub use decimal::{Decimal, DecimalError, RoundingStrategy};
+pub use format::format;
 pub use parser::{ParseError, ParseOptions};
-pub use rust_decimal::Decimal;
 pub use value::{
     Context, Date, DateTime, DaysTimeDuration, Function, Range, Time, Value, YearsMonthsDuration,
 };
@@ -63,6 +69,9 @@ pub enum WarningKind {
     FunctionInvocationFailure,
     NotComparable,
     InvalidType,
+    /// A range or `for`/`some`/`every` went past `MAX_ITERATIONS`. bpmnkit's
+    /// own bound; FEEL-Scala has no counterpart.
+    IterationLimitExceeded,
 }
 
 impl WarningKind {
@@ -74,6 +83,7 @@ impl WarningKind {
             WarningKind::FunctionInvocationFailure => "FUNCTION_INVOCATION_FAILURE",
             WarningKind::NotComparable => "NOT_COMPARABLE",
             WarningKind::InvalidType => "INVALID_TYPE",
+            WarningKind::IterationLimitExceeded => "ITERATION_LIMIT_EXCEEDED",
         }
     }
 }
@@ -168,6 +178,11 @@ impl Expression {
         &self.ast
     }
 
+    /// FEEL source that parses back to this expression, as `formatFeel` prints it.
+    pub fn format(&self) -> String {
+        format::format(&self.ast)
+    }
+
     pub fn evaluate(&self, context: &Context) -> Value {
         evaluator::evaluate_root(&self.ast, context, None, None)
     }
@@ -184,6 +199,11 @@ impl Expression {
 }
 
 impl UnaryTests {
+    /// FEEL source that parses back to these tests, as `formatFeel` prints them.
+    pub fn format(&self) -> String {
+        format::format(&self.ast)
+    }
+
     /// Whether `input` satisfies the tests.
     pub fn test(&self, input: &Value, context: &Context) -> bool {
         evaluator::test_unary(&self.ast, input, context, None)

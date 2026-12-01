@@ -11,9 +11,8 @@ use super::BuiltinFn;
 use crate::ops::number_to_string;
 use crate::temporal::{date_to_epoch_days, format_date, format_time, zone_offset_seconds};
 use crate::value::{Context, Time, Value};
+use crate::Decimal;
 use regex::{Captures, Regex, RegexBuilder};
-use rust_decimal::prelude::ToPrimitive;
-use rust_decimal::Decimal;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -98,16 +97,18 @@ fn substring(args: &[Value]) -> Value {
     };
     let chars: Vec<char> = s.chars().collect();
     let len = chars.len();
+    // Camunda truncates the start (and length) to an integer: a start in (0, 1) is 0.
+    let start = start.trunc();
     // 1-based over characters; a negative start counts back from the end.
-    let idx = if *start > Decimal::ZERO {
-        *start - Decimal::ONE
+    let idx = if start > Decimal::ZERO {
+        start - Decimal::ONE
     } else {
-        (Decimal::from(len) + *start).max(Decimal::ZERO)
+        (Decimal::from(len) + start).max(Decimal::ZERO)
     };
     let from = slice_bound(idx, len);
     let to = match args.get(2) {
         None | Some(Value::Null) => len,
-        Some(Value::Number(l)) => slice_bound(idx + *l, len),
+        Some(Value::Number(l)) => slice_bound(idx + l.trunc(), len),
         Some(_) => return Value::Null,
     };
     Value::String(chars[from.min(to)..to].iter().collect())
@@ -486,7 +487,7 @@ fn encode_base64(bytes: &[u8]) -> String {
 /// Decodes padded base64, or `None` when the text is not base64.
 fn decode_base64(s: &str) -> Option<Vec<u8>> {
     let b = s.as_bytes();
-    if b.len() % 4 != 0 {
+    if !b.len().is_multiple_of(4) {
         return None;
     }
     let pad = b.iter().rev().take_while(|&&c| c == b'=').count();
@@ -529,7 +530,7 @@ fn json_string(s: &str) -> String {
 }
 
 /// A value's JSON text, or `None` for one JSON has no form for (a function, a range).
-fn json_text(v: &Value) -> Option<String> {
+pub(crate) fn json_text(v: &Value) -> Option<String> {
     Some(match v {
         Value::Null => "null".to_owned(),
         Value::Boolean(b) => b.to_string(),
@@ -707,7 +708,7 @@ impl JsonParser<'_> {
         } else {
             Decimal::from_str(text).ok()
         };
-        // Beyond a decimal's 28 digits JSON.parse would have used a float too.
+        // Out of a decimal's exponent range JSON.parse would have used a float too.
         exact
             .or_else(|| {
                 text.parse::<f64>()
@@ -781,10 +782,8 @@ impl JsonParser<'_> {
     }
 }
 
-fn from_json(args: &[Value]) -> Value {
-    let Some(text) = str_arg(args, 0) else {
-        return Value::Null;
-    };
+/// Parses JSON text into a value (numbers exact, key order kept); `None` if it is not JSON.
+pub(crate) fn parse_json_text(text: &str) -> Option<Value> {
     let mut p = JsonParser {
         s: text,
         i: 0,
@@ -792,10 +791,13 @@ fn from_json(args: &[Value]) -> Value {
     };
     let value = p.value();
     p.skip_ws();
-    match value {
-        Some(v) if p.i == text.len() => v,
-        _ => Value::Null,
-    }
+    value.filter(|_| p.i == text.len())
+}
+
+fn from_json(args: &[Value]) -> Value {
+    str_arg(args, 0)
+        .and_then(parse_json_text)
+        .unwrap_or(Value::Null)
 }
 
 #[cfg(test)]

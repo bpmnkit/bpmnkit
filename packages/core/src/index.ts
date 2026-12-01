@@ -58,6 +58,10 @@ export type { ExportOptions } from "./bpmn/index.js"
 export { stripCamunda8 } from "./bpmn/strip-camunda8.js"
 export type { DroppedCamunda8Item, StripCamunda8Result } from "./bpmn/strip-camunda8.js"
 export { applyAutoLayout } from "./bpmn/auto-layout.js"
+export { placeNewShapes } from "./bpmn/place-new-shapes.js"
+export { makeRoom } from "./bpmn/make-room.js"
+export type { MakeRoomResult } from "./bpmn/make-room.js"
+export type { PlaceNewShapesOptions, PlaceNewShapesResult } from "./bpmn/place-new-shapes.js"
 export { diffSemantics, projectSemantics, semanticHash } from "./bpmn/semantic-hash.js"
 export type { JsonValue, SemanticDiff, SemanticProjection } from "./bpmn/semantic-hash.js"
 export { extractProcessContract, generateProcessTypes } from "./bpmn/process-types.js"
@@ -141,6 +145,17 @@ export type {
 	CamundaCompatVersion,
 } from "./bpmn/camunda-compat-data.js"
 export { diffDiagram } from "./bpmn/diagram-diff.js"
+export { diffBpmn } from "./bpmn/bpmn-diff.js"
+export { diffToSvg, renderDiffHtml } from "./bpmn/diff-html.js"
+export type { DiffHtmlOptions } from "./bpmn/diff-html.js"
+export type {
+	BpmnChangeKind,
+	BpmnDiff,
+	BpmnDiffSummary,
+	BpmnElementChange,
+	BpmnFieldChange,
+	BpmnGeometry,
+} from "./bpmn/bpmn-diff.js"
 export {
 	exportPreserving,
 	exportPreservingResult,
@@ -159,11 +174,25 @@ export { checkDiCompleteness } from "./bpmn/di-check.js"
 export type { DiCompleteness } from "./bpmn/di-check.js"
 export { planeForElement, listPlaneElementIds } from "./bpmn/di-planes.js"
 export { DiagramBuilder, ProcessBuilder } from "./bpmn/bpmn-builder.js"
+export {
+	allLanes,
+	assignLane,
+	collaborationProblems,
+	laneForNewNode,
+	laneOf,
+	laneProblems,
+	leafLanes,
+	messageEndProblem,
+	pinPrimaryProcess,
+	primaryProcess,
+} from "./bpmn/swimlanes.js"
 export type {
 	BranchBuilder,
 	BuildOptions,
 	BuildGateOptions,
 	SendTaskOptions,
+	DeclaredLaneOptions,
+	LaneOptions,
 	MessageFlowOptions,
 	ParticipantOptions,
 	DiagramMessageOptions,
@@ -310,6 +339,8 @@ export type {
 } from "./dmn/index.js"
 export { Form, compactifyForm, expandForm } from "./form/index.js"
 export { lintForm } from "./form/lint.js"
+export { attachUserTaskForms, parseFormFields } from "./form/user-task-forms.js"
+export type { UserTaskFormsOptions, UserTaskFormsResult } from "./form/user-task-forms.js"
 export { lintDmn } from "./dmn/lint.js"
 export type { CheckFinding, CheckSeverity } from "./check-finding.js"
 export type { CompactForm, CompactFormField } from "./form/index.js"
@@ -321,6 +352,20 @@ export type {
 	CheckboxOptions,
 	ChecklistOptions,
 	GroupOptions,
+	NumberOptions,
+	DatetimeOptions,
+	TaglistOptions,
+	ButtonOptions,
+	DynamicListOptions,
+	IframeOptions,
+	ImageOptions,
+	TableOptions,
+	HtmlOptions,
+	SeparatorOptions,
+	SpacerOptions,
+	ExpressionOptions,
+	FilepickerOptions,
+	DocumentPreviewOptions,
 } from "./form/form-builder.js"
 export type {
 	FormComponent,
@@ -460,9 +505,12 @@ export { compactify, expand } from "./bpmn/compact.js"
 export { createCompactStream } from "./bpmn/compact-stream.js"
 export type { CompactStream, CompactStreamOptions } from "./bpmn/compact-stream.js"
 export {
+	MESSAGE_LINE,
+	POOL_LINE,
 	PROCESS_TEXT_GUIDE,
 	conditionOrLabel,
 	createProcessTextStream,
+	nameFromId,
 	parseProcessText,
 } from "./bpmn/process-text.js"
 export type {
@@ -479,6 +527,7 @@ export type { DeltaFlow, DeltaNode, ProcessDelta } from "./bpmn/process-delta.js
 export {
 	writableCondition,
 	writableLabel,
+	writableMessageLabel,
 	writableName,
 	writeProcessText,
 } from "./bpmn/process-text-writer.js"
@@ -524,8 +573,18 @@ export type {
 } from "./bpmn/camunda7/migrate.js"
 export { translateJuelToFeel } from "./bpmn/camunda7/juel.js"
 export type { JuelToFeelOptions, JuelToFeelResult } from "./bpmn/camunda7/juel.js"
-export { exportSvg } from "./bpmn/svg.js"
-export type { SvgExportOptions } from "./bpmn/svg.js"
+export { exportSvg, exportSvgDetailed } from "./bpmn/svg.js"
+export type {
+	SvgElementKind,
+	SvgExportOptions,
+	SvgExportResult,
+	SvgGeometry,
+	SvgRenderedElement,
+	SvgThemeColors,
+	SvgWarning,
+} from "./bpmn/svg.js"
+export { exportDrdSvg, exportDecisionTableSvg } from "./dmn/svg.js"
+export type { DecisionTableSvgOptions, DmnSvgOptions } from "./dmn/svg.js"
 export {
 	buildProcessDocumentation,
 	documentationToDocx,
@@ -553,7 +612,10 @@ export type {
 	CompactDiagram,
 	CompactElement,
 	CompactFlow,
+	CompactLane,
+	CompactMessageFlow,
 	CompactNote,
+	CompactParticipant,
 	CompactProcess,
 	ExpandOptions,
 } from "./bpmn/compact.js"

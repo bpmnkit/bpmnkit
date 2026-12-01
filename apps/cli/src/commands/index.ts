@@ -19,6 +19,7 @@ import {
 	getXmlCmd,
 	renderBpmnCmd,
 } from "./bpmn.js"
+import { buildGroup } from "./build.js"
 import { checkGroup } from "./check.js"
 import { completionGroup } from "./completion.js"
 import { connectorGroup } from "./connector.js"
@@ -26,6 +27,7 @@ import { deployGroup } from "./deploy.js"
 import { devGroup } from "./dev.js"
 import { diffGroup } from "./diff.js"
 import { docGroup } from "./doc.js"
+import { exportGroup } from "./export.js"
 import { generateGroup } from "./generate.js"
 import { lintGroup } from "./lint.js"
 import { migrateGroup } from "./migrate.js"
@@ -82,7 +84,7 @@ const sortedOtherGroups = [
 const workerGroup: CommandGroup = {
 	name: "worker",
 	description:
-		"Run job workers — auto-complete (casen worker <type>) or start scaffolded workers (casen worker start)",
+		"Run job workers — auto-complete (bpmnkit worker <type>) or start scaffolded workers (bpmnkit worker start)",
 	commands: [workerCmd, workerStartCmd],
 }
 
@@ -91,11 +93,13 @@ export const pinnedGroups: CommandGroup[] = [
 	agentGroup,
 	agentCardGroup,
 	askGroup,
+	buildGroup,
 	checkGroup,
 	deployGroup,
 	devGroup,
 	diffGroup,
 	docGroup,
+	exportGroup,
 	generateGroup,
 	lintGroup,
 	migrateGroup,

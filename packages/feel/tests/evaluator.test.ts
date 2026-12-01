@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest"
-import { evaluate, evaluateUnaryTests } from "../src/evaluator.js"
+import { MAX_ITERATIONS, evaluate, evaluateUnaryTests } from "../src/evaluator.js"
 import type { EvalContext } from "../src/evaluator.js"
 import { parseExpression, parseUnaryTests } from "../src/parser.js"
-import type { FeelValue } from "../src/types.js"
+import { toJs } from "../src/types.js"
 
-function eval_(input: string, vars: Record<string, FeelValue> = {}): FeelValue {
+/** Evaluates, with FEEL numbers taken out as JS numbers so results compare with plain literals. */
+function eval_(input: string, vars: Record<string, unknown> = {}): unknown {
 	const { ast } = parseExpression(input)
 	if (!ast) return null
-	return evaluate(ast, { vars })
+	return toJs(evaluate(ast, { vars }))
 }
 
-function evalUT(input: string, inputVal: FeelValue, vars: Record<string, FeelValue> = {}): boolean {
+function evalUT(input: string, inputVal: unknown, vars: Record<string, unknown> = {}): boolean {
 	const { ast } = parseUnaryTests(input)
 	if (!ast) return false
 	return evaluateUnaryTests(ast, inputVal, { vars, input: inputVal })
@@ -265,6 +266,35 @@ describe("evaluate", () => {
 			const result = eval_('date("2021-01-15") + duration("P1Y")')
 			expect(result).toMatchObject({ type: "date", year: 2022, month: 1, day: 15 })
 		})
+
+		// Regression (nightly fuzz): the fraction was added at epoch magnitude (~1.7e9 s), where
+		// float64 keeps only ~1e-7 s, giving 25.40000009536743.
+		it("keeps a date-time's fractional seconds exact when adding a duration", () => {
+			const result = eval_('string(@"2023-12-31T23:59:59" + 0.001 * @"P1D")')
+			expect(result).toBe("2024-01-01T00:01:25.4")
+			expect(eval_('string(@"2024-01-01T00:00:00.75" - @"PT1.5S")')).toBe("2023-12-31T23:59:59.25")
+			expect(eval_('string(@"2024-01-01T00:00:59.9+01:00" + @"PT0.2S")')).toBe(
+				"2024-01-01T00:01:00.1+01:00",
+			)
+		})
+
+		// Regression (nightly fuzz): float `% 60` of 9919843.2 s gave 43.19999999925494 S.
+		it("splits a scaled duration's seconds exactly", () => {
+			expect(eval_('string(76.542 * @"PT36H")')).toBe("P114DT19H30M43.2S")
+			expect(eval_('string(@"PT0.1S" + @"PT0.2S")')).toBe("PT0.3S")
+			expect(eval_('string(@"PT0.3S" - @"PT0.1S")')).toBe("PT0.2S")
+			expect(eval_('string(@"PT0.0000001S")')).toBe("PT0.0000001S")
+			expect(eval_('string(-@"PT1M0.5S")')).toBe("-PT1M0.5S")
+			expect(String(eval_('(@"P1DT2H3M4.3S" * 3).seconds'))).toBe("12.9")
+			expect(String(eval_('(-1.1 * @"PT1M0.1S").seconds'))).toBe("-6.11")
+		})
+
+		it("keeps fractional seconds exact in time and date-time differences", () => {
+			expect(eval_('string(@"2020-01-01T00:00:00.3" - @"2020-01-01T00:00:00.1")')).toBe("PT0.2S")
+			expect(eval_('string(@"00:00:00.3" - @"23:00:00.1")')).toBe("-PT22H59M59.8S")
+			expect(eval_('string(@"10:00:00.1" + @"PT0.2S")')).toBe("10:00:00.3")
+			expect(eval_('string(@"10:00:00.1" - @"PT240H0.2S")')).toBe("09:59:59.9")
+		})
 	})
 
 	describe("instance of", () => {
@@ -290,7 +320,7 @@ describe("evaluate", () => {
 			const { ast: fnAst } = parseExpression("function(x) x * 2")
 			if (!fnAst) throw new Error("parse failed")
 			const fnVal = evaluate(fnAst, { vars: {} })
-			expect(evaluate(ast, { vars: { double: fnVal } })).toBe(6)
+			expect(toJs(evaluate(ast, { vars: { double: fnVal } }))).toBe(6)
 		})
 	})
 })
@@ -382,9 +412,19 @@ describe("boolean input entries and shadowed built-ins", () => {
 
 // Found by differential fuzzing against bpmnkit-feel (crates/bpmnkit-fuzz).
 describe("fuzz regressions", () => {
+	it("list contains compares lists and contexts by value, like index of (fuzz 45770517923)", () => {
+		expect(eval_('list contains([[]], (0)[""])')).toBe(true)
+		expect(eval_("list contains([[1]], [1])")).toBe(true)
+		expect(eval_("list contains([{a: 1}], {a: 1})")).toBe(true)
+		expect(eval_('list contains([@"2024-01-01"], date("2024-01-01"))')).toBe(true)
+		expect(eval_("list contains([[1]], [2])")).toBe(false)
+		expect(eval_("list contains([1.0], 1)")).toBe(true)
+	})
+
 	it("a power that is not a finite number is null", () => {
 		expect(eval_("(-8) ** (1/3)")).toBeNull()
-		expect(eval_("10 ** 400")).toBeNull()
+		// An integer power is exact in Decimal128, as in feel-scala, so 10 ** 400 is a number.
+		expect(eval_("string(10 ** 400)")).toBe(`1${"0".repeat(400)}`)
 		expect(eval_("0 ** -1")).toBeNull()
 		// The NaN no longer reaches the comparison, which sees null.
 		expect(eval_('"" = -2 ** -0.1')).toBe(false)
@@ -413,6 +453,27 @@ describe("fuzz regressions", () => {
 		expect(eval_("union([{a: 1}], [{a: 1}], [1, 1])")).toEqual([{ a: 1 }, 1])
 	})
 
+	it("stops at MAX_ITERATIONS: a bigger range or for/some/every is null (fuzz 45751539260)", () => {
+		expect(MAX_ITERATIONS).toBe(1_000_000)
+		// Up to the limit, and combinations that only pass it while iterating, do ~1M steps:
+		// no wall-clock bound, as shared CI runners are an order of magnitude slower.
+		expect(eval_("count(for x in 1..1000000 return x)")).toBe(1000000)
+		expect(eval_("count(for x in 1..1000, y in 1..1000 return 1)")).toBe(1000000)
+		expect(eval_("for x in 1..1000, y in 1..1001 return 1")).toBeNull()
+		expect(eval_("every x in 1..1001, y in 1..1000 satisfies x > 0")).toBeNull()
+	}, 60_000)
+
+	it("refuses a range past MAX_ITERATIONS before stepping through it", () => {
+		const start = Date.now()
+		expect(eval_("for x in 1..1000001 return x")).toBeNull()
+		expect(eval_("for x in 0..-1000000 return x")).toBeNull()
+		expect(eval_('for x in (-16..-332.36 ** 3) return ctx.a + " " + string(82)')).toBeNull()
+		expect(eval_("some x in 1..2000000 satisfies x > 5")).toBeNull()
+		expect(eval_('for d in @"2000-01-01"..@"5000-01-01" return d')).toBeNull()
+		// Each is refused from the span alone (a few ms here); stepping would take minutes.
+		expect(Date.now() - start).toBeLessThan(5000)
+	})
+
 	it("a long for is linear: partial is bound only when the body reads it", () => {
 		const start = Date.now()
 		expect(eval_("count(for x in 1..200000 return x)")).toBe(200000)
@@ -428,6 +489,12 @@ describe("fuzz regressions", () => {
 		expect(eval_("mean([[1, 2]])")).toBeNull()
 		expect(eval_("sum([1, 2])")).toBe(3)
 		expect(eval_("sum(1, 2)")).toBe(3)
+		// Regression for #327: DMN 1.5 Table 75, empty sum is null (Camunda 8 agrees).
+		expect(eval_("sum([])")).toBeNull()
+		expect(eval_("sum()")).toBeNull()
+		expect(eval_("sum(items)", { items: [] })).toBeNull()
+		expect(eval_("sum([]) >= 0")).toBeNull()
+		expect(eval_("sum([0])")).toBe(0)
 	})
 
 	it("a list never equals a context", () => {
@@ -453,10 +520,61 @@ describe("regex cache", () => {
 		}
 	})
 
+	it("steps empty regex matches over whole characters", () => {
+		expect(eval_('extract("ü😀", "")')).toEqual(["", "", ""])
+	})
+
+	it("reads a ] right after [ as a literal, as Java does", () => {
+		expect(eval_('matches("", " []")')).toBe(null)
+		expect(eval_('matches("]", "[]a]")')).toBe(true)
+		expect(eval_('matches("b", "[^]a]")')).toBe(true)
+		expect(eval_('matches("]", "[^]a]")')).toBe(false)
+	})
+
+	// Regression (nightly fuzz): JavaScript reads `{}` as literal text; Java and Rust reject a
+	// `{` that does not start a counted repetition.
+	it("rejects a { that is not a counted repetition, as Rust and Java do", () => {
+		expect(eval_('matches("", " {}")')).toBe(null)
+		expect(eval_('matches("a", "a{,2}")')).toBe(null)
+		expect(eval_('matches("a{a}", "a{a}")')).toBe(null)
+		expect(eval_('matches("a{2", "a{2")')).toBe(null)
+		expect(eval_('replace("a{}", "{}", "x")')).toBe(null)
+		// split falls back to a literal delimiter when the pattern is invalid, in both engines.
+		expect(eval_('split("a{}b", "{}")')).toEqual(["a", "b"])
+		expect(eval_('extract("a{}", "{}")')).toBe(null)
+		expect(eval_('matches("x", "x{4294967296}")')).toBe(null)
+		expect(eval_('matches("aa", "^a{ 2 , 3 }$")')).toBe(true)
+		expect(eval_('replace("aaa", "a{2}", "b")')).toBe("ba")
+		expect(eval_('matches("a}", "a}")')).toBe(true)
+		expect(eval_('matches("{", "[{]")')).toBe(true)
+		expect(eval_('matches("{", "\\{")')).toBe(true)
+		expect(eval_('matches("{}", "{}", "q")')).toBe(true)
+	})
+
+	it("gives null for a years-months duration past i64 months", () => {
+		expect(eval_('years and months duration(@"2020-01-01", @"2024-06-15") / exp(-334.46)')).toBe(
+			null,
+		)
+	})
+
+	it("shifts a date-time far before year 1 with ISO years", () => {
+		expect(eval_('string(@"2024-01-01T10:00:00Z" - @"P1D" * 1000000)')).toBe("-714-02-03T10:00:00Z")
+	})
+
 	it("stays correct past its size bound", () => {
 		for (let i = 0; i < 300; i++) {
 			expect(eval_(`matches("x${i}y", "^x${i}y$")`)).toBe(true)
 		}
 		expect(eval_('split("a1b2c", "[0-9]")')).toEqual(["a", "b", "c"])
+	})
+})
+
+describe("zoned date-time literals in loops", () => {
+	it("does not rebuild the time zone check on every pass", () => {
+		// Uncached, each pass built an Intl.DateTimeFormat: 20 000 passes took over a second.
+		const start = performance.now()
+		const r = eval_('for x in 1..20000 return @"2024-03-31T02:30:00@Europe/Berlin"')
+		expect(Array.isArray(r) && r.length).toBe(20000)
+		expect(performance.now() - start).toBeLessThan(800)
 	})
 })

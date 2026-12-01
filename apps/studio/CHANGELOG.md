@@ -1,5 +1,104 @@
 # @bpmnkit/studio
 
+## 0.2.21
+
+### Patch Changes
+
+- Updated dependencies [5639dcd]
+  - @bpmnkit/engine@1.5.0
+  - @bpmnkit/core@1.18.3
+  - @bpmnkit/plugins@1.4.2
+
+## 0.2.20
+
+### Patch Changes
+
+- Updated dependencies [b784a61]
+- Updated dependencies [b784a61]
+  - @bpmnkit/core@1.18.2
+
+## 0.2.19
+
+### Patch Changes
+
+- Updated dependencies [b638979]
+- Updated dependencies [b638979]
+  - @bpmnkit/core@1.18.1
+  - @bpmnkit/plugins@1.4.1
+  - @bpmnkit/engine@1.4.1
+  - @bpmnkit/operate@0.2.2
+  - @bpmnkit/profiles@0.2.0
+
+## 0.2.18
+
+### Patch Changes
+
+- Updated dependencies [2a2a5cd]
+  - @bpmnkit/core@1.18.0
+
+## 0.2.17
+
+### Patch Changes
+
+- Updated dependencies [2130e32]
+  - @bpmnkit/core@1.17.0
+
+## 0.2.16
+
+### Patch Changes
+
+- Updated dependencies [3582cc4]
+- Updated dependencies [3582cc4]
+- Updated dependencies [3582cc4]
+- Updated dependencies [3582cc4]
+- Updated dependencies [3582cc4]
+  - @bpmnkit/editor@1.7.0
+  - @bpmnkit/core@1.16.0
+  - @bpmnkit/canvas@1.1.0
+
+## 0.2.15
+
+### Patch Changes
+
+- Updated dependencies [e7f0bc0]
+- Updated dependencies [e7f0bc0]
+- Updated dependencies [e7f0bc0]
+- Updated dependencies [e7f0bc0]
+- Updated dependencies [e7f0bc0]
+  - @bpmnkit/core@1.15.0
+
+## 0.2.14
+
+### Patch Changes
+
+- Updated dependencies [086acf7]
+- Updated dependencies [19c5bd0]
+  - @bpmnkit/core@1.14.0
+
+## 0.2.13
+
+### Patch Changes
+
+- Updated dependencies [4d89511]
+- Updated dependencies [4d89511]
+  - @bpmnkit/core@1.13.0
+
+## 0.2.12
+
+### Patch Changes
+
+- Updated dependencies [e6dd639]
+- Updated dependencies [e6dd639]
+- Updated dependencies [e6dd639]
+  - @bpmnkit/core@1.12.0
+
+## 0.2.11
+
+### Patch Changes
+
+- Updated dependencies [d7fb215]
+  - @bpmnkit/core@1.11.0
+
 ## 0.2.10
 
 ### Patch Changes

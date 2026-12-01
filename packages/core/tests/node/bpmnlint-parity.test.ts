@@ -36,7 +36,10 @@ function bpmnFiles(dir: string): string[] {
 // whole and that the build-time XSD check leaves a parsed document's ids alone.
 // The deployability repro z07 has a nested id that is not an XML name, to pin that Zeebe
 // rejects it.
+// `lane-set-nested-legacy` nests a <laneSet> in a lane, as older versions wrote it:
+// BPMN Kit reads those lanes back, bpmn-moddle drops them (its round trip is compared).
 const MALFORMED = new Set([
+	"conformance/bpmn/lane-set-nested-legacy/input.bpmn",
 	"conformance/layout/edge-no-di-no-ids/input.bpmn",
 	"conformance/layout/edge-existing-di-duplicate-id/input.bpmn",
 	"conformance/builder/from-insert-after-arrow-in-id/input.bpmn",
@@ -54,6 +57,9 @@ const MALFORMED = new Set([
 	"conformance/validate/z08-bad/input.bpmn",
 	"conformance/validate/z10-bad/input.bpmn",
 	"doc/deployability/repro/z07_ncname_nested.bpmn",
+	// Viewer golden inputs with no XML at all, to pin the empty-viewer page.
+	"crates/bpmnkit-viewer/tests/golden/blank.bpmn",
+	"crates/bpmnkit-viewer/tests/golden/empty.bpmn",
 ])
 
 const FILES = bpmnFiles(ROOT)

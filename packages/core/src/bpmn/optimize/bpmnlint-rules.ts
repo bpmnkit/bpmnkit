@@ -4,7 +4,7 @@
  *
  * These are opt-in: nothing here runs unless a `.bpmnlintrc` enables the
  * bpmnlint rule it stands in for (see `../bpmnlint.ts`). The default
- * `casen lint` report is unchanged by their existence — several of them
+ * `bpmnkit lint` report is unchanged by their existence — several of them
  * (`no-inclusive-gateway`, `standard-size`, …) are house style rather than
  * correctness, and a team that never asked for them should not see them.
  *
@@ -550,7 +550,7 @@ const RULES: Record<string, NativeRule> = {
 				report(
 					"pattern/missing-di",
 					`Element "${id}" has no diagram information (BPMNDI).`,
-					"Open and save the file in a modeler, or run `casen bpmn layout`, to draw it.",
+					"In a script, call `placeNewShapes(definitions)` before `exportPreserving` to draw only the new elements; redraw everything only for a new file.",
 					processId,
 					[id],
 				)

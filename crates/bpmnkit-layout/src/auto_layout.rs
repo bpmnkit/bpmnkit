@@ -2,13 +2,21 @@
 
 use crate::annotations::{association_waypoints, pack_annotations};
 use crate::collaboration::alignment::{align_pools, MessageLink};
+use crate::collaboration::crossings::path_crossings;
+use crate::collaboration::docked_labels::{flip_docked_labels, MessageDock};
+use crate::collaboration::message_labels::{place_message_flow_labels, MessageLabelInput};
+use crate::collaboration::message_tracks::{assign_tracks, GapRun};
 use crate::collaboration::ordering::{order_pools, PoolLink};
+use crate::collaboration::stack_crossings::{
+    order_by_crossings, StackEnd, StackMessage, StackPool,
+};
 use crate::engine::{layout_process, LayoutEngine};
 use crate::grid::router::collapse_collinear;
 use crate::hash::{IndexMap as FxIndexMap, IndexSet as FxIndexSet};
 use crate::js;
 use crate::orthogonal::Side;
 use crate::repair::{repair_routes, ConnectionKind, PlaneEdge, PlaneShape};
+use crate::semantic::place::MIN_LANE_HEIGHT;
 use crate::types::{
     Bounds, LaneBand, LayoutEdge, LayoutHints, LayoutNode, LayoutResult, Plane, Waypoint,
 };
@@ -19,10 +27,52 @@ use bpmnkit_bpmn::model::{
 use bpmnkit_bpmn::Attrs;
 use indexmap::{IndexMap, IndexSet};
 use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 const POOL_HEADER: f64 = 30.0;
 const LANE_HEADER: f64 = 30.0;
 const PADDING: f64 = 20.0;
+
+/// Lane bands grown to hold the annotations the packer put above or below them:
+/// the pool takes the bands' height, so an annotation outside them would hang
+/// over the pool's edge. The outermost band on that side grows.
+fn stretch_bands<'a>(
+    bands: &[LaneBand],
+    annotations: impl IntoIterator<Item = &'a Bounds>,
+) -> Vec<LaneBand> {
+    let mut out = bands.to_vec();
+    if out.is_empty() {
+        return out;
+    }
+    let mut top = out
+        .iter()
+        .fold(f64::INFINITY, |m, b| js::min(m, b.bounds.y));
+    let mut bottom = out.iter().fold(f64::NEG_INFINITY, |m, b| {
+        js::max(m, b.bounds.y + b.bounds.height)
+    });
+    for a in annotations {
+        let high = a.y - PADDING;
+        let low = a.y + a.height + PADDING;
+        if low > bottom {
+            for b in out.iter_mut() {
+                if b.bounds.y + b.bounds.height == bottom {
+                    b.bounds.height += low - bottom;
+                }
+            }
+            bottom = low;
+        }
+        if high < top {
+            for b in out.iter_mut() {
+                if b.bounds.y == top {
+                    b.bounds.height += top - high;
+                    b.bounds.y = high;
+                }
+            }
+            top = high;
+        }
+    }
+    out
+}
 const POOL_GAP: f64 = 30.0;
 
 const EMPTY_POOL_HEIGHT: f64 = 60.0;
@@ -36,6 +86,142 @@ const MESSAGE_FLOW_STEM_STEP: f64 = 8.0;
 const MESSAGE_FLOW_JOG: f64 = 20.0;
 const MESSAGE_FLOW_MAX_JOG: f64 = 2400.0;
 const EMPTY_POOL_WIDTH: f64 = 300.0;
+
+/// One lane of a lane set, with where it sits in the nesting.
+struct LaneLevel<'a> {
+    lane: &'a BpmnLane,
+    /// 0 for a lane directly in the pool, one more per `childLaneSet` level.
+    depth: usize,
+    /// The lane whose `childLaneSet` holds this one; absent at the top level.
+    parent_id: Option<&'a str>,
+    /// True when the lane has no child lanes, so nodes sit in it directly.
+    leaf: bool,
+}
+
+/// `laneLevels`: every lane of a lane set, each parent before its children.
+/// The TS guard against a lane occurring twice has no counterpart: owned lane
+/// sets cannot alias.
+fn lane_levels(lane_set: Option<&BpmnLaneSet>) -> Vec<LaneLevel<'_>> {
+    fn walk<'a>(
+        set: &'a BpmnLaneSet,
+        depth: usize,
+        parent_id: Option<&'a str>,
+        out: &mut Vec<LaneLevel<'a>>,
+    ) {
+        for lane in &set.lanes {
+            let leaf = lane
+                .child_lane_set
+                .as_ref()
+                .is_none_or(|c| c.lanes.is_empty());
+            out.push(LaneLevel {
+                lane,
+                depth,
+                parent_id,
+                leaf,
+            });
+            if let Some(child) = &lane.child_lane_set {
+                walk(child, depth + 1, Some(lane.id.as_str()), out);
+            }
+        }
+    }
+    let mut levels = Vec::new();
+    if let Some(set) = lane_set {
+        walk(set, 0, None, &mut levels);
+    }
+    levels
+}
+
+/// `laneHeadersWidth`: one header per nesting level, since each level is
+/// inset by one header; 0 without lanes.
+fn lane_headers_width(levels: &[LaneLevel]) -> f64 {
+    match levels.iter().map(|level| level.depth).max() {
+        Some(depth) => (depth + 1) as f64 * LANE_HEADER,
+        None => 0.0,
+    }
+}
+
+/// `emptyLanedPool`: pool and lane shapes for a laned process with no flow
+/// nodes. Each leaf lane gets a band of [`MIN_LANE_HEIGHT`] and each parent
+/// spans its children, so every lane keeps DI to draw and to drop into.
+/// Returns the shapes, pool first, and the pool height.
+fn empty_laned_pool(
+    participant_id: &str,
+    levels: &[LaneLevel],
+    pool_y: f64,
+) -> (Vec<BpmnDiShape>, f64) {
+    let mut span: IndexMap<&str, (f64, f64)> = IndexMap::new();
+    let mut top = 0.0;
+    for level in levels.iter().filter(|level| level.leaf) {
+        span.insert(&level.lane.id, (top, top + MIN_LANE_HEIGHT));
+        top += MIN_LANE_HEIGHT;
+    }
+    // Reversed pre-order reaches every child before its parent.
+    for level in levels.iter().rev() {
+        let (Some(parent_id), Some(&own)) = (level.parent_id, span.get(level.lane.id.as_str()))
+        else {
+            continue;
+        };
+        let merged = match span.get(parent_id) {
+            Some(&parent) => (js::min(parent.0, own.0), js::max(parent.1, own.1)),
+            None => own,
+        };
+        span.insert(parent_id, merged);
+    }
+
+    let mut pool = new_shape(
+        participant_id,
+        BpmnBounds {
+            x: 0.0,
+            y: pool_y,
+            width: EMPTY_POOL_WIDTH,
+            height: top,
+        },
+    );
+    pool.is_horizontal = Some(true);
+    let mut shapes = vec![pool];
+    let top_of = |level: &LaneLevel| span.get(level.lane.id.as_str()).map_or(0.0, |s| s.0);
+    let mut ordered: Vec<&LaneLevel> = levels.iter().collect();
+    ordered.sort_by(|a, b| {
+        a.depth
+            .cmp(&b.depth)
+            .then_with(|| js::cmp_num(top_of(a), top_of(b)))
+    });
+    for level in ordered {
+        let Some(&(band_top, band_bottom)) = span.get(level.lane.id.as_str()) else {
+            continue;
+        };
+        let inset = POOL_HEADER + level.depth as f64 * LANE_HEADER;
+        let mut shape = new_shape(
+            &level.lane.id,
+            BpmnBounds {
+                x: inset,
+                y: pool_y + band_top,
+                width: EMPTY_POOL_WIDTH - inset,
+                height: band_bottom - band_top,
+            },
+        );
+        shape.is_horizontal = Some(true);
+        shapes.push(shape);
+    }
+    (shapes, top)
+}
+
+/// `NOT_LANE_MEMBERS`: data elements are never lane members, and the engine
+/// stacks them below the bands; growing the pool for them leaves tall empty
+/// tails, so only flow nodes count.
+const NOT_LANE_MEMBERS: [&str; 3] = ["dataObject", "dataObjectReference", "dataStoreReference"];
+
+/// `orphanExtent`: where a laned pool has to end so the nodes no lane claims
+/// stay inside it. The engine stacks those nodes below the lane bands, so they
+/// are the ones whose top lies at or under `band_bottom`.
+fn orphan_extent(nodes: &[LayoutNode], band_bottom: f64) -> f64 {
+    nodes
+        .iter()
+        .filter(|node| node.bounds.y >= band_bottom && !NOT_LANE_MEMBERS.contains(&&*node.kind))
+        .map(|node| node.bounds.y + node.bounds.height)
+        .reduce(js::max)
+        .map_or(band_bottom, |max_y| max_y + PADDING)
+}
 
 #[derive(Debug, Clone, Copy)]
 struct BBox {
@@ -67,6 +253,19 @@ fn content_bbox<'a>(nodes: &[LayoutNode], extra: impl IntoIterator<Item = &'a Bo
     }
     for r in extra {
         add(r);
+    }
+    b
+}
+
+/// `contentBbox`'s `edges`: flows whose vertical reach counts too, so a loop
+/// routed over or under every shape stays inside the pool drawn around them.
+/// Only y: the pools' x alignment is measured on the shapes.
+fn with_edge_reach(mut b: BBox, edges: &[LayoutEdge]) -> BBox {
+    for edge in edges {
+        for w in &edge.waypoints {
+            b.min_y = js::min(b.min_y, w.y);
+            b.max_y = js::max(b.max_y, w.y);
+        }
     }
     b
 }
@@ -156,31 +355,51 @@ fn edge_to_shape(edge: &LayoutEdge, dx: f64, dy: f64) -> BpmnDiEdge {
     di
 }
 
-/// `laneShapesFor(...)`: the engine's bands when it placed nodes by lane,
-/// otherwise the top-level lanes tiled proportionally over the content height.
-#[allow(clippy::too_many_arguments)]
-fn lane_shapes_for(
+/// Where the outermost lanes of a pool sit: they start at `left` and span
+/// `width`; `top` and `height` are the extent proportional bands tile.
+struct LaneFrame {
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+}
+
+/// `laneShapesOf(...)`: the engine's bands when it placed the nodes by lane,
+/// each nesting level one header further in with right edges aligned; else
+/// top-level bands tiled in proportion to the nodes each lane holds.
+fn lane_shapes_of(
     lanes: &[BpmnLane],
+    levels: &[LaneLevel],
     lane_bands: Option<&Vec<LaneBand>>,
     nodes: &[LayoutNode],
     dy: f64,
-    top: f64,
-    x: f64,
-    width: f64,
-    height: f64,
+    frame: LaneFrame,
 ) -> Vec<BpmnDiShape> {
     let Some(bands) = lane_bands else {
-        return build_lane_shapes(lanes, nodes, dy, top, x, width, height);
+        return build_lane_shapes(
+            lanes,
+            nodes,
+            dy,
+            frame.top,
+            frame.left,
+            frame.width,
+            frame.height,
+        );
     };
+    let depth_of: IndexMap<&str, usize> = levels
+        .iter()
+        .map(|level| (level.lane.id.as_str(), level.depth))
+        .collect();
     bands
         .iter()
         .map(|lane| {
+            let inset = depth_of.get(lane.id.as_str()).copied().unwrap_or(0) as f64 * LANE_HEADER;
             let mut s = new_shape(
                 &lane.id,
                 BpmnBounds {
-                    x: js::round(x),
+                    x: js::round(frame.left + inset),
                     y: js::round(lane.bounds.y + dy),
-                    width: js::round(width),
+                    width: js::round(frame.width - inset),
                     height: js::round(lane.bounds.height),
                 },
             );
@@ -281,6 +500,32 @@ fn build_lane_shapes(
         .collect()
 }
 
+/// `dataAssociations(el, out)`: data associations drawn as association edges; only those
+/// with an id can have a DI edge.
+fn data_associations(el: &BpmnFlowElement, out: &mut Vec<bpmnkit_bpmn::model::BpmnAssociation>) {
+    let base = el.base();
+    for a in &base.data_input_associations {
+        if let (Some(id), Some(source)) = (&a.id, a.source_refs.first()) {
+            out.push(bpmnkit_bpmn::model::BpmnAssociation {
+                id: id.clone(),
+                source_ref: source.clone(),
+                target_ref: base.id.clone(),
+                ..Default::default()
+            });
+        }
+    }
+    for a in &base.data_output_associations {
+        if let (Some(id), Some(target)) = (&a.id, &a.target_ref) {
+            out.push(bpmnkit_bpmn::model::BpmnAssociation {
+                id: id.clone(),
+                source_ref: base.id.clone(),
+                target_ref: target.clone(),
+                ..Default::default()
+            });
+        }
+    }
+}
+
 /// `withNestedAnnotations(process)`: a view of `process` whose annotations and
 /// associations include those declared inside (nested) sub-processes. The builder
 /// stores them on the sub-process element, so packing only the process-level lists
@@ -295,6 +540,7 @@ fn with_nested_annotations(process: &BpmnProcess) -> Cow<'_, BpmnProcess> {
         associations: &mut Vec<bpmnkit_bpmn::model::BpmnAssociation>,
     ) {
         for el in elements {
+            data_associations(el, associations);
             if let Some(c) = el.contents() {
                 text_annotations.extend(c.text_annotations.iter().cloned());
                 associations.extend(c.associations.iter().cloned());
@@ -627,6 +873,7 @@ struct Leg {
 /// of the descent — the same move a modeller makes by hand, and the only way past a
 /// shape sitting directly below the dock. `stem_offset` staggers the stem so two
 /// flows jogging side by side do not share a line.
+#[allow(clippy::too_many_arguments)]
 fn message_flow_leg(
     dock_x: f64,
     from_y: f64,
@@ -635,7 +882,16 @@ fn message_flow_leg(
     own: &[&BpmnBounds],
     dock: &BpmnBounds,
     stem_offset: f64,
+    labels: &[&BpmnBounds],
 ) -> Leg {
+    let with_labels: Vec<&BpmnBounds> = obstacles.iter().chain(labels.iter()).copied().collect();
+    let tidy = clear_column(dock_x, from_y, to_y, &with_labels, own, dock);
+    if !column_blocked(tidy, from_y, to_y, &with_labels, own) {
+        return Leg {
+            points: vec![wp(tidy, from_y), wp(tidy, to_y)],
+            blocked: false,
+        };
+    }
     let straight = clear_column(dock_x, from_y, to_y, obstacles, own, dock);
     if !column_blocked(straight, from_y, to_y, obstacles, own) {
         return Leg {
@@ -685,6 +941,7 @@ fn message_flow_leg(
     }
 }
 
+#[derive(Clone)]
 struct MessageRoute {
     source: Vec<BpmnWaypoint>,
     target: Vec<BpmnWaypoint>,
@@ -709,6 +966,8 @@ fn message_flow_route(
     obstacles: &[&BpmnBounds],
     stem_offset: f64,
     containers: &[&BpmnBounds],
+    labels: &[&BpmnBounds],
+    snap: bool,
 ) -> MessageRoute {
     let src_below = src.y + src.height / 2.0 > tgt.y + tgt.height / 2.0;
     let sy = if src_below { src.y } else { src.y + src.height };
@@ -728,25 +987,18 @@ fn message_flow_route(
         blocked: bool,
     }
 
+    let src_x = js::round(src.x + src.width / 2.0);
+    let centre_x = js::round(tgt.x + tgt.width / 2.0);
+    // Centres a rounding apart are meant to line up: a 1 px jog would cost the
+    // message two bends for nothing.
+    let tgt_x = if snap && (centre_x - src_x).abs() <= 1.0 {
+        src_x
+    } else {
+        centre_x
+    };
     let build = |band_y: f64| -> Built {
-        let source = message_flow_leg(
-            js::round(src.x + src.width / 2.0),
-            sy,
-            band_y,
-            obstacles,
-            &own,
-            src,
-            stem_offset,
-        );
-        let target = message_flow_leg(
-            js::round(tgt.x + tgt.width / 2.0),
-            ty,
-            band_y,
-            obstacles,
-            &own,
-            tgt,
-            stem_offset,
-        );
+        let source = message_flow_leg(src_x, sy, band_y, obstacles, &own, src, stem_offset, labels);
+        let target = message_flow_leg(tgt_x, ty, band_y, obstacles, &own, tgt, stem_offset, labels);
         // A pool has no position of its own to respect: dock it under whatever it
         // is talking to, so the flow drops straight instead of fanning into the
         // pool's centre along with every other flow.
@@ -798,6 +1050,151 @@ fn message_flow_route(
         source: route.source,
         target: route.target,
         gap: fallback.map(|c| c.0 as i64).unwrap_or(-1),
+    }
+}
+
+/// `sameRoute(a, b)`: two routes of one message flow that draw the same line.
+fn same_route(a: &MessageRoute, b: &MessageRoute) -> bool {
+    let same = |p: &[BpmnWaypoint], q: &[BpmnWaypoint]| {
+        p.len() == q.len() && p.iter().zip(q).all(|(w, v)| w.x == v.x && w.y == v.y)
+    };
+    a.gap == b.gap && same(&a.source, &b.source) && same(&a.target, &b.target)
+}
+
+/// `uniformPoolFrame(shapes, collab, defs)`: give every pool the width of the widest,
+/// lanes included. Pools already share x 0, so only the right edges move; a lane
+/// grows with its pool when it ends where the pool did.
+fn uniform_pool_frame(
+    shapes: &mut [BpmnDiShape],
+    collab: &BpmnCollaboration,
+    defs: &BpmnDefinitions,
+) {
+    let participant_ids: IndexSet<&str> =
+        collab.participants.iter().map(|p| p.id.as_str()).collect();
+    let lane_ids: IndexSet<&str> = defs
+        .processes
+        .iter()
+        .flat_map(|p| {
+            lane_levels(p.lane_set.as_ref())
+                .into_iter()
+                .map(|level| level.lane.id.as_str())
+        })
+        .collect();
+    let pools: Vec<usize> = shapes
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| participant_ids.contains(s.bpmn_element.as_str()))
+        .map(|(i, _)| i)
+        .collect();
+    let right = |b: &BpmnBounds| -> f64 { b.x + b.width };
+    let widest = pools.iter().fold(EMPTY_POOL_WIDTH, |max, &i| {
+        js::max(max, right(&shapes[i].bounds))
+    });
+    for &pool in &pools {
+        let edge = right(&shapes[pool].bounds);
+        if edge >= widest {
+            continue;
+        }
+        let top = shapes[pool].bounds.y;
+        let bottom = top + shapes[pool].bounds.height;
+        for lane in shapes.iter_mut() {
+            let b = &mut lane.bounds;
+            if !lane_ids.contains(lane.bpmn_element.as_str()) || right(b) != edge {
+                continue;
+            }
+            if b.y >= top && b.y + b.height <= bottom {
+                b.width = widest - b.x;
+            }
+        }
+        let b = &mut shapes[pool].bounds;
+        b.width = widest - b.x;
+    }
+}
+
+/// `poolGridPhase(shapes, edges, collab, defs)`: one x shift for the content of
+/// every pool, so columns stay aligned across pools and message flows stay
+/// vertical. It stays within the padding (-4..5 px), so no pool or lane frame
+/// moves. Rows are left alone.
+fn pool_grid_phase_x(
+    shapes: &mut [BpmnDiShape],
+    edges: &mut [BpmnDiEdge],
+    collab: &BpmnCollaboration,
+    defs: &BpmnDefinitions,
+) {
+    let participant_ids: IndexSet<&str> =
+        collab.participants.iter().map(|p| p.id.as_str()).collect();
+    let lane_ids: IndexSet<&str> = defs
+        .processes
+        .iter()
+        .flat_map(|p| {
+            lane_levels(p.lane_set.as_ref())
+                .into_iter()
+                .map(|level| level.lane.id.as_str())
+        })
+        .collect();
+    let pools: Vec<(f64, f64)> = shapes
+        .iter()
+        .filter(|s| participant_ids.contains(s.bpmn_element.as_str()))
+        .map(|s| (s.bounds.y, s.bounds.y + s.bounds.height))
+        .collect();
+    let within = |y: f64, pool: &(f64, f64)| y >= pool.0 && y <= pool.1;
+    let in_pool = |y: f64| pools.iter().any(|pool| within(y, pool));
+    let content: Vec<usize> = shapes
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            !participant_ids.contains(s.bpmn_element.as_str())
+                && !lane_ids.contains(s.bpmn_element.as_str())
+                && in_pool(s.bounds.y + s.bounds.height / 2.0)
+        })
+        .map(|(i, _)| i)
+        .collect();
+    if content.is_empty() {
+        return;
+    }
+    let mut tx = 0i64;
+    let mut best = -1i64;
+    for t in 0..10i64 {
+        let n = content
+            .iter()
+            .filter(|&&i| {
+                (js::round(shapes[i].bounds.x) as i64 + t) % 10 == 0
+                    && (js::round(shapes[i].bounds.y) as i64) % 10 == 0
+            })
+            .count() as i64;
+        if n > best {
+            best = n;
+            tx = if t > 5 { t - 10 } else { t };
+        }
+    }
+    if tx == 0 {
+        return;
+    }
+    let tx = tx as f64;
+    for &i in &content {
+        let s = &mut shapes[i];
+        s.bounds.x += tx;
+        if let Some(b) = s.label.as_mut().and_then(|l| l.bounds.as_mut()) {
+            b.x += tx;
+        }
+    }
+    for e in edges.iter_mut() {
+        let Some(pool) = e
+            .waypoints
+            .first()
+            .and_then(|w0| pools.iter().find(|p| within(w0.y, p)))
+        else {
+            continue;
+        };
+        if !e.waypoints.iter().all(|w| within(w.y, pool)) {
+            continue;
+        }
+        for w in e.waypoints.iter_mut() {
+            w.x += tx;
+        }
+        if let Some(b) = e.label.as_mut().and_then(|l| l.bounds.as_mut()) {
+            b.x += tx;
+        }
     }
 }
 
@@ -906,6 +1303,172 @@ fn depth_index<'a>(layouts: impl Iterator<Item = &'a LayoutResult>) -> FxIndexMa
     depths
 }
 
+/// `gridPhase(nodes, dx, dy)`: translation (0-9 px per axis) that puts the most
+/// shape origins on the 10 px grid; ties keep the first (unshifted) position.
+fn grid_phase(nodes: &[LayoutNode], dx: f64, dy: f64) -> (f64, f64) {
+    let on = |v: f64, t: f64| (js::round(v) + t) % 10.0 == 0.0;
+    let mut best = (0.0, 0.0);
+    let mut best_n: i64 = -1;
+    for ty in 0..10 {
+        for tx in 0..10 {
+            let (tx, ty) = (tx as f64, ty as f64);
+            let mut n = 0;
+            for node in nodes {
+                if on(node.bounds.x + dx, tx) && on(node.bounds.y + dy, ty) {
+                    n += 1;
+                }
+            }
+            if n > best_n {
+                best_n = n;
+                best = (tx, ty);
+            }
+        }
+    }
+    best
+}
+
+/// `poolHeightOf(contentHeight)`: a lane-less pool's height, content plus padding to
+/// the nearest 10 px, so the pools below start on the grid whatever order they stack in.
+fn pool_height_of(content_height: f64) -> f64 {
+    js::round((content_height + 2.0 * PADDING) / 10.0) * 10.0
+}
+
+/// `poolGridPhase(nodes, dx, dy)`: vertical shift (-4..5 px, inside the pool's padding)
+/// that puts the most shapes on the 10 px grid; the first strict maximum wins a tie.
+fn pool_grid_phase_y(nodes: &[LayoutNode], dx: f64, dy: f64) -> f64 {
+    let on = |v: f64| js::round(v) % 10.0 == 0.0;
+    let mut best = 0.0;
+    let mut best_n: i64 = -1;
+    for t in [0.0, -1.0, 1.0, -2.0, 2.0, -3.0, 3.0, -4.0, 4.0, 5.0] {
+        let mut n = 0;
+        for node in nodes {
+            if on(node.bounds.x + dx) && on(node.bounds.y + dy + t) {
+                n += 1;
+            }
+        }
+        if n > best_n {
+            best_n = n;
+            best = t;
+        }
+    }
+    best
+}
+
+/// `stackSketch(collab, participantPools, layoutOf)`: the pools as the crossing sketch
+/// sees them, each at its aligned offset with its sequence flows and shapes, plus every
+/// message between them.
+fn stack_sketch(
+    defs: &BpmnDefinitions,
+    collab: &BpmnCollaboration,
+    participant_pools: &[Pool],
+    layout_of: &IndexMap<usize, LayoutResult>,
+) -> (Vec<StackPool>, Vec<StackMessage>) {
+    let empty = LayoutResult::default();
+    let layouts: Vec<&LayoutResult> = participant_pools
+        .iter()
+        .map(|p| p.process.and_then(|i| layout_of.get(&i)).unwrap_or(&empty))
+        .collect();
+    let owned: Vec<LayoutResult> = layouts.iter().map(|l| (*l).clone()).collect();
+    let offsets = align_pools(
+        participant_pools.len(),
+        &owned.iter().map(content_width).collect::<Vec<_>>(),
+        &message_links(defs, Some(collab), participant_pools, &owned),
+    );
+    struct End {
+        pool: usize,
+        end: StackEnd,
+    }
+    let mut ends: FxIndexMap<&str, End> = FxIndexMap::default();
+    let mut pools: Vec<StackPool> = Vec::new();
+    for (index, layout) in layouts.iter().enumerate() {
+        if layout.nodes.is_empty() {
+            pools.push(StackPool {
+                height: EMPTY_POOL_HEIGHT,
+                paths: Vec::new(),
+                boxes: Vec::new(),
+            });
+            continue;
+        }
+        let b = with_edge_reach(content_bbox(&layout.nodes, []), &layout.edges);
+        let lanes = lane_levels(
+            participant_pools[index]
+                .process
+                .and_then(|p| defs.processes[p].lane_set.as_ref()),
+        );
+        let dx = offsets.get(index).copied().unwrap_or(0.0)
+            + POOL_HEADER
+            + lane_headers_width(&lanes)
+            + PADDING
+            - b.min_x;
+        let dy = PADDING - b.min_y;
+        for node in &layout.nodes {
+            ends.insert(
+                &node.id,
+                End {
+                    pool: index,
+                    end: StackEnd {
+                        x: js::round(node.bounds.x + node.bounds.width / 2.0 + dx),
+                        top: node.bounds.y + dy,
+                        bottom: node.bounds.y + node.bounds.height + dy,
+                    },
+                },
+            );
+        }
+        pools.push(StackPool {
+            height: pool_height_of(b.max_y - b.min_y),
+            paths: layout
+                .edges
+                .iter()
+                .map(|e| {
+                    e.waypoints
+                        .iter()
+                        .map(|w| Waypoint {
+                            x: w.x + dx,
+                            y: w.y + dy,
+                        })
+                        .collect()
+                })
+                .collect(),
+            boxes: layout
+                .nodes
+                .iter()
+                .map(|n| Bounds {
+                    x: n.bounds.x + dx,
+                    y: n.bounds.y + dy,
+                    ..n.bounds
+                })
+                .collect(),
+        });
+    }
+    let mut pool_index: FxIndexMap<&str, usize> = FxIndexMap::default();
+    for (i, p) in participant_pools.iter().enumerate() {
+        if let Some(id) = &p.participant_id {
+            pool_index.insert(id, i);
+        }
+    }
+    let mut messages: Vec<StackMessage> = Vec::new();
+    for flow in &collab.message_flows {
+        let a = ends.get(flow.source_ref.as_str());
+        let b = ends.get(flow.target_ref.as_str());
+        let from = a
+            .map(|e| e.pool)
+            .or_else(|| pool_index.get(flow.source_ref.as_str()).copied());
+        let to = b
+            .map(|e| e.pool)
+            .or_else(|| pool_index.get(flow.target_ref.as_str()).copied());
+        let (Some(from), Some(to)) = (from, to) else {
+            continue;
+        };
+        messages.push(StackMessage {
+            from,
+            to,
+            from_end: a.map(|e| e.end),
+            to_end: b.map(|e| e.end),
+        });
+    }
+    (pools, messages)
+}
+
 /// `contentWidth(layout)`: width of a laid-out process, ignoring where in space it
 /// happens to sit.
 fn content_width(layout: &LayoutResult) -> f64 {
@@ -945,11 +1508,11 @@ fn message_links(
             continue;
         }
         let b = content_bbox(&layout.nodes, []);
-        let has_lanes = pool
-            .process
-            .and_then(|p| defs.processes[p].lane_set.as_ref())
-            .is_some_and(|s| !s.lanes.is_empty());
-        let elem_x = POOL_HEADER + if has_lanes { LANE_HEADER } else { 0.0 } + PADDING;
+        let levels = lane_levels(
+            pool.process
+                .and_then(|p| defs.processes[p].lane_set.as_ref()),
+        );
+        let elem_x = POOL_HEADER + lane_headers_width(&levels) + PADDING;
         for node in &layout.nodes {
             centres.insert(
                 &node.id,
@@ -1028,13 +1591,6 @@ fn ancestor_index<'a>(
     parents
 }
 
-struct Run {
-    id: String,
-    source: Vec<BpmnWaypoint>,
-    target: Vec<BpmnWaypoint>,
-    gap: i64,
-}
-
 struct RootPlane {
     element_id: String,
     shapes: Vec<BpmnDiShape>,
@@ -1086,6 +1642,7 @@ pub fn apply_auto_layout(
         processes: defs.processes.clone(),
         diagrams,
         unknown_children: defs.unknown_children.clone(),
+        primary_process_id: defs.primary_process_id.clone(),
     }
 }
 
@@ -1108,6 +1665,169 @@ fn laid_out_diagrams(
     defs: &BpmnDefinitions,
     engine: LayoutEngine,
     hints: Option<&LayoutHints>,
+) -> Option<Vec<BpmnDiagram>> {
+    if engine == LayoutEngine::Layered
+        && defs
+            .collaborations
+            .iter()
+            .any(|c| !c.message_flows.is_empty())
+    {
+        // Pools are laid out one by one, blind to the message flows between them.
+        // The layered collaboration stands unless it crosses more messages than
+        // the semantic one composed from the same pool order rules.
+        let layered = layout_with_ordering(defs, LayoutEngine::Layered, hints)?;
+        let semantic = layout_with_ordering(defs, LayoutEngine::Semantic, hints)?;
+        return Some(
+            if message_score(defs, &layered).crossings <= message_score(defs, &semantic).crossings {
+                layered
+            } else {
+                semantic
+            },
+        );
+    }
+    layout_with_ordering(defs, engine, hints)
+}
+
+fn layout_with_ordering(
+    defs: &BpmnDefinitions,
+    engine: LayoutEngine,
+    hints: Option<&LayoutHints>,
+) -> Option<Vec<BpmnDiagram>> {
+    let mut nearest = PoolOrdering {
+        use_sketch: false,
+        sketch_differs: false,
+    };
+    let laid_out = layout_definitions(defs, engine, hints, &mut nearest)?;
+    if !nearest.sketch_differs {
+        return Some(laid_out);
+    }
+    // The sketch only estimates; the drawn result decides. The crossing order wins
+    // only when it crosses less without bending or slanting more.
+    let mut sketch = PoolOrdering {
+        use_sketch: true,
+        sketch_differs: true,
+    };
+    let crossing = layout_definitions(defs, engine, hints, &mut sketch)?;
+    let a = message_score(defs, &laid_out);
+    let b = message_score(defs, &crossing);
+    let better = b.crossings < a.crossings
+        && b.bends <= a.bends
+        && b.slanted <= a.slanted
+        && b.labels_crossed <= a.labels_crossed
+        && b.on_grid >= a.on_grid;
+    Some(if better { crossing } else { laid_out })
+}
+
+/// Which pool order a layout pass uses, and whether the two candidates differ.
+struct PoolOrdering {
+    /// Stack the pools by the crossing sketch instead of message distance.
+    use_sketch: bool,
+    /// Set by the pass: the crossing sketch prefers another order.
+    sketch_differs: bool,
+}
+
+struct MessageScore {
+    crossings: usize,
+    bends: usize,
+    slanted: usize,
+    labels_crossed: usize,
+    on_grid: usize,
+}
+
+/// `messageScore(defs)`: what a pool order changes in a laid-out diagram: message-flow
+/// crossings (with anything), message bends and slanted messages, labels an edge runs
+/// through, and shapes on the 10 px grid.
+fn message_score(defs: &BpmnDefinitions, diagrams: &[BpmnDiagram]) -> MessageScore {
+    let ids: HashSet<&str> = defs
+        .collaborations
+        .iter()
+        .flat_map(|c| c.message_flows.iter().map(|f| f.id.as_str()))
+        .collect();
+    let plane = diagrams.first().map(|d| &d.plane);
+    let edges: &[BpmnDiEdge] = plane.map_or(&[], |p| p.edges.as_slice());
+    let shapes: &[BpmnDiShape] = plane.map_or(&[], |p| p.shapes.as_slice());
+    let to_points = |w: &[BpmnWaypoint]| -> Vec<Waypoint> {
+        w.iter().map(|p| Waypoint { x: p.x, y: p.y }).collect()
+    };
+    let messages: Vec<Vec<Waypoint>> = edges
+        .iter()
+        .filter(|e| ids.contains(e.bpmn_element.as_str()))
+        .map(|e| to_points(&e.waypoints))
+        .collect();
+    let others: Vec<Vec<Waypoint>> = edges
+        .iter()
+        .filter(|e| !ids.contains(e.bpmn_element.as_str()))
+        .map(|e| to_points(&e.waypoints))
+        .collect();
+    let mut crossings = 0;
+    let mut bends = 0;
+    let mut slanted = 0;
+    for i in 0..messages.len() {
+        let path = &messages[i];
+        for later in &messages[i + 1..] {
+            crossings += path_crossings(path, later);
+        }
+        for other in &others {
+            crossings += path_crossings(path, other);
+        }
+        bends += path.len().saturating_sub(2);
+        if path.len() > 2 {
+            slanted += 1;
+        }
+    }
+    let labels: Vec<(&str, &BpmnBounds)> = shapes
+        .iter()
+        .filter_map(|s| {
+            s.label
+                .as_ref()
+                .and_then(|l| l.bounds.as_ref())
+                .map(|b| (s.bpmn_element.as_str(), b))
+        })
+        .chain(edges.iter().filter_map(|e| {
+            e.label
+                .as_ref()
+                .and_then(|l| l.bounds.as_ref())
+                .map(|b| (e.bpmn_element.as_str(), b))
+        }))
+        .collect();
+    let labels_crossed = labels
+        .iter()
+        .filter(|(owner, bounds)| {
+            edges
+                .iter()
+                .any(|e| e.bpmn_element != *owner && path_through(&e.waypoints, bounds))
+        })
+        .count();
+    let on_grid = shapes
+        .iter()
+        .filter(|s| s.bounds.x % 10.0 == 0.0 && s.bounds.y % 10.0 == 0.0)
+        .count();
+    MessageScore {
+        crossings,
+        bends,
+        slanted,
+        labels_crossed,
+        on_grid,
+    }
+}
+
+/// `pathThrough(points, r)`: does an orthogonal polyline pass through the inside of
+/// `r` (1 px in from its outline)?
+fn path_through(points: &[BpmnWaypoint], r: &BpmnBounds) -> bool {
+    points.windows(2).any(|w| {
+        let (p, q) = (&w[0], &w[1]);
+        js::max(p.x, q.x) > r.x + 1.0
+            && js::min(p.x, q.x) < r.x + r.width - 1.0
+            && js::max(p.y, q.y) > r.y + 1.0
+            && js::min(p.y, q.y) < r.y + r.height - 1.0
+    })
+}
+
+fn layout_definitions(
+    defs: &BpmnDefinitions,
+    engine: LayoutEngine,
+    hints: Option<&LayoutHints>,
+    ordering: &mut PoolOrdering,
 ) -> Option<Vec<BpmnDiagram>> {
     if defs.processes.is_empty() {
         return None;
@@ -1160,18 +1880,41 @@ fn laid_out_diagrams(
                 if !layout_of.contains_key(&p) {
                     layout_of.insert(
                         p,
-                        layout_process(&defs.processes[p], engine, &collapsed, grids),
+                        layout_process(&defs.processes[p], engine, &collapsed, grids, true),
                     );
                 }
             }
         }
         let depths = depth_index(layout_of.values());
-        let order = order_pools(
+        let nearest = order_pools(
             participant_pools.len(),
             &pool_links(collab, &pool_owners(defs, collab), |id| {
                 depths.get(id).copied()
             }),
+            &participant_pools
+                .iter()
+                .enumerate()
+                .filter(|(_, pool)| {
+                    pool.process
+                        .and_then(|p| layout_of.get(&p))
+                        .is_none_or(|l| l.nodes.is_empty())
+                })
+                .map(|(i, _)| i)
+                .collect(),
         );
+        let mut order = nearest.clone();
+        if participant_pools.len() >= 3 && !collab.message_flows.is_empty() {
+            let (sketch_pools, sketch_messages) =
+                stack_sketch(defs, collab, &participant_pools, &layout_of);
+            let fewer = order_by_crossings(&nearest, &sketch_pools, &sketch_messages);
+            ordering.sketch_differs = fewer
+                .iter()
+                .enumerate()
+                .any(|(i, &pool)| nearest.get(i) != Some(&pool));
+            if ordering.use_sketch {
+                order = fewer;
+            }
+        }
         for index in order {
             // An index may repeat in TS; a pool is cheap to rebuild from its parts.
             if let Some(pool) = participant_pools.get(index) {
@@ -1219,7 +1962,13 @@ fn laid_out_diagrams(
                     layout_of.get(&p).cloned()
                 };
                 early.unwrap_or_else(|| {
-                    layout_process(&defs.processes[p], engine, &collapsed, grids)
+                    layout_process(
+                        &defs.processes[p],
+                        engine,
+                        &collapsed,
+                        grids,
+                        pool.participant_id.is_some(),
+                    )
                 })
             }
             None => LayoutResult::default(),
@@ -1231,9 +1980,6 @@ fn laid_out_diagrams(
         &message_links(defs, collab, &pools, &layouts),
     );
 
-    // Pools with nothing to draw; widened to match the others once all are placed.
-    // Held as indices into `all_shapes`.
-    let mut black_box_pools: Vec<usize> = Vec::new();
     // Root processes that are not the primary one, each on a plane of its own.
     let mut root_planes: Vec<RootPlane> = Vec::new();
     let primary_process_id = defs.processes.first().map(|p| p.id.as_str());
@@ -1247,6 +1993,8 @@ fn laid_out_diagrams(
             .map(|s: &BpmnLaneSet| s.lanes.as_slice())
             .unwrap_or(&empty_lanes);
         let has_lanes = !lanes.is_empty();
+        let levels = lane_levels(process.and_then(|p| p.lane_set.as_ref()));
+        let headers_width = lane_headers_width(&levels);
 
         let result = &layouts[pool_index];
         let align_dx = alignment.get(pool_index).copied().unwrap_or(0.0);
@@ -1276,6 +2024,13 @@ fn laid_out_diagrams(
                     continue;
                 }
             }
+            // Lanes with nothing in them still need bands, or they have no DI at all.
+            if let (Some(participant_id), true) = (participant_id, has_lanes) {
+                let (shapes, height) = empty_laned_pool(participant_id, &levels, pool_y);
+                all_shapes.extend(shapes);
+                pool_y += height + POOL_GAP;
+                continue;
+            }
             if let Some(participant_id) = participant_id {
                 let mut shape = new_shape(
                     participant_id,
@@ -1287,7 +2042,6 @@ fn laid_out_diagrams(
                     },
                 );
                 shape.is_horizontal = Some(true);
-                black_box_pools.push(all_shapes.len());
                 all_shapes.push(shape);
                 pool_y += EMPTY_POOL_HEIGHT + POOL_GAP;
             }
@@ -1308,14 +2062,21 @@ fn laid_out_diagrams(
             None => IndexMap::new(),
         };
 
-        let bbox = content_bbox(&result.nodes, ann_bounds.values());
+        let bbox = with_edge_reach(
+            content_bbox(&result.nodes, ann_bounds.values()),
+            &result.edges,
+        );
         let content_w = bbox.max_x - bbox.min_x;
         let content_h = bbox.max_y - bbox.min_y;
 
         // Engine lane bands already stack the content vertically, so the pool
         // aligns to the band space rather than to the content bounding box —
         // otherwise the shapes drift out of the lanes drawn around them.
-        let lane_bands = if has_lanes { engine_lanes } else { None };
+        let stretched = match engine_lanes {
+            Some(bands) if has_lanes => Some(stretch_bands(bands, ann_bounds.values())),
+            _ => None,
+        };
+        let lane_bands = stretched.as_ref();
         // Bands arrive outermost first and nested lanes overlap their parent, so the
         // pool spans their extent rather than the first band or the sum of heights.
         let band_top = lane_bands
@@ -1335,42 +2096,53 @@ fn laid_out_diagrams(
         } else {
             0.0
         };
-        let dx: f64;
-        let dy: f64;
+        let mut dx: f64;
+        let mut dy: f64;
         if participant_id.is_some() {
-            let elem_x = POOL_HEADER + if has_lanes { LANE_HEADER } else { 0.0 } + PADDING;
+            let elem_x = POOL_HEADER + headers_width + PADDING;
             dx = elem_x - bbox.min_x + align_dx;
             dy = if lane_bands.is_some() {
                 pool_y - band_top
             } else {
                 pool_y + PADDING - bbox.min_y
             };
+            // x is the message alignment's to keep, and lane bands fix y; otherwise a
+            // few px of the padding put the most shapes on the 10 px grid.
+            if lane_bands.is_none() {
+                dy += pool_grid_phase_y(&result.nodes, dx, dy);
+            }
         } else {
             // A process outside any pool draws its lanes on the plane itself (bpmn-js
             // imports lane DI under a process root), header at x 0, so the content
-            // clears the lane header the way it does in a pool.
+            // clears the lane headers the way it does in a pool.
             // A layout pass must not invent a participant to hold them.
-            dx = (if has_lanes { LANE_HEADER } else { 0.0 }) + PADDING - bbox.min_x;
+            dx = headers_width + PADDING - bbox.min_x;
             dy = if lane_bands.is_some() {
                 process_top - band_top
             } else {
                 process_top + PADDING - bbox.min_y
             };
+            let (px, py) = grid_phase(&result.nodes, dx, dy);
+            dx += px;
+            dy += py;
         }
         // Lanes of a process outside any pool, drawn straight on its plane.
         let bare_lanes: Vec<BpmnDiShape> = if participant_id.is_none() && has_lanes {
-            lane_shapes_for(
+            lane_shapes_of(
                 lanes,
+                &levels,
                 lane_bands,
                 &result.nodes,
                 dy,
-                process_top,
-                0.0,
-                LANE_HEADER + content_w + 2.0 * PADDING,
-                if lane_bands.is_some() {
-                    band_height
-                } else {
-                    content_h + 2.0 * PADDING
+                LaneFrame {
+                    left: 0.0,
+                    top: process_top,
+                    width: headers_width + content_w + 2.0 * PADDING,
+                    height: if lane_bands.is_some() {
+                        band_height
+                    } else {
+                        content_h + 2.0 * PADDING
+                    },
                 },
             )
         } else {
@@ -1430,13 +2202,17 @@ fn laid_out_diagrams(
         all_shapes.extend(bare_lanes);
 
         if let Some(participant_id) = participant_id {
-            let inner_w =
-                (if has_lanes { LANE_HEADER } else { 0.0 }) + content_w + 2.0 * PADDING + align_dx;
-            // Lanes must tile the pool exactly, so the pool takes their height.
+            let inner_w = headers_width + content_w + 2.0 * PADDING + align_dx;
+            // Lanes must tile the pool exactly, so the pool takes their height, and
+            // grows past them only for nodes no lane claims, which the engine
+            // places below the bands.
             let inner_h = if lane_bands.is_some() {
-                band_height
+                js::max(
+                    band_height,
+                    orphan_extent(&result.nodes, band_top + band_height) - band_top,
+                )
             } else {
-                content_h + 2.0 * PADDING
+                pool_height_of(content_h)
             };
             let pool_w = POOL_HEADER + inner_w;
 
@@ -1453,15 +2229,18 @@ fn laid_out_diagrams(
             all_shapes.push(pool_shape);
 
             if has_lanes {
-                all_shapes.extend(lane_shapes_for(
+                all_shapes.extend(lane_shapes_of(
                     lanes,
+                    &levels,
                     lane_bands,
                     &result.nodes,
                     dy,
-                    pool_y,
-                    POOL_HEADER,
-                    inner_w,
-                    inner_h,
+                    LaneFrame {
+                        left: POOL_HEADER,
+                        top: pool_y,
+                        width: inner_w,
+                        height: inner_h,
+                    },
                 ));
             }
 
@@ -1469,23 +2248,13 @@ fn laid_out_diagrams(
         }
     }
 
-    // Give the black boxes the width of the widest pool that has content, so the
-    // stack reads as one diagram rather than a ragged column.
-    if !black_box_pools.is_empty() {
-        let participant_ids: IndexSet<&str> = collab
-            .map(|c| c.participants.iter().map(|p| p.id.as_str()).collect())
-            .unwrap_or_default();
-        let widest = all_shapes
-            .iter()
-            .enumerate()
-            .filter(|(i, s)| {
-                participant_ids.contains(s.bpmn_element.as_str()) && !black_box_pools.contains(i)
-            })
-            .fold(EMPTY_POOL_WIDTH, |max, (_, s)| js::max(max, s.bounds.width));
-        for &i in &black_box_pools {
-            all_shapes[i].bounds.width = widest;
-        }
+    // One frame for every pool: the stack reads as one diagram rather than a
+    // ragged column, black boxes included.
+    if let Some(collab) = collab {
+        uniform_pool_frame(&mut all_shapes, collab, defs);
+        pool_grid_phase_x(&mut all_shapes, &mut all_edges, collab, defs);
     }
+    let repair = RouteRepair::new(defs);
 
     if let Some(collab) = collab.filter(|c| !c.message_flows.is_empty()) {
         let mut shape_by_element: FxIndexMap<&str, &BpmnBounds> =
@@ -1512,24 +2281,46 @@ fn laid_out_diagrams(
             .processes
             .iter()
             .flat_map(|p| {
-                p.lane_set
-                    .iter()
-                    .flat_map(|s| s.lanes.iter().map(|l| l.id.as_str()))
+                lane_levels(p.lane_set.as_ref())
+                    .into_iter()
+                    .map(|level| level.lane.id.as_str())
             })
             .collect();
-        // Pools and lanes are containers; message flows cross them by design. It is
-        // the elements inside that a route has to miss.
-        let obstacles: Vec<&BpmnBounds> = all_shapes
+        // Pools, lanes and expanded sub-processes are containers; message flows
+        // cross them by design. It is the elements inside that a route has to miss:
+        // a solid sub-process frame walls off every column it spans, so a message
+        // from a pool below to one above it went round the whole stack and across
+        // every other message on the way.
+        let inside: Vec<&BpmnDiShape> = all_shapes
             .iter()
             .filter(|s| {
                 !participant_ids.contains(s.bpmn_element.as_str())
                     && !lane_ids.contains(s.bpmn_element.as_str())
             })
+            .collect();
+        let obstacles: Vec<&BpmnBounds> = inside
+            .iter()
+            .filter(|s| s.is_expanded != Some(true))
             .map(|s| &s.bounds)
+            .collect();
+        // Labels are worth a sideways nudge on the dock, never a jog: a riser
+        // through a name is hard to read, but two extra bends read worse.
+        let labels: Vec<&BpmnBounds> = inside
+            .iter()
+            .filter_map(|s| s.label.as_ref().and_then(|l| l.bounds.as_ref()))
             .collect();
         let pool_gaps = pool_bands(&all_shapes, &participant_ids);
 
-        let mut runs: Vec<Run> = Vec::new();
+        // Each message flow routed twice: `tidy` lines up docks a rounding apart
+        // and nudges a riser off element labels; `plain` does neither.
+        struct Candidate {
+            id: String,
+            from: String,
+            to: String,
+            tidy: MessageRoute,
+            plain: MessageRoute,
+        }
+        let mut candidates: Vec<Candidate> = Vec::new();
 
         // Bounds of every expanded scope an element sits inside.
         let containers_of = |id: &str| -> Vec<&BpmnBounds> {
@@ -1544,6 +2335,17 @@ fn laid_out_diagrams(
             out
         };
 
+        let mut label_by_element: FxIndexMap<&str, &BpmnBounds> = FxIndexMap::default();
+        for s in &all_shapes {
+            if let Some(b) = s.label.as_ref().and_then(|l| l.bounds.as_ref()) {
+                label_by_element.insert(&s.bpmn_element, b);
+            }
+        }
+        // An endpoint's own label: the message starts or ends right beside it.
+        let label_of = |id: &str| -> Vec<&BpmnBounds> {
+            label_by_element.get(id).copied().into_iter().collect()
+        };
+
         let mut stem_offset = 0.0_f64;
         for mf in &collab.message_flows {
             let source_ref = resolve(&mf.source_ref);
@@ -1554,76 +2356,220 @@ fn laid_out_diagrams(
             ) else {
                 continue;
             };
-            let mut containers = containers_of(&source_ref);
-            containers.extend(containers_of(&target_ref));
-            let route = message_flow_route(
-                src,
-                tgt,
-                participant_ids.contains(source_ref.as_str()),
-                participant_ids.contains(target_ref.as_str()),
-                &pool_gaps,
-                &obstacles,
-                stem_offset,
-                &containers,
-            );
-            runs.push(Run {
+            let route = |tidy: bool| -> MessageRoute {
+                let mut containers = containers_of(&source_ref);
+                containers.extend(containers_of(&target_ref));
+                if tidy {
+                    containers.extend(label_of(&source_ref));
+                    containers.extend(label_of(&target_ref));
+                }
+                message_flow_route(
+                    src,
+                    tgt,
+                    participant_ids.contains(source_ref.as_str()),
+                    participant_ids.contains(target_ref.as_str()),
+                    &pool_gaps,
+                    &obstacles,
+                    stem_offset,
+                    &containers,
+                    if tidy { &labels } else { &[] },
+                    tidy,
+                )
+            };
+            candidates.push(Candidate {
                 id: mf.id.clone(),
-                source: route.source,
-                target: route.target,
-                gap: route.gap,
+                from: source_ref.clone(),
+                to: target_ref.clone(),
+                tidy: route(true),
+                plain: route(false),
             });
             stem_offset = (stem_offset + MESSAGE_FLOW_STEM_STEP) % (MESSAGE_FLOW_STEM_STEP * 4.0);
         }
 
-        // Flows sharing a gap get their own line inside it, so parallel runs do not
-        // pile onto one row and cross every other flow's riser.
-        let mut per_gap: IndexMap<i64, Vec<usize>> = IndexMap::new();
-        for (i, run) in runs.iter().enumerate() {
-            per_gap.entry(run.gap).or_default().push(i);
-        }
-
         let end_x = |points: &[BpmnWaypoint]| -> f64 { points.last().map(|p| p.x).unwrap_or(0.0) };
-        for (index, list) in per_gap.iter_mut() {
-            let Some(gap) = usize::try_from(*index).ok().and_then(|i| pool_gaps.get(i)) else {
-                continue;
-            };
-            let key = |i: usize| js::min(end_x(&runs[i].source), end_x(&runs[i].target));
-            list.sort_by(|a, b| js::cmp_num(key(*a), key(*b)));
-            for (i, run_index) in list.iter().enumerate() {
+        // The finished waypoints of every message flow, tidy where `tidy[i]`.
+        let place = |tidy: &[bool]| -> Vec<Vec<Waypoint>> {
+            let mut runs: Vec<MessageRoute> = candidates
+                .iter()
+                .zip(tidy)
+                .map(|(c, &t)| if t { c.tidy.clone() } else { c.plain.clone() })
+                .collect();
+            // Flows sharing a gap get their own line inside it, so parallel runs do
+            // not pile onto one row and cross every other flow's riser.
+            let mut per_gap: IndexMap<i64, Vec<usize>> = IndexMap::new();
+            for (i, run) in runs.iter().enumerate() {
+                per_gap.entry(run.gap).or_default().push(i);
+            }
+            for (index, list) in per_gap.iter() {
+                let Some(gap) = usize::try_from(*index).ok().and_then(|i| pool_gaps.get(i)) else {
+                    continue;
+                };
                 // The gap is clear ground, so moving the crossing inside it cannot
-                // introduce a collision.
-                let y = js::round(
-                    gap.top + ((i + 1) as f64 * (gap.bottom - gap.top)) / (list.len() + 1) as f64,
+                // introduce a collision; the track order decides the crossings.
+                let from_above = |run: &MessageRoute| -> bool {
+                    run.source.first().map_or(0.0, |p| p.y) < gap.top
+                };
+                let ys = assign_tracks(
+                    &list
+                        .iter()
+                        .map(|&i| {
+                            let run = &runs[i];
+                            if from_above(run) {
+                                GapRun {
+                                    upper: end_x(&run.source),
+                                    lower: end_x(&run.target),
+                                }
+                            } else {
+                                GapRun {
+                                    upper: end_x(&run.target),
+                                    lower: end_x(&run.source),
+                                }
+                            }
+                        })
+                        .collect::<Vec<_>>(),
+                    gap.top,
+                    gap.bottom,
                 );
-                let run = &mut runs[*run_index];
-                if let Some(last) = run.source.last_mut() {
-                    last.y = y;
+                for (i, run_index) in list.iter().enumerate() {
+                    let Some(y) = ys.get(i).copied().flatten() else {
+                        continue;
+                    };
+                    let run = &mut runs[*run_index];
+                    if let Some(last) = run.source.last_mut() {
+                        last.y = y;
+                    }
+                    if let Some(last) = run.target.last_mut() {
+                        last.y = y;
+                    }
                 }
-                if let Some(last) = run.target.last_mut() {
-                    last.y = y;
+            }
+            runs.iter()
+                .map(|run| {
+                    let mut pts: Vec<Waypoint> = run
+                        .source
+                        .iter()
+                        .map(|p| Waypoint { x: p.x, y: p.y })
+                        .collect();
+                    pts.extend(run.target.iter().rev().map(|p| Waypoint { x: p.x, y: p.y }));
+                    collapse_collinear(&pts)
+                })
+                .collect()
+        };
+
+        // Start from the plain routes and take each tidy one that adds no
+        // crossing with the other messages or the flows already drawn, so the
+        // tidying can never cost a crossing. Scored after route repair, which
+        // reroutes a message still running through a shape.
+        let crossings_of = |paths: &[Vec<Waypoint>]| -> usize {
+            let drawn: Vec<BpmnDiEdge> = all_edges.clone();
+            let messages: Vec<BpmnDiEdge> = candidates
+                .iter()
+                .zip(paths)
+                .map(|(c, p)| new_edge(&c.id, p.iter().map(|w| wp(w.x, w.y)).collect()))
+                .collect();
+            let mut all: Vec<BpmnDiEdge> = drawn;
+            let drawn_len = all.len();
+            all.extend(messages);
+            repair.apply(&all_shapes, &mut all);
+            let as_points = |e: &BpmnDiEdge| -> Vec<Waypoint> {
+                e.waypoints
+                    .iter()
+                    .map(|w| Waypoint { x: w.x, y: w.y })
+                    .collect()
+            };
+            let (drawn, messages) = all.split_at(drawn_len);
+            let drawn: Vec<Vec<Waypoint>> = drawn.iter().map(as_points).collect();
+            let messages: Vec<Vec<Waypoint>> = messages.iter().map(as_points).collect();
+            let mut n = 0;
+            for (i, path) in messages.iter().enumerate() {
+                for other in &messages[i + 1..] {
+                    n += path_crossings(path, other);
                 }
+                for other in &drawn {
+                    n += path_crossings(path, other);
+                }
+            }
+            n
+        };
+        let mut tidy: Vec<bool> = vec![false; candidates.len()];
+        let mut paths = place(&tidy);
+        let mut best = crossings_of(&paths);
+        for (i, c) in candidates.iter().enumerate() {
+            if same_route(&c.tidy, &c.plain) {
+                continue;
+            }
+            tidy[i] = true;
+            let trial = place(&tidy);
+            let n = crossings_of(&trial);
+            if n <= best {
+                best = n;
+                paths = trial;
+            } else {
+                tidy[i] = false;
             }
         }
 
         let mut flow_edges = Vec::new();
-        for run in &runs {
-            let mut pts: Vec<Waypoint> = run
-                .source
-                .iter()
-                .map(|p| Waypoint { x: p.x, y: p.y })
-                .collect();
-            pts.extend(run.target.iter().rev().map(|p| Waypoint { x: p.x, y: p.y }));
-            let waypoints = collapse_collinear(&pts)
-                .into_iter()
-                .map(|p| wp(p.x, p.y))
-                .collect();
+        let mut docks: Vec<MessageDock> = Vec::new();
+        for (run, points) in candidates.iter().zip(&paths) {
+            let waypoints: Vec<BpmnWaypoint> = points.iter().map(|p| wp(p.x, p.y)).collect();
+            docks.push(MessageDock {
+                element: run.from.clone(),
+                y: waypoints.first().map_or(0.0, |p| p.y),
+            });
+            docks.push(MessageDock {
+                element: run.to.clone(),
+                y: waypoints.last().map_or(0.0, |p| p.y),
+            });
             flow_edges.push(new_edge(&run.id, waypoints));
         }
         all_edges.extend(flow_edges);
+        let mut flip_containers: HashSet<String> = participant_ids
+            .iter()
+            .chain(lane_ids.iter())
+            .map(|s| s.to_string())
+            .collect();
+        for s in &all_shapes {
+            if s.is_expanded == Some(true) {
+                flip_containers.insert(s.bpmn_element.clone());
+            }
+        }
+        // The borrows above end here; the labels move in place.
+        flip_docked_labels(&mut all_shapes, &all_edges, &docks, &flip_containers);
     }
 
-    let repair = RouteRepair::new(defs);
     repair.apply(&all_shapes, &mut all_edges);
+    if let Some(collab) = collab.filter(|c| !c.message_flows.is_empty()) {
+        let pools: HashSet<String> = collab.participants.iter().map(|p| p.id.clone()).collect();
+        let names: HashMap<String, String> = collab
+            .message_flows
+            .iter()
+            .filter_map(|f| {
+                let name = f.name.as_deref().map(str::trim).filter(|n| !n.is_empty())?;
+                Some((f.id.clone(), name.to_string()))
+            })
+            .collect();
+        let mut containers: HashSet<String> = pools.clone();
+        for process in &defs.processes {
+            for lane in process.lane_set.iter().flat_map(|set| &set.lanes) {
+                containers.insert(lane.id.clone());
+            }
+        }
+        for s in &all_shapes {
+            if s.is_expanded == Some(true) {
+                containers.insert(s.bpmn_element.clone());
+            }
+        }
+        place_message_flow_labels(
+            &mut all_shapes,
+            &mut all_edges,
+            &MessageLabelInput {
+                names: &names,
+                containers: &containers,
+                pools: &pools,
+            },
+        );
+    }
     for plane in &mut root_planes {
         repair.apply(&plane.shapes, &mut plane.edges);
     }
@@ -2063,6 +3009,7 @@ impl<'a> RouteRepair<'a> {
                 id: &s.bpmn_element,
                 bounds: to_layout_bounds(&s.bounds),
                 container: self.containers.contains(s.bpmn_element.as_str()),
+                frame: s.is_expanded == Some(true),
             })
             .collect();
         let mut plane_edges: Vec<PlaneEdge> = Vec::with_capacity(edges.len());
@@ -2124,6 +3071,37 @@ impl<'a> RouteRepair<'a> {
 mod tests {
     use super::*;
     use bpmnkit_bpmn::{parse_bpmn, serialize_bpmn};
+
+    #[test]
+    fn stretch_bands_grows_the_outer_band_around_an_annotation() {
+        let band = |id: &str, y: f64, height: f64| LaneBand {
+            id: id.into(),
+            bounds: Bounds {
+                x: 0.0,
+                y,
+                width: 300.0,
+                height,
+            },
+        };
+        let bands = vec![band("l1", 0.0, 100.0), band("l2", 100.0, 100.0)];
+        let below = Bounds {
+            x: 10.0,
+            y: 190.0,
+            width: 200.0,
+            height: 30.0,
+        };
+        let above = Bounds {
+            x: 10.0,
+            y: -40.0,
+            width: 200.0,
+            height: 30.0,
+        };
+        let out = stretch_bands(&bands, [&below, &above]);
+        assert_eq!(out[0].bounds.y, -60.0);
+        assert_eq!(out[0].bounds.height, 160.0);
+        assert_eq!(out[1].bounds.y, 100.0);
+        assert_eq!(out[1].bounds.height, 140.0);
+    }
 
     fn shape(id: &str, element: &str) -> BpmnDiShape {
         BpmnDiShape {
@@ -2271,6 +3249,41 @@ mod tests {
         "compensation-subprocess",
         "artifacts",
     ];
+
+    #[test]
+    fn uniform_pool_frame_gives_every_pool_black_box_and_lane_one_right_edge() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d" targetNamespace="t">
+  <collaboration id="c">
+    <participant id="Long" processRef="PL" />
+    <participant id="Short" processRef="PS" />
+    <participant id="Box" />
+    <messageFlow id="m1" sourceRef="l2" targetRef="s1" />
+    <messageFlow id="m2" sourceRef="s2" targetRef="Box" />
+  </collaboration>
+  <process id="PL">
+    <laneSet id="ls"><lane id="LA"><flowNodeRef>l1</flowNodeRef><flowNodeRef>l2</flowNodeRef></lane>
+      <lane id="LB"><flowNodeRef>l3</flowNodeRef><flowNodeRef>l4</flowNodeRef><flowNodeRef>l5</flowNodeRef></lane></laneSet>
+    <startEvent id="l1" /><task id="l2" /><task id="l3" /><task id="l4" /><endEvent id="l5" />
+    <sequenceFlow id="f1" sourceRef="l1" targetRef="l2" /><sequenceFlow id="f2" sourceRef="l2" targetRef="l3" />
+    <sequenceFlow id="f3" sourceRef="l3" targetRef="l4" /><sequenceFlow id="f4" sourceRef="l4" targetRef="l5" />
+  </process>
+  <process id="PS">
+    <startEvent id="s1" /><task id="s2" /><endEvent id="s3" />
+    <sequenceFlow id="g1" sourceRef="s1" targetRef="s2" /><sequenceFlow id="g2" sourceRef="s2" targetRef="s3" />
+  </process>
+</definitions>"#;
+        let out = apply_auto_layout(&parse_bpmn(xml).unwrap(), LayoutEngine::Semantic, None);
+        let shapes = &out.diagrams[0].plane.shapes;
+        let of = |id: &str| &shapes.iter().find(|s| s.bpmn_element == id).unwrap().bounds;
+        let right = |id: &str| of(id).x + of(id).width;
+        for pool in ["Long", "Short", "Box"] {
+            assert_eq!(of(pool).x, 0.0);
+            assert_eq!(right(pool), right("Long"));
+        }
+        assert_eq!(right("LA"), right("Long"));
+        assert_eq!(right("LB"), right("Long"));
+    }
 
     fn end_to_end(name: &str) {
         let root = env!("CARGO_MANIFEST_DIR");

@@ -1,5 +1,113 @@
 # @bpmnkit/cli
 
+## 1.10.1
+
+### Patch Changes
+
+- b784a61: Text spec: a data object named twice in one pool is one object (each pool keeps its own). The BPMN agent card shows a two-way message exchange (one message flow per direction), says to model only the named steps, `user` for a person's work and `service` for a system's, and a one-time timer unless the text says it repeats.
+- Updated dependencies [b784a61]
+- Updated dependencies [b784a61]
+  - @bpmnkit/core@1.18.2
+
+## 1.10.0
+
+### Minor Changes
+
+- b638979: The Node CLI is now `@bpmnkit/cli-legacy` (bin `bpmnkit-legacy`), the fallback behind the native `bpmnkit` binary that `@bpmnkit/cli` 2.0 installs. Help text, docs and examples say `bpmnkit`; `casen` is an alias. `@bpmnkit/cli-sdk` exports `BpmnkitPlugin` (`CasenPlugin` stays as an alias), and `@bpmnkit/create-bpmnkit-plugin` is the new name of the plugin scaffolder.
+
+### Patch Changes
+
+- Updated dependencies [b638979]
+- Updated dependencies [b638979]
+  - @bpmnkit/core@1.18.1
+  - @bpmnkit/engine@1.4.1
+  - @bpmnkit/patterns@0.1.4
+  - @bpmnkit/flow@0.2.2
+  - @bpmnkit/proxy@0.8.1
+  - @bpmnkit/profiles@0.2.0
+
+## 1.9.3
+
+### Patch Changes
+
+- 2130e32: Auto-layout composes cleaner diagrams: one frame for all pools, crossing-aware pool order, stacked message tracks, a 10 px grid phase, artifacts under their task, an exception row for boundary handlers, shared columns for detours, and compacted lanes. New opt-in `engine: "layered"` (Sugiyama-style) next to the default `semantic` engine. `pnpm layout:score` scores layouts against a ratchet baseline.
+- Updated dependencies [2130e32]
+  - @bpmnkit/core@1.17.0
+
+## 1.9.2
+
+### Patch Changes
+
+- 03c71f6: `casen skills` now prints the working Claude Code plugin install: `/plugin marketplace add bpmnkit/bpmnkit` then `/plugin install bpmnkit@bpmnkit`.
+
+## 1.9.1
+
+### Patch Changes
+
+- 3582cc4: `casen generate bpmn --help` documents the compact `executable`, `lanes`, `participants` and `messageFlows` keys. The proxy's prompts and its MCP tools describe lanes, pools and message flows, and a diagram with pools or lanes is laid out on one collaboration plane, so its lanes, pools and message flows are drawn instead of dropped.
+- Updated dependencies [3582cc4]
+- Updated dependencies [3582cc4]
+- Updated dependencies [3582cc4]
+  - @bpmnkit/core@1.16.0
+  - @bpmnkit/proxy@0.8.0
+
+## 1.9.0
+
+### Minor Changes
+
+- e7f0bc0: `casen build <spec>`: a text spec (pools, lanes, message flows, data), CompactDiagram JSON or a builder module becomes a laid-out `.bpmn` plus a form per user task, linted like c8ctl (each finding names its `.bpmnlintrc` key) and, with `--deploy`, deployed with its forms (env credentials like c8ctl). `--edit` changes an existing file and keeps its layout. casen no longer prints Node process warnings. Core: `attachUserTaskForms`, `parseFormFields`, `makeRoom`; data references stay in their task's lane, `bpmn:dataObject` gets no shape, and data elements need no lane in the builder.
+- e7f0bc0: Line format: `decision=<id>` on rule tasks, else the decision id is the name kebab-cased. `expand` writes `xsi:type="bpmn:tFormalExpression"` on conditions. Layout: black-box pools prefer the stack's edges, message flows get labels in the band between pools, event names move off a docking message flow. `casen build`: message throws keep `messageRef` (keyed like the process's catches), one `bpmn:dataStore` per name across pools, a plain start a message flow reaches becomes a message start.
+
+### Patch Changes
+
+- e7f0bc0: The published agent docs now say it themselves: `AGENTS.md` and the BPMN card tell an agent to read them once, that the card is self-sufficient (`casen build`: spec to lint-clean `.bpmn` and forms in one command) and not to search `dist/*.d.ts`; `casen agent-card <bpmn|dmn|form>` prints the same cards.
+- e7f0bc0: Builder fixes for coding agents: nested `branch()` inside sub-processes no longer drops elements; an empty branch throws; message-flow endpoint errors suggest close ids; `branch(name)` no longer labels parallel/event-based gateway flows; `correlationKey` on message end/throw events; `DiagramBuilder.message()` merges into an existing message; a 2nd incoming flow into a task gets an exclusive `<id>_merge` gateway; edits give new event definitions ids; `placeNewShapes` reports overlapping new shapes; `dataObjectReference` declares its data object; data associations get ids and DI edges; root `bpmn:dataStore`; lint skips data elements in `flow/unreachable`/`flow/dead-end`; `DiagramBuilder.build()` reports ids reused across pools. BPMN agent card: path decision rule, compact example, one gate, stop rule.
+- Updated dependencies [e7f0bc0]
+- Updated dependencies [e7f0bc0]
+- Updated dependencies [e7f0bc0]
+- Updated dependencies [e7f0bc0]
+- Updated dependencies [e7f0bc0]
+  - @bpmnkit/core@1.15.0
+
+## 1.8.0
+
+### Minor Changes
+
+- 086acf7: `casen export html <file.bpmn> [-o out.html]` writes one self-contained HTML page that shows the diagram. `@bpmnkit/viewer-lite/html` exports `toHtml(xml, { title? })` for the same from Node, escaping `</script` in the XML safely.
+- 19c5bd0: `@bpmnkit/viewer-lite` is light by default instead of following `prefers-color-scheme` (a dark OS no longer gives a dark, bluish diagram on a light page). `theme: "auto"` opts back in, `theme` also takes a partial `SvgThemeColors` palette, and `--bpmnkit-viewer-*` CSS variables or `data-theme` on the script brand it without code. `toHtml` gets `theme` and `colors` options (values are validated). `casen export html` gets `--theme light|dark|auto` and a repeatable `--color key=value`. `@bpmnkit/core/svg` exports `SVG_THEMES`.
+
+### Patch Changes
+
+- Updated dependencies [086acf7]
+- Updated dependencies [086acf7]
+- Updated dependencies [19c5bd0]
+- Updated dependencies [07b63a2]
+- Updated dependencies [086acf7]
+- Updated dependencies [086acf7]
+  - @bpmnkit/viewer-lite@0.1.0
+  - @bpmnkit/core@1.14.0
+
+## 1.7.0
+
+### Minor Changes
+
+- e6dd639: Add `renderDiffHtml(before, after, diff, options)`, a self-contained HTML diff viewer (both diagrams with highlighted changes, side by side or overlaid, change list, no network), and `diffToSvg(after, diff)`, the later diagram with the changes drawn over it. `casen diff bpmn` gets `--html <file>` and `--png <file>`.
+
+### Patch Changes
+
+- Updated dependencies [e6dd639]
+- Updated dependencies [e6dd639]
+- Updated dependencies [e6dd639]
+  - @bpmnkit/core@1.12.0
+
+## 1.6.1
+
+### Patch Changes
+
+- d7fb215: core: add `placeNewShapes()` to draw only elements without shapes. cli: `generate bpmn --input --patch` keeps the existing layout.
+- Updated dependencies [d7fb215]
+  - @bpmnkit/core@1.11.0
+
 ## 1.6.0
 
 ### Minor Changes

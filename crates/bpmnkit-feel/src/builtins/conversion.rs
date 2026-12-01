@@ -9,9 +9,8 @@ use crate::temporal::{
     time_to_seconds,
 };
 use crate::value::{Context, Date, DateTime, Time, Value, YearsMonthsDuration};
+use crate::Decimal;
 use regex::Regex;
-use rust_decimal::prelude::ToPrimitive;
-use rust_decimal::Decimal;
 use std::sync::LazyLock;
 
 pub fn lookup(name: &str) -> Option<BuiltinFn> {
@@ -186,7 +185,7 @@ fn time(args: &[Value]) -> Value {
     if args.len() < 3 {
         return Value::Null;
     }
-    // The TS twin lets a fractional hour or minute through; they are errors here.
+    // Only the second may have a fraction; a fractional hour or minute is an error.
     let (Some(h), Some(m), Value::Number(s)) = (int(&args[0]), int(&args[1]), &args[2]) else {
         return Value::Null;
     };
@@ -300,7 +299,7 @@ mod tests {
 
     #[test]
     fn string_renders_like_feel() {
-        assert_eq!(call("string", &[n("1.50")]), st("1.5"));
+        assert_eq!(call("string", &[n("1.50")]), st("1.50"));
         assert_eq!(call("string", &[Value::Boolean(true)]), st("true"));
         assert_eq!(call("string", &[Value::Null]), Value::Null);
         assert_eq!(call("string", &[st("x")]), st("x"));

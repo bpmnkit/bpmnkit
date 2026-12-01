@@ -11,10 +11,10 @@ readme = "README.md"
 keywords = ["bpmn", "zeebe", "camunda", "parser", "workflow"]
 categories = ["parser-implementations", "encoding"]
 # Tests and benches read the shared corpus under ../../conformance, outside the package.
-exclude = ["tests/", "benches/"]
+exclude = ["tests/", "benches/", "package.json"]
 
 [dependencies]
-bpmnkit-feel = { path = "../bpmnkit-feel", version = "0.1.0", default-features = false }
+bpmnkit-feel = { path = "../bpmnkit-feel", version = "0.9.0", default-features = false }
 bpmnkit-spec = { workspace = true }
 bpmnkit-xml = { workspace = true }
 indexmap = { workspace = true }

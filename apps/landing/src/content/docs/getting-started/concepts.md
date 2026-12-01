@@ -7,6 +7,8 @@ sidebar:
 
 ## The Fluent Builder
 
+The builder is called **BPMN Kit Fluent** — see [its guide](/docs/guides/fluent-builder).
+
 `Bpmn.createProcess(id)` returns a `ProcessBuilder` — a chainable object that tracks the
 current "cursor" position in the process graph. Each method call appends an element and
 advances the cursor:
@@ -132,9 +134,10 @@ build instead of quietly widening the loss. See
 **Deliberate normalisations.** The output is not byte-identical to the input, and two rewrites
 are intentional:
 
-- `isExecutable`, `isSequential`, `isForCompensation` and `isCollection` are written only
-  when true. BPMN treats the absent attribute as false, so this is stable and changes
-  nothing.
+- `isSequential`, `isForCompensation` and `isCollection` are written only when true. BPMN
+  treats the absent attribute as false, so this is stable and changes nothing.
+  `isExecutable` is the exception and is written as the file says it, `false` included:
+  Flowable reads an absent `isExecutable` as executable.
 - Empty `<extensionElements/>` elements are dropped, and whitespace and attribute order are
   not preserved.
 
@@ -178,7 +181,7 @@ The compact format is designed for AI agents:
 >
 > Use it to **show** a model to an LLM and to build a **new** model from one. Do not use it as
 > an edit path for a file you need to keep — read the file, apply the change to the
-> `BpmnDefinitions`, and export that. For the same reason `casen generate bpmn --input`
+> `BpmnDefinitions`, and export that. For the same reason `bpmnkit generate bpmn --input`
 > refuses to overwrite its input unless you pass `--force`.
 
 ## Zeebe Extensions

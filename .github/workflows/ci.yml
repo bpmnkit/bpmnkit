@@ -3,15 +3,21 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   # Runs on main too so the Rust caches are saved there (PR caches are scoped to their PR,
   # so only main's are shared); `save-if` keeps PR runs from writing their own.
   push:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Fast, independent drift checks: fail in a few minutes instead of after the full build.
   generated:
     name: Generated files
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -29,6 +35,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The old command name is only an alias now; docs, help and code say `bpmnkit`. Allowlist: scripts/lib/casen-rules.mjs.
+      - name: check-casen
+        run: node scripts/check-casen.mjs
+
       # spec/ is the single source for shared data; generated TS and Rust may not drift from it.
       - name: spec-gen
         run: node scripts/spec-gen.mjs --check
@@ -37,6 +47,12 @@ jobs:
       # else (the engine's wasm runner included) is needed to record.
       - name: Build feel and core
         run: pnpm turbo build --filter=@bpmnkit/feel --filter=@bpmnkit/core
+
+      # crates/bpmnkit-viewer vendors the viewer-lite assets and golden pages from the JS toHtml.
+      - name: viewer-assets
+        run: |
+          pnpm turbo build --filter=@bpmnkit/viewer-lite
+          node scripts/viewer-assets.mjs --check
 
       - name: conformance-ts
         run: |
@@ -47,6 +63,7 @@ jobs:
   # records. The allowlist of known rejections may only shrink, which --base enforces.
   zeebe-check:
     name: Zeebe deployability
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -92,7 +109,7 @@ jobs:
   # dependent (the CLI) can import a symbol the npm release lacks. Runs on PRs only.
   changeset-check:
     name: Changeset check
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -112,6 +129,7 @@ jobs:
 
   ci:
     name: CI
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -199,6 +217,13 @@ jobs:
       - name: Test scripts
         run: pnpm test:scripts
 
+      # Real-browser check of the 8.5 KB viewer: pan/zoom, escaped XML, every conformance fixture.
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: viewer-lite smoke
+        run: pnpm --filter @bpmnkit/viewer-lite smoke
+
       # Packs every published package and checks the tarball contains each path
       # its manifest declares. The release workflow runs the full check, which
       # also installs and type-checks each tarball from the network — far too
@@ -220,6 +245,7 @@ jobs:
   # The Rust crates: shared conformance cases plus the spec/ data crate.
   conformance-rs:
     name: Conformance (Rust)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -239,6 +265,10 @@ jobs:
       - name: Test (conformance + spec data)
         run: cargo test --workspace --locked
 
+      # png / system-fonts / no-default builds of bpmnkit-render that the workspace test does not reach.
+      - name: Test bpmnkit-render feature sets
+        run: bash crates/bpmnkit-render/scripts/check-features.sh
+
       # Benches are not tests, so nothing above builds them; this keeps them compiling. The
       # release profile's fat LTO buys nothing for a compile check, so it is turned off here.
       - name: Benches compile
@@ -250,6 +280,16 @@ jobs:
       - name: Crate metadata (crates.io)
         run: node scripts/crates-publish.mjs --check
 
+      # RustSec advisories against the lockfile of the published crates: a new advisory (or a
+      # yanked crate) fails here. Only the advisory database is fetched.
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Security advisories (cargo audit)
+        run: cargo audit --deny warnings
+
       # The `bpmnkit` facade with no features and each feature alone, so a feature that only
       # builds alongside the defaults fails here rather than for a user.
       - name: Facade features
@@ -259,6 +299,7 @@ jobs:
   # .cargo/config.toml makes the resolver pick dependency versions that support it.
   msrv-rs:
     name: MSRV (Rust)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -281,3 +322,21 @@ jobs:
 
       - name: Test
         run: cargo +"$MSRV" test --workspace --locked
+
+  # The required aggregate (bosun's `ci-ok`). always(): a skipped required check counts as
+  # passed, so it runs even when a job above was skipped and fails on a draft or any failure.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [generated, zeebe-check, changeset-check, ci, conformance-rs, msrv-rs]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All jobs passed
+        env:
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          if [ "$DRAFT" = true ]; then echo "::error::draft: CI not run, mark ready for review"; exit 1; fi
+          for r in $RESULTS; do
+            case "$r" in success | skipped) ;; *) echo "::error::a CI job ended $r"; exit 1 ;; esac
+          done

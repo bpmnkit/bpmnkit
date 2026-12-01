@@ -818,6 +818,24 @@ describe("multi-instance", () => {
 		expect(instance.variables_snapshot).toMatchObject({ results: [null, "found", null] })
 	})
 
+	it("a non-boolean completionCondition fails the instance (#337)", async () => {
+		const { instance } = run(
+			miXml(
+				'isSequential="true"',
+				collect,
+				"<bpmn:completionCondition>= missing</bpmn:completionCondition>",
+			),
+			"p",
+			{ items: [1, 2] },
+			(engine) => {
+				engine.registerJobWorker("w", (j) => j.complete({ result: j.variables.item }))
+			},
+		)
+		await flush()
+		expect(instance.state).toBe("failed")
+		expect(instance.error).toMatch(/completion condition .* must evaluate to BOOLEAN, but was NULL/)
+	})
+
 	it("an empty input collection skips the activity with an empty output collection", async () => {
 		let calls = 0
 		const { instance } = run(miXml("", collect), "p", { items: [] }, (engine) => {
@@ -1022,6 +1040,93 @@ describe("scope completion", () => {
 		expect(called).toBe(true)
 		expect(entered(events)).toContain("e2")
 	})
+
+	// #335: a join still waiting for a token holds the scope open, as in Camunda 8.
+	const deadlock = (extraEnd = "", extraFlow = "") => `<bpmn:process id="p" isExecutable="true">
+  <bpmn:startEvent id="start"/>
+  <bpmn:parallelGateway id="fork"/>
+  <bpmn:exclusiveGateway id="xor" default="toEnd"/>
+  <bpmn:parallelGateway id="join"/>
+  <bpmn:endEvent id="endJoined"/>
+  <bpmn:endEvent id="endOther"${extraEnd}
+  ${flow("f1", "start", "fork")}
+  ${flow("f2", "fork", "join")}
+  ${flow("f3", "fork", "xor")}
+  ${flow("toJoin", "xor", "join", "= x &gt; 100")}
+  ${flow("toEnd", "xor", "endOther")}
+  ${flow("f4", "join", "endJoined")}${extraFlow}
+</bpmn:process>`
+
+	it("a join that never gets all its tokens keeps the instance active", async () => {
+		const { instance, events } = run(deadlock("/>"), "p", { x: 1 })
+		await flush()
+		expect(entered(events)).toEqual(["start", "fork", "xor", "endOther"])
+		expect(instance.state).toBe("active")
+		expect(instance.waitingJoins).toEqual(["join"])
+		expect(events.some((e) => e.type === "process:completed")).toBe(false)
+	})
+
+	it("a join that gets all its tokens completes and stops waiting", async () => {
+		const { instance } = run(deadlock("/>"), "p", { x: 500 })
+		await flush()
+		expect(instance.state).toBe("completed")
+		expect(instance.waitingJoins).toEqual([])
+	})
+
+	it("a terminate end event ends an instance with a waiting join", async () => {
+		const { instance } = run(deadlock("><bpmn:terminateEventDefinition/></bpmn:endEvent>"), "p", {
+			x: 1,
+		})
+		await flush()
+		expect(instance.state).toBe("completed")
+		expect(instance.waitingJoins).toEqual([])
+	})
+
+	it("cancel clears a waiting join", async () => {
+		const { instance } = run(deadlock("/>"), "p", { x: 1 })
+		await flush()
+		instance.cancel()
+		expect(instance.state).toBe("terminated")
+		expect(instance.waitingJoins).toEqual([])
+	})
+
+	it("an interrupting event sub-process clears the waiting join of its scope", async () => {
+		const xml = deadlock(
+			'><bpmn:errorEventDefinition errorRef="Err"/></bpmn:endEvent>',
+			`
+  <bpmn:subProcess id="esp" triggeredByEvent="true">
+    <bpmn:startEvent id="espStart"><bpmn:errorEventDefinition errorRef="Err"/></bpmn:startEvent>
+    <bpmn:endEvent id="espEnd"/>
+    ${flow("e1", "espStart", "espEnd")}
+  </bpmn:subProcess>`,
+		).replace("<bpmn:process", '<bpmn:error id="Err" errorCode="E"/>\n<bpmn:process')
+		const { instance, events } = run(xml, "p", { x: 1 })
+		await flush()
+		expect(entered(events)).toContain("espEnd")
+		expect(instance.waitingJoins).toEqual([])
+		expect(instance.state).toBe("completed")
+	})
+
+	it("a waiting join inside a sub-process keeps the sub-process open", async () => {
+		const inner = deadlock("/>")
+			.replace('<bpmn:process id="p" isExecutable="true">', "")
+			.replace("</bpmn:process>", "")
+			.replaceAll('id="start"', 'id="subStart"')
+			.replaceAll('"start"', '"subStart"')
+		const xml = `<bpmn:process id="outer" isExecutable="true">
+  <bpmn:startEvent id="os"/>
+  <bpmn:subProcess id="sub">${inner}</bpmn:subProcess>
+  <bpmn:endEvent id="oe"/>
+  ${flow("o1", "os", "sub")}
+  ${flow("o2", "sub", "oe")}
+</bpmn:process>`
+		const { instance, events } = run(xml, "outer", { x: 1 })
+		await flush()
+		expect(entered(events)).not.toContain("oe")
+		expect(instance.state).toBe("active")
+		expect(instance.activeElements).toEqual(["sub"])
+		expect(instance.waitingJoins).toEqual(["join"])
+	})
 })
 
 describe("controlled mode (beforeComplete)", () => {
@@ -1195,5 +1300,39 @@ describe("start events", () => {
 		await flush()
 		expect(instance.state).toBe("completed")
 		expect(entered(events)).toEqual(["plain", "e1"])
+	})
+})
+
+// ── Decimal arithmetic (#320) ─────────────────────────────────────────────────
+
+describe("decimal FEEL numbers", () => {
+	it("an exclusive gateway on `amount * 1.1 <= 110` takes the conditional flow for amount 100", async () => {
+		const xml = `<bpmn:process id="p" isExecutable="true">
+  <bpmn:startEvent id="s"/>
+  <bpmn:exclusiveGateway id="gw" default="fDefault"/>
+  <bpmn:endEvent id="endA"/>
+  <bpmn:endEvent id="endDefault"/>
+  ${flow("f1", "s", "gw")}
+  ${flow("fA", "gw", "endA", "= amount * 1.1 &lt;= 110")}
+  ${flow("fDefault", "gw", "endDefault")}
+</bpmn:process>`
+		const { instance, events } = run(xml, "p", { amount: 100 })
+		await flush()
+		expect(instance.state).toBe("completed")
+		expect(entered(events).filter((id) => id.startsWith("end"))).toEqual(["endA"])
+	})
+
+	it("stores a variable set from `0.1 + 0.2` as the JS number 0.3", async () => {
+		const xml = `<bpmn:process id="p" isExecutable="true">
+  <bpmn:startEvent id="s"/>
+  <bpmn:scriptTask id="calc"><bpmn:extensionElements><zeebe:script expression="= 0.1 + 0.2" resultVariable="sum"/></bpmn:extensionElements></bpmn:scriptTask>
+  <bpmn:endEvent id="e"/>
+  ${flow("f1", "s", "calc")}
+  ${flow("f2", "calc", "e")}
+</bpmn:process>`
+		const { instance } = run(xml, "p")
+		await flush()
+		expect(instance.state).toBe("completed")
+		expect(instance.variables_snapshot.sum).toBe(0.3)
 	})
 })

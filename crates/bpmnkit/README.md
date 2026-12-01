@@ -27,7 +27,14 @@ cargo add bpmnkit --no-default-features --features feel
 | `layout`  | `bpmnkit::layout`   | `bpmnkit-layout`  |         | Auto layout of BPMN and DMN diagrams |
 | `builder` | `bpmnkit::builder`  | `bpmnkit-builder` |         | Fluent BPMN process builders, DMN decision-table and DRD builders |
 | `text`    | `bpmnkit::text`     | `bpmnkit-text`    |         | Compact JSON, the process line format and connector lines |
-| `full`    |                     |                   |         | All of the above |
+| `render`  | `bpmnkit::render`   | `bpmnkit-render`  |         | BPMN to SVG (same bytes as `exportSvg`), auto layout for models without DI |
+| `render-png` | `bpmnkit::render` | `bpmnkit-render` |       | `svg_to_png` / `bpmn_to_png` with an embedded font (not in `full`) |
+| `render-system-fonts` | `bpmnkit::render` | `bpmnkit-render` | | PNG text may also use the machine's fonts (not in `full`) |
+| `diff`    | `bpmnkit::diff`     | `bpmnkit-diff`    |         | Semantic diff with field-level changes, layout-only moves and a semantic hash |
+| `diff-html` | `bpmnkit::diff`   | `bpmnkit-diff`    |         | Self-contained HTML diff viewer and the diff-over-diagram SVG (implies `diff`, `render`) |
+| `viewer`  | `bpmnkit::viewer`   | `bpmnkit-viewer`  |         | One self-contained HTML viewer page per diagram (same bytes as viewer-lite `toHtml`), or its head/body/scripts parts |
+| `worker`  | `bpmnkit::worker`   | `bpmnkit-worker`  |         | Camunda 8 job workers over the REST `/v2` API (tokio + reqwest; not in `full`) |
+| `full`    |                     |                   |         | All of the above except the PNG and `worker` features |
 
 A feature turns on the crates it needs; for example `text` also builds `bpmn`, `dmn` and `layout`, but only the modules you name are re-exported.
 

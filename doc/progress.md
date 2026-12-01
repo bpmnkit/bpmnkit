@@ -1,5 +1,827 @@
 # Progress
 
+## 2026-12-01 — patterns tests build the engine first
+
+`packages/patterns/turbo.json`: `test` depends on `@bpmnkit/engine#build`. Three pattern tests import `@bpmnkit/engine/testing/vitest`, but patterns does not declare the engine, so a bare `turbo test` (bosun's gate on main) ran them before the engine was built; `ci.yml` builds everything first and hid it.
+
+## 2026-12-01 — bosun test gate installs the wasm toolchain
+
+bosun's nightly/push run on main runs every gate; its TS test gate builds `@bpmnkit/reebe-wasm`, which needs wasm-pack and the wasm32 target that bosun's workflow lacks. `scripts/bosun-test-gate.sh` installs them (same pin as `ci.yml`) when missing, then runs `turbo test`.
+
+## 2026-11-30 — Fly plan; deny.toml allows wildcard paths of private crates
+
+`doc/wasm-workers/plan-fly.md`: the plan for epic #343 (Wasm workers on one Fly machine). `deny.toml` sets `allow-wildcard-paths = true`: the private `bpmnkit-fuzz` uses versionless path deps, which kept main red under bosun's cargo-deny gate.
+
+## 2026-11-28 — deny.toml: main green under bosun's cargo-deny gate
+
+`deny.toml` allows `BSD-2-Clause` (`arrayref`) and `OFL-1.1` (bundled fonts) and ignores RUSTSEC-2026-0543/0555 (chrono and chrono-tz unmaintained, no safe upgrade; `bpmnkit-feel` depends on both, a migration is its own task). The setup merge ran cargo-deny with the base's (missing) config, so it fell back to defaults.
+
+## 2026-11-27 — `pnpm audit --prod --audit-level high` clean
+
+Root `vitest` ^3.2.7; `@bpmnkit/proxy` `nodemailer` ^10.6.1 (ships its own types, so root `@types/nodemailer` is gone) and `imapflow` ^2.12.2 (no longer depends on nodemailer, newer `socks`/`ip-address`; its envelope `date` is `string | Date`, handled in `workers/email.ts`). Transitive-only fixes (form-data, nanoid, picomatch, postcss, rollup, source-map-js, tinypool, vite) are `overrides` in `pnpm-workspace.yaml`, each scoped to the vulnerable range. No audit ignore list.
+
+## 2026-11-27 — adopt bosun (keelstack 0.25.0), autonomous policy
+
+`bosun adopt --policy autonomous --owner urbanisierung`: `.bosun/` (config, limits, risk, pins, session rules, approvers with the owner key `owner-2026-11`), `governance/owners.toml`, `deny.toml`, `docs/setup-script.sh` and the bosun workflows (`bosun.yml` with the required `ci-ok`, `risk.yml`, `verdict.yml`, `signer.yml`, `main-open.yml`, `main-health.yml`). Stacks: rust + ts-pnpm. No hull/splice template: the repo layout is unchanged. The existing workflows pass `bosun gate ci-minutes`: drafts skip the heavy jobs, `ready_for_review` runs them, PR runs cancel superseded ones (releases are allowed not to), and the macOS/Windows `cli-npm-smoke` matrix moved to `cli-npm-smoke.yml`, which runs on main and on PRs touching the CLI's inputs.
+
+## 2026-11-26 — wasm playground: open-API use cases; lint, reebe and host fixes
+
+`wasm/examples/playground/`: `frost-alert` (REST connector only: Open-Meteo, `resultExpression`, `errorExpression` → `BAD_LOCATION` boundary, frost gateway) and `fx-invoice` (Frankfurter rates via REST connector + `convert-invoice` Wasm worker in the `worker` world; `UNSUPPORTED_CURRENCY` / `RATES_UNAVAILABLE` boundaries). Each has HTTP stubs, `run.sh` (lint, `connector-test.py` → published `bpmnkit connector test` against a local stub, `bpmnkit worker wasm test`, expected outputs) and a README with live outputs from reebe + the real APIs on every path. The wasm CI smoke test (`test-support/tests/blueprint.rs`) now also builds and tests `convert-invoice` and `check-country`. Tried with the published `bpmnkit-cli` 0.9.0; its friction is listed in the playground README. `country-check`: a `worker-http` Wasm worker calling the World Bank country API (allow-list `api.worldbank.org:443`), `UNKNOWN_COUNTRY` for malformed codes, the API's 200 error body, 404 and aggregates; planned against restcountries.com, which now needs a key. The order-fulfilment README starts reebe with `reebe-server` (the published 0.9.0 cannot run `bpmnkit reebe start`).
+
+Fixes found on the way, each with regression tests:
+- Lint `data-flow` (TS `variable-flow.ts` and Rust `variable_flow.rs`): an input/output mapping source without `=` is a Zeebe static value and reads no variable (no more `undefined-variable:GET` on connector tasks); `zeebe:script` `resultVariable`, the `resultVariable` task header and the top-level keys of a context `resultExpression` count as produced.
+- reebe `POST /v2/deployments`: each process also carries the Camunda 8 `processDefinition {processDefinitionId, processDefinitionKey, processDefinitionVersion, resourceName, tenantId}` (flat fields kept for gRPC and older clients).
+- reebe `POST /v2/process-instances/search` honours `processInstanceKey` and accepts `processDefinitionId`; results carry `processDefinitionId`.
+- reebe `POST /v2/element-instances/search` honours `type` (alias of `elementType`) and `elementId`; results carry `type`.
+- `bpmnkit-wasm-host`: outbound HTTPS also trusts the PEM certificates in `SSL_CERT_FILE` (it trusted only the web PKI roots, so `worker-http` workers failed with `TlsCertificateError` behind a TLS-intercepting egress proxy).
+
+## 2026-11-26 — Engine: gateway and join semantics (#334–#337)
+
+Camunda 8 parity in `@bpmnkit/engine`. Inclusive and complex gateways fail like exclusive ones when no condition is true and there is no default flow (#334). A gateway condition that is not boolean (null, unset variable, string, number) fails the instance: `Condition of flow "f" at gateway "gw" must evaluate to BOOLEAN, but was NULL` (#337). A non-boolean multi-instance `completionCondition` fails the same way; `lenientConditions` (engine and `createProcessTest` option, used by `dryRun`) reads them as false. A parallel join holding only some tokens keeps its scope open, so the instance stays `active`; `waitingJoins` on `ProcessInstance`/`ProcessRun`, and `toHaveCompleted` names the waiting join (#335). Missing `incoming`/`outgoing` are derived from sequence flows in the engine's element table, leaving the parsed model untouched (#336). Regression tests for each.
+
+## 2026-11-26 — FEEL: `sum([])` is null (#327)
+
+`sum` of an empty list (or no arguments) now returns null, as DMN 1.5 Table 75 and Camunda 8 do; it returned 0, so `sum(items) > 100` on an empty list silently took a branch. TS and the Rust twin both changed. Regression tests (vitest, Rust unit) and conformance `lists/61`–`lists/64`.
+
+## 2026-11-26 — @bpmnkit/feel: `list contains` by value (fuzz)
+
+Nightly fuzz run 45770517923 found `list contains(b, (0)[""])` with `b = [[]]` was `false` in TS and `true` in Rust: TS compared items by identity, so equal lists, contexts and dates never matched. It now uses the same `sameItem` as `index of`. Tests: `evaluator.test.ts` fuzz regressions, conformance `fuzz/38`.
+
+## 2026-11-26 — FEEL fuzz: invalid regex repetitions, exact duration seconds
+
+Nightly fuzz (seed 45763151012) found two Rust-vs-TS mismatches. TS `toJsRegExp` now rejects a `{` that is not `{n}`, `{n,}` or `{n,m}` (JavaScript read `{}` as literal text; Java and Rust's regex reject it) and strips the whitespace Rust allows inside the braces; counts above u32 are rejected too. Days-time duration seconds are split (`string`, `.seconds`), added and subtracted in `FeelNumber` (`exactSeconds`), as are time/date-time differences and time shifts, so `76.542 * @"PT36H"` prints `43.2S` rather than `43.19999999925494S`. Regression tests (TS, Rust) and conformance `fuzz/36`–`fuzz/37`.
+
+## 2026-11-26 — wasm host e2e: match the instance key
+
+`reebe_e2e.rs` now shares a reebe with `blueprint_e2e.rs` in CI. reebe's search can ignore the filter, so the test matched the blueprint's completed instance and read variables too early. It now matches `processInstanceKey` in the results and polls variables for up to 5 s.
+
+## 2026-11-26 — Wasm workers M3-lite: review fixes
+Also: the stub path drains the request body before answering (a `charge-card` sample flaked with `StreamError::Closed` when the guest was still writing).
+
+Registry `publish` stages the entry in a temp dir and renames it in; an existing digest with a different manifest/metadata/signature is a `Conflict` error (identical republish is idempotent and still moves `CURRENT`), and `CURRENT` uses a unique fsynced temp file. Builder: `--max-queued` (default 16) bounds waiting builds, 503 + `Retry-After` beyond it; a bare token containing `=` is no longer split (named only if `[A-Za-z0-9_.-]+=` and token >= 16 chars) and errors never echo token text. Host hot-load retries a digest after a transient registry IO error. Docs: bwrap writable shared cargo home, no per-name ownership, no rollback protection. Regression tests added for each.
+
+## 2026-11-26 — Wasm workers M3-lite WP10: docs, blueprint walkthrough
+
+Order-fulfilment README sections 2 and 3 now give the real flow: keygen, builder `serve`, `submit.sh` (BuildRequest from worker.toml, src/lib.rs, samples.json), host `run --registry --trusted-key`, reebe deploy and happy/declined instances. `run.sh submit` calls `submit.sh`. Guide, CLI reference, features, roadmap and concept are updated for M3-lite. reebe e2e builds + hot-loads both blueprint workers and runs happy and declined paths (e2e test added separately).
+
+## 2026-11-26 — Wasm workers M3-lite WP8: host registry hot-load and HTTP stubs
+
+`bpmnkit-wasm-host run --registry <dir> --trusted-key <hex-file> [--poll-ms 2000]` (alongside or instead of `--dir`) serves every worker that has a `CURRENT` at start-up and polls it on a thread; a new digest is used only if `worker.wasm` hashes to it, `metadata.json` agrees, the ed25519 signature over (digest, manifest) is by the trusted key, inspect + verify pass and the job types are unchanged. Otherwise it is logged once and the previous version keeps serving (`hotload::{load_signed, Watcher, Event}`; `WasmHandler::swap`, running jobs keep their version). Workers that appear after start-up need a restart; `max_concurrent` stays the first version's. `HttpStubs` + `run_job_stubbed[_blocking]`: allow-list first, then method + normalised URL match, unmatched → error naming `METHOD url`; `build::smoke` always runs samples stubbed (no resolver use). `bpmnkit-wasm test` now passes all three `charge-card` samples. Tests: stub match/unmatched/allow-list (unit), hot-swap, bad signature, tampered wasm/manifest, job-type change, start skips unverifiable (`tests/hotload.rs`), CLI flags. `cargo test --workspace -- --include-ignored` green with `wasm32-wasip2`; `blueprint_workers_pass_their_samples` failed once in a full run and passed on the next two runs (cause not identified, probably build contention from its nested `cargo run`).
+
+## 2026-11-26 — Wasm workers M3-lite WP7: builder service
+
+New crate `wasm/crates/builder` (bin `bpmnkit-wasm-builder`, axum 0.8). `serve --registry DIR --signing-key FILE [--listen 127.0.0.1:8787] [--max-builds 2] [--rate-burst 10] [--rate-per-min 30] [--warm] [--sdk] [--target-dir] [--work-dir] [--lockfile] [--offline]`; `keygen [--key key.hex] [--pub pub.hex]`. Endpoints: `POST /check` (report up to `cargo check`), `POST /builds` → `202 {id}`, `GET /builds/{id}` (state, stage events, report, `published {name,digest}`), `GET /builds/{id}/events` (NDJSON, follows to `done`), `GET /healthz`. Bearer tokens from `BPMNKIT_BUILDER_TOKEN` (`caller=token,…`, ≥ 16 chars, constant-time compare; builds private to their caller), per-caller token bucket (429 + `Retry-After`), a semaphore for cargo runs. `SandboxExecutor`: `bwrap` (all namespaces unshared so no network, read-only root, tmpfs `/tmp`, only work dir, target dir and cargo home writable; builds forced `--offline`) when a probe succeeds, else `prlimit` caps (address space, CPU, file size) with a startup warning. Success → `sign` → `publish` to `DirRegistry`. Small hook in `bpmnkit-wasm-build`: `run_pipeline_observed` + `StageEvent`, and `Stage::name` is public. Tests: auth, rate limit, `/check` diagnostics, event stream, privacy, semaphore, sandbox argv (fake executor), sign + publish; the ignored e2e builds the `echo` fixture over HTTP into a signed, verifiable registry entry, and passes with prlimit and with bwrap. The ignored WP9 blueprint test still fails on `charge-card` until WP8's HTTP stub lands.
+
+## 2026-11-26 — Wasm workers M3-lite WP6: signing, registry and HTTP stubs in the contract
+
+`bpmnkit-wasm-contract` gains feature `signing` (ed25519-dalek 2: `sign`, `verify_signature`, `signing_payload` = digest hex + `\n` + manifest JSON, hex key helpers) and feature `registry` (`RegistryStore` trait, `DirRegistry` with `<name>/<digest>/{worker.wasm,worker.toml,metadata.json,worker.sig}` and atomic `CURRENT`). `SampleJob.http: Vec<HttpStub>` (serde default empty) carries canned HTTP answers for smoke tests. Tests: sign/verify round trip, tampered digest/manifest/key, registry publish/current/list/load, unsafe names, `HttpStub` serde default. In this sandbox the `bpmnkit-wasm-build` e2e and the ignored host tests fail on the untouched baseline too (fixtures cannot be built here).
+
+## 2026-11-26 — Wasm workers WP9: order-fulfilment blueprint
+
+`wasm/examples/order-fulfilment/` (not a workspace member): `order.bpmn` (check stock → charge card, `PAYMENT_DECLINED` boundary → notify script task → end; passes `validateDeployableXml`), workers `check-stock` and `charge-card` (secret `PAYMENT_API_KEY`, host `api.payments.example`), per-worker `samples.json` (charge-card with `http` stubs per plan decision 3), `run.sh`, README. `bpmnkit-wasm test` passes `check-stock`; `charge-card` fails until WP6/WP8 land the `SampleJob.http` field and stub runtime (it is rejected as no-network today). Ignored test `blueprint_workers_pass_their_samples` in `wasm/crates/test-support/tests/blueprint.rs`. The plan's `bpmnkit worker wasm test` is the `bpmnkit-wasm test` binary here.
+
+## 2026-11-26 — FEEL: iteration limit of 1,000,000 in TS and Rust
+
+Nightly fuzz 45751539260 stopped on `for x in (-16..-332.36 ** 3) return …` (36.8M iterations, >20 s). Both evaluators now share `MAX_ITERATIONS = 1_000_000`: a range that expands to more elements (number or date), or `for` / `some` / `every` bindings whose combinations exceed it, make the expression null; an over-limit number span is refused before stepping through it. Rust's old 10M range cap is replaced, and it now warns `ITERATION_LIMIT_EXCEEDED` (new `WarningKind::IterationLimitExceeded`); TS has no warning channel. Camunda has no such bound (documented in the FEEL package page). Other count-driven paths checked: `**` is binary exponentiation, no builtin repeats or pads by a count. A `for` nested in another `for`'s body is still bounded only per loop. Tests in `evaluator_tests.rs`, `tests/api.rs`, `packages/feel/tests/evaluator.test.ts`; conformance `lists/55`–`lists/60`. Fuzz seeds 45751539260, 1, 2, 777: 0 mismatches, no slow input. The docspack rebuild also picked up earlier, unrebuilt `rust-crates.md` edits.
+
+## 2026-11-25 — FEEL fuzz: empty-regex steps, `[]` classes, month overflow, years before 1
+
+Fuzz run 45691360439 found four Rust-vs-TS mismatches; Rust was right each time, so the TS evaluator changes. `extract` drops empty matches that fall between the halves of a surrogate pair (`extract("ü😀", "")` has 3 matches, not 4). A `]` right after `[` or `[^` is a literal, as in Java, so `" []"` is an invalid pattern (`matches` gives null) and `[]a]` is a class. A scaled years-months duration past i64 months is null (no more `P7.9e+145Y`). `epochDaysToDate` floors the 400-year cycle for days before year 1, so `@"2024-01-01T10:00:00Z" - @"P1D" * 1000000` is `-714-02-03T10:00:00Z` (was 400 years early). Tests in `packages/feel/tests/evaluator.test.ts`, conformance `fuzz/34`–`fuzz/35`; seeds 45691360439, 1, 2 and 777 fuzz with 0 mismatches.
+
+## 2026-11-25 — Nightlies: dmn-eval fuzz numbers, Zeebe z130 and process bindings
+
+Manual runs after #323 (fuzz 45673669537, Zeebe 45673673093) still failed. `scripts/fuzz/oracle.mjs` encoded the plain JS numbers that the engine's DMN API returns (`toJs`) as empty contexts; it now encodes them as decimals (test in `scripts/fuzz/oracle.test.mjs`). The `z130-deployment-binding-missing` repro is gated `since: "8.8"`: 8.6 and 8.7 deploy a call activity whose callee is missing. The `deployment-binding` class also matches "Expected to find process with id", which 8.10 reports for `migrate/*/placeholders.bpmn` (test in `scripts/zeebe-broker-lib.test.mjs`).
+
+## 2026-11-25 — CI: version bumps no longer race the registry
+
+After "version packages" (#322) two jobs failed because they resolved just-bumped, unpublished versions from a registry. `scripts/smoke-cli-npm.mjs` now also packs every workspace package in the CLI's `dependencies` closure and installs them all from the tarballs, so `@bpmnkit/core@^x` is never fetched from npm. `wasm/` path deps (`contract`, `host`) drop their `version = "0.7.1"` pin (the workspace is `publish = false`; the pin stopped matching the lockstep 0.8.0 and sent cargo to crates.io), and `wasm/Cargo.lock` is refreshed. `scripts/crates-version.mjs` now also runs `cargo update --workspace` for `wasm/`, so `--locked` keeps passing after a bump. `worker-e2e` and `release-cli` need no change (root/reebe locks were already synced; release-cli publishes from artifacts).
+- Review fixes: source checks see through raw identifiers (`r#include_str!`) and nested / macro-hidden `cfg_attr(…, path = …)`; cargo runs with a cleared environment (allow-list `PATH HOME CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN TMPDIR`) so profile secrets and `RUSTFLAGS` never reach a worker build. Open follow-ups: unique crate name per project (shared target race), host pool sizing vs `max_concurrent`, private work dir, per-worker secret namespaces, kill rustc process group, more NAT64/6to4 ranges, DNS timeout, curated `--locked` lockfile.
+
+## 2026-11-25 — Zeebe broker nightly: expected rejections classified per Zeebe version
+
+The nightly failed on all four versions at "Deploy the corpus" (run 45606802601): new corpus files (text/compact/migrate/builder outputs) use ad-hoc sub-processes, conditional events, loops and decision/form references that a single-file deployment to an older broker rejects. `doc/deployability/broker-expectations.json` now lists rejection classes (`supportedSince` a version, or `always`); `classify` reports a corpus rejection as `info` only when every `ERROR:` of it belongs to an applying class, so new files using a feature a given Zeebe lacks need no edit while unknown rejections and rejections by a version that supports the feature still fail. The z183 expectation matches order- and wording-independently, and z145 accepts the pre-conditional wording of older brokers. Tests: `scripts/zeebe-broker-lib.test.mjs`. Not verified against a live broker (no Docker); `conditional-event` `supportedSince: 8.9` is an assumption (8.9 is not in the matrix).
+
+## 2026-11-25 — Nightly fuzz (feel): oracle numbers, Decimal128 rounding, date-time fractions
+
+Run 45618369741 reported 10 FEEL mismatches with every TS number encoded as `{coefficient, exponent}`: `scripts/fuzz/oracle.mjs` still encoded/decoded JS `number`, but since #320 FEEL numbers are `FeelNumber`. It now encodes like `packages/feel/tests/conformance.test.ts` (regression test `scripts/fuzz/oracle.test.mjs`, in `pnpm test:scripts`). Fuzzing on then found a real Rust bug: `fastnum`'s `rescale` settles half-even/half-down on the first dropped digit, so `decimal(850.01, -2)` was `800` (TS and Camunda: `900`) and 34-digit arithmetic results just past a tie rounded down. `bpmnkit-feel`'s `Decimal` now truncates with `rescale` and rounds in one step from the whole remainder (`round_to_scale`). Tests: `decimal.rs` `rounding` / `rounds_to_34_digits_half_even`, conformance `fuzz/32`.
+Then a TS precision bug: `date and time + duration` added the fraction at epoch magnitude (~1.7e9 s), so `@"2023-12-31T23:59:59" + 0.001 * @"P1D"` was `…25.40000009536743`; whole and fractional seconds are now added apart, the fraction in integer nanoseconds (java.time's resolution). Tests: `evaluator.test.ts` temporal arithmetic, conformance `fuzz/33`.
+
+## 2026-11-25 — PR CI fixes for Decimal128 (#320)
+
+Rust MSRV 1.85 → 1.94: every `fastnum` release needs ≥ 1.87 and 0.7.5 needs 1.94. `wasm/Cargo.lock` follows `bpmnkit-feel` (rust_decimal out, fastnum in); `apps/reebe` takes `url` 2.5.9 (RUSTSEC-2026-0592). `api-surface.json` records the new `@bpmnkit/feel` exports; `@crates/bpmnkit-feel` gets its changeset.
+
+## 2026-11-25 — @bpmnkit/feel: `formatFeelValue` keeps nested numbers exact (#320)
+
+New `formatFeelValue` writes lists, contexts and ranges as indented JSON with every number printed by `FeelNumber#toString`, so `[1 / 3]` keeps 34 digits and `{a: 100 * 1.1}` shows `110.0`. The FEEL playground plugin, drop's FEEL view and the landing playground use it instead of `JSON.stringify(toJs(v))`, which rounded nested numbers to JS doubles. Tests: `packages/feel/tests/format-value.test.ts`.
+
+## 2026-11-25 — Consumers of @bpmnkit/feel adapted to Decimal128 (#320)
+
+Engine evaluates exactly inside FEEL (`amount * 1.1 <= 110` takes the conditional gateway flow) and converts with `toJs` where results become variables, DMN decision results, `feel:evaluated` events and connector response mappings; DMN `COLLECT` aggregations and `typeRef` checks work on `FeelNumber`. Core's Zeebe validator, the FEEL playground plugin, drop's FEEL view (context is now plain JSON, `100 * 1.19` shows `119.00`) and the landing playground render numbers with `FeelNumber#toString`. Regression tests: gateway repro and `0.1 + 0.2` stored as JS `0.3` (engine `semantics.test.ts`). `conformance/README.md` now states Decimal128 and lists `fuzz/2,7,8,24` as differing from `rust_decimal` limits.
+
+## 2026-11-25 — @bpmnkit/feel: Decimal128 numbers (#320)
+
+FEEL numbers are now `FeelNumber` (DMN Decimal128: 34 significant digits, HALF_EVEN, Java `BigDecimal` semantics as in Camunda's feel-scala) instead of float64. `0.1 + 0.2 = 0.3`, `amount * 1.1 <= 110` (amount 100) and `floor(0.29 * 100) = 29` now agree with Camunda 8.10.10; `1 / 3` has 34 digits and `9007199254740993 + 1` is exact. Literals, arithmetic, comparisons, integer `**`, ranges, aggregates (`sum`, `mean`, `median`, `mode`, `product`), `modulo` and the rounding functions are exact; `sqrt`, `exp`, `log`, `stddev`'s root and fractional `**` stay float64. `string()` keeps the scale (`110.0`, `decimal(1, 2)` is `1.00`). `evaluate` still takes plain JS numbers in `vars` (converted at the edge); `toJs`/`fromJs` convert results. Breaking: results and the number AST node hold `FeelNumber`, not `number`. Conformance: 9 FEEL cases re-recorded (arithmetic 8/15/23/26/27, fuzz 2/7/8/24). DMN TCK unchanged at 1,941 / 2,053; it now matches exactly apart from the float64 functions.
+
+
+## 2026-11-25 — bpmnkit-feel: Decimal128 numbers (#320, Rust side)
+
+FEEL `number` in Rust moves from `rust_decimal` (28 digits) to DMN Decimal128 as Camunda 8 computes it: a new in-crate `Decimal` (`crates/bpmnkit-feel/src/decimal.rs`, a `fastnum::D256` wrapper) keeps 34 significant digits, rounds every result half-even, keeps `BigDecimal`'s scale (`string(amount * 1.1)` is `110.0`, `string(1.50)` is `1.50`, plain notation) and compares by value. Integer `**` is exact; `sqrt`, `exp`, `log`, `stddev`'s root and fractional powers run in float64 and convert like Scala's `BigDecimal(Double)` (`sqrt(2)` is `1.4142135623730951`). The 28-digit workarounds in `numeric.rs`, `list.rs` and `ops.rs` are gone; `modulo` is null when the quotient passes 34 digits. Tests: `tests/decimal128.rs` (the Camunda 8.10.10 table from the issue). Four shared fuzz cases recorded with float64 overflow/underflow now differ (`fuzz/2`, `fuzz/7`, `fuzz/8`, `fuzz/24`); the re-recorded TS corpus has the same values, so Rust matches all 404 cases. Docs: Rust crates page, crate README.
+
+## 2026-11-24 — bpmnkit-cli: drop stale `casen` alias text
+
+`--help`, the crate description and `doc/features.md` still called `casen` an alias after 2.0.1 dropped the bin; `self update` told Homebrew users `brew upgrade bpmnkit` (the formula is `bpmnkit-cli`). Fixed, with a patch changeset.
+
+## 2026-11-24 — Docs: CLI 2.0 install, `bpmnkit worker wasm` reference
+
+New `cli/wasm.md`: commands, flags, exit codes, `worker.toml` fields and ceilings, `samples.json`, the JSON build report and `bpmnkit-wasm-host`, checked against `wasm/crates/{build,host,contract}`. Linked from the Wasm guide and the CLI nav tree. CLI install docs now cover the 2.0 native binary (`npm`, `npx`, Homebrew, shell installer, legacy fallback) and say the `casen` bin is gone (README, CLI page, installation page). Docspack rebuilt.
+
+## 2026-11-24 — wasm host: spin test times only the job
+
+`spin_hits_the_timeout` failed in CI (3.6 s against a 3 s bound) because its timer also counted loading and compiling the component in a debug build. The component is now loaded before the timer starts.
+
+## 2026-11-24 — @bpmnkit/cli 2.0.1: one bin, right binary version
+
+`npx @bpmnkit/cli …` failed on 2.0.0 ("could not determine executable to run"): the launcher had two bins (`bpmnkit`, `casen`) and npm picks only a single bin or one named like the package. The launcher now ships only `bpmnkit` (scripts that call `casen` must call `bpmnkit`). `bpmnkit.binaryVersion` pointed at 0.6.1, a release that does not exist; `publish-cli-npm.mjs` now writes the Cargo workspace version into the packed manifest (in-tree value 0.7.1). The npm smoke test runs `@bpmnkit/cli --version` the way npx does. The five platform packages move to 2.0.1 with it (their versions move together).
+
+## 2026-11-24 — release-cli: publish with npm, not pnpm
+
+`publish-npm` failed twice with a 404 from `pnpm publish`'s OIDC token exchange, although the trusted publisher was right. `scripts/publish-cli-npm.mjs` now packs with `pnpm pack` (rewrites `workspace:` ranges) and publishes the tarball with `npm publish` (npm's own trusted publishing, as in `release.yml`); the job runs on Node `lts/*` without `registry-url`. Versions already on npm are skipped, so a re-run is safe, and the manifests are restored byte for byte.
+
+## 2026-11-24 — npm-trust: ask for the 2FA code
+
+`scripts/npm-trust.mjs` failed with `EOTP` on `npm trust list`: npm cannot prompt while the script reads its output. The script now asks for the code and retries with `--otp` (reused until rejected). Test for the EOTP detection.
+
+## 2026-11-24 — Wasm workers WP5: e2e, docs, PR
+
+- e2e: `wasm/crates/host/tests/reebe_e2e.rs` completes a job of a real `echo` component on a reebe
+  server; `#[ignore]`d, skips without `BPMNKIT_WORKER_E2E_URL`.
+- `.github/workflows/wasm-workers.yml`: builds and starts reebe (`apps/reebe`, embedded SQLite) before
+  the tests; `apps/reebe/**` added to the path filter.
+- Docs: `guides/wasm-workers` (flow, `worker.toml`, sandbox limits, measured build timings, not-yet
+  list), `doc/features.md`, `doc/roadmap.md` "Wasm job workers", README highlight, measured timings
+  in `doc/wasm-workers/concept.md`, "As built" deviations in `doc/wasm-workers/plan.md`.
+- Measured: cold build 35.5 s total (check 18.3 s, build 14.6 s, test 2.6 s); warm `test` 3.1 s.
+
+## 2026-11-24 — Wasm workers WP4: build library, `bpmnkit-wasm` CLI, `bpmnkit worker wasm`
+
+- `wasm/crates/build` (`bpmnkit-wasm-build`, lib + bin `bpmnkit-wasm`): `Toolchain`, `Executor` +
+  `LocalExecutor` (wall-time and output caps), `render` (fixed `Cargo.toml`: SDK path dep, serde,
+  serde_json, `unsafe_code = "forbid"`, empty `[workspace]`; path and size rules), `check_source`
+  (`syn`: `extern crate`, `#[path]` incl. via `cfg_attr`, `include*!`/`env!`/`option_env!` also hidden
+  in macro bodies or `use`, crate attributes), `check` / `build` (cargo JSON → `Diagnostic`, only
+  `src/` files), `verify_built`, `smoke_test` (WP3 runner, fake secrets, recording resolver that
+  refuses all names), `package`, `run_pipeline[_until]` with per-stage timings.
+- CLI `init | check | build | test | inspect | run`, `--format json`; shared target dir cache under
+  `~/.cache/bpmnkit-wasm/target`.
+- `crates/bpmnkit-cli`: `bpmnkit worker wasm <args…>` forwards to the `bpmnkit-wasm` plugin; tests with
+  a fake plugin; patch changeset `@crates/bpmnkit-cli`.
+- Measured (ignored e2e, debug test build, scaffold worker): cold shared target dir 35.5 s
+  (check 18.3, build 14.6, test 2.6); warm `test` 3.1 s; warm `check` 0.36 s.
+- Deviations: no `vendor_dir`/`warm_target` in `Toolchain` (`target_dir` + `lockfile` + `offline`),
+  no source tarball in `Artifact`, no chrono/regex in the allow-list, smoke-test network is a
+  recording resolver (no canned responses: needs a TLS stub).
+
+## 2026-11-24 — Wasm workers WP3: host
+
+- `wasm/crates/host` (`bpmnkit-wasm-host`, lib + bin): `Engine` (Cranelift, pooling allocator,
+  epoch ticker, compiled components cached by `Digest`), `load(dir)` / `load_bytes` (re-runs
+  `inspect` + `verify`), one linker per world, a fresh `Store` per job with a memory limiter
+  (`memory_mb`, traps with a clear message) and a wall-clock timeout (epoch yields every 10 ms, so
+  host-side waits are covered too); no preopens, env, args or sockets.
+- `http`: own `wasi:http` send path: exact `host:port` allow-list, https only, host-side DNS
+  (`Resolver` trait), any private/loopback/link-local/ULA/CGNAT address rejects the name, connects
+  to the checked address (rustls + webpki roots).
+- `secrets`: `SecretSource` (`EnvSecrets` `BPMNKIT_WASM_SECRET_<NAME>`, `FileSecrets`, `MapSecrets`);
+  only manifest names reach the guest. `run_job` / `run_job_blocking`: trap, timeout, memory and
+  instantiation errors become `Outcome::Fail`.
+- `WasmHandler: bpmnkit_worker::Handler` (semaphore of `max_concurrent`, `ActivatedJob` ↔ WIT `job`,
+  `Outcome` → `Complete` / `JobError`); bin `bpmnkit-wasm-host run --dir <dir>… [--secrets-dir]`,
+  cluster from `CAMUNDA_*` or `BPMNKIT_PROFILE_JSON`, drain on SIGINT/SIGTERM.
+- Tests: WAT components (complete/fail/throw, trap, timeout, memory, secret scoping, cache, load
+  errors), handler via `FakeClient` + `Runtime`, and the WP2 fixtures (spin timeout, panic, secret,
+  http allow-list denial, loopback block, request to a local server).
+
+## 2026-11-24 — Wasm workers WP2: guest SDK, fixtures, test-support
+
+- `wasm/crates/sdk` (`bpmnkit-wasm-sdk`): `wit_bindgen` bindings of `bpmnkit:worker/worker-http`, `Job`
+  (`variables::<T>()`, `header`), `Outcome` builders, `Worker` + `export!` (panic → `fail` where
+  unwinding exists; on wasm the panic hook logs the message before the trap), `secrets`, `log`,
+  blocking `http` client over `wasi:http`, `AGENT_GUIDE.md`.
+- `wasm/fixtures/` (own cargo workspace): `echo`, `throw`, `panic`, `spin`, `http-get`, `secret`, each
+  with `worker.toml`; `wasm/crates/test-support`: `build_fixture`, `fixture_dir` (host layout).
+- Contract: vendored WASI 0.2.0 WIT under `wit/deps/` so the package resolves; `inspect` ignores type
+  imports (`job`, `outcome`), which real components carry.
+
+## 2026-11-24 — Wasm workers WP1: workspace + contract
+
+- New cargo workspace `wasm/` (`rust-version` 1.97, `publish = false`) with `bpmnkit-wasm-contract`: WIT package `bpmnkit:worker@0.1.0` (`pub const WIT`, worlds `worker` / `worker-http`, string job keys), `Manifest` / `ValidManifest` (private field, `validate`, `validate_with(PlatformCeilings)`, `ManifestError`, `World`, `world_for`), `check_bundle` (missing / unused / duplicated / dynamic job types through `bpmnkit_jobspec::extract`), shared build API types (`BuildRequest`, `BuildReport`, `Diagnostic`, `ArtifactMetadata`, `Digest`, `SampleJob`, `TestResult`), and feature `inspect` (`inspect`, `verify`, `Violation`) on `wasmparser`.
+- Tests: one table row per validation rule, TOML + JSON round trips, bundle check on a BPMN fixture, `verify` on WAT components (plain, http without allow-list, unknown import, missing `handle`). None need the wasm target.
+- `.github/workflows/wasm-workers.yml` (fmt, clippy, tests, audit; path-filtered + weekly) and `pnpm verify:wasm`, deliberately outside `pnpm verify`.
+
+## 2026-11-24 — Wasm workers: implementation plan
+
+- `doc/wasm-workers/plan.md`: plan for milestones 1 + 2 of `concept.md` (contract, guest SDK, host, build lib + CLI) in 5 work packages (WP1 → WP2 ∥ WP3 → WP4 → WP5). Crates `bpmnkit-wasm-{contract,sdk,host,build}` in a separate `wasm/` cargo workspace, because wasmtime 51 needs Rust 1.97 and the main workspace keeps MSRV 1.85. The host reuses `bpmnkit-worker` (one `Handler` per component); the CLI forwards `bpmnkit worker wasm` to a `bpmnkit-wasm` plugin binary.
+- Feasibility in the cloud container: `wasm32-wasip2` target installs and builds a component; wasmtime 51 + wasmtime-wasi build clean in 2 min 11 s.
+
+## 2026-11-23 — BPMN Kit Text element reference with rendered diagrams
+
+- `@bpmnkit/markdown` renders a ` ```bpmnkit-text ` fence (`BPMN_LANGS`): `parseProcessText`, an error for any `problems` instead of a partial drawing, then `expand` without the deploy gate. Tests in `render.test.ts`.
+- New guide `guides/process-text-reference` ("BPMN Kit Text — element reference"): every kind, gateway, trigger, boundary, lane, pool, ad-hoc agent, note and doc with a rendered diagram and the BPMN Kit Fluent equivalent; Fluent-only elements and a cheat sheet. Linked from `guides/process-text` and `guides/bpmn-in-markdown`. Left out: `link` events (Text has no link name, the parser draws a plain event), sub-process, event sub-process, transaction, data objects and complex gateway (Fluent only).
+- Test `process-text-reference-page.test.ts` parses every text block of the page with no problems and builds and exports every Fluent snippet. Docspack rebuilt.
+
+## 2026-11-23 — Name and docs page for the line format
+
+- The process line format (`parseProcessText`, `createProcessTextStream`, `writeProcessText`, `PROCESS_TEXT_GUIDE`) is now "BPMN Kit Text" (short: bpmnkit text), with a linkable guide `guides/process-text` (cheat sheet, verified example, API, where it is used, vs Fluent). Linked both ways from `guides/fluent-builder` and `packages/core`. Test `process-text-guide-page.test.ts` runs the page's example.
+
+## 2026-11-23 — Name and docs page for the fluent builder
+
+- The TS builder (`Bpmn.createProcess`) is now "BPMN Kit Fluent" (short: bpmnkit fluent), with a linkable guide `guides/fluent-builder` (cheat sheet, branching/joins, continue mode, vs process text). Mentioned in concepts, packages/core, the landing hero text and README. Sidebar picks the page up from the content collection.
+
+## 2026-11-22 — Auto-layout: message flows cross sub-process frames
+
+Driven by the agentic-generation eval (17-pool collaboration: message crossings per run rose 0.1 → 2.5 once agents shared one black-box partner across pools); re-laid eval models are scored offline, outside the repo.
+- Auto-layout (TS and Rust): an expanded sub-process no longer counts as a solid obstacle for message flows, in the router or the route repair. Its frame walled off every column it spans, so a message from a pool below to a partner above found no clear column and the repair sent it round the whole stack, across every other message. It now crosses the frame and misses only the shapes inside; sequence flows and associations still go round.
+- Re-laid eval models: message crossings per run 4.4 → 0.6 (haiku), 2.8 → 0.6 (sonnet), 0.2 → 0.6 (opus; one run reorders its pools), message bends down; message × sequence crossings up by about 2 per run (a straight drop through a sub-process meets its inner flows where the detour went round). Models without such frames are unchanged; `pnpm layout:score` and conformance fixtures unchanged.
+
+## 2026-11-22 — BPMN card keeps its docspack tags
+
+- The card trim had dropped the `build-script` and `write` tags, so docspack ranked the DMN card first for "write a bpmn build script" (recipe-ranking test). Restored them, dropped the stale `casen-build` and `annotation` tags to stay under the 2k-token card budget, re-synced the copies and rebuilt the docspack index.
+
+## 2026-11-22 — Text spec: one data object per name and pool; BPMN card on two-way exchanges and modelling fidelity
+
+Driven by the agentic-generation eval's adherence findings (agents re-declared a data object by name and got two; dropped the answer flow back to a task that asks a partner).
+- `bpmnkit build` text spec: `[object Name]` written again in the same pool is that object again (one id, one shape, both associations), not `name2`; pools keep their own objects. Same-name references with explicit different ids in one process share one `dataObject`.
+- BPMN agent card (and its docs/plugin copies): message flows are one line per direction, and template 2 shows a task that asks a partner and gets the answer (`Confirm address`, a flow each way); a same-name object in a pool is one object; "model the text, no more" (one node per named step, `user` for a person's work, `service` for a system's, a timer `at=` unless the text says it repeats). Trimmed elsewhere to stay under the 2k-token budget.
+
+## 2026-11-22 — Auto-layout: exception rows without crossings, edit loops, loops inside pools
+
+Driven by the agentic-generation eval (Opus judge: bpmnkit layouts 3.1 vs Bare-Opus 4.1); re-laid eval models are scored offline, outside the repo.
+- Semantic engine (TS and Rust): a gateway's plain branch goes above the spine when a boundary handler's flow runs below past the gateway's rank (and none runs above), so its trunk no longer drops through the exception row. The side is decided on the first band pass and kept after the exception row re-ranks. The exception row widens the spine by one narrow column when only an earlier handler's end event sits in a host's column, so every handler stays straight under its host instead of stepping right. Card-payment-like flows: 1 crossing → 0, bends per flow 0.4 → 0.07.
+- Auto-layout (TS and Rust): a pool's height counts its flows' waypoints, so a loop routed over every shape stays inside the frame instead of running across the border.
+- `placeNewShapes` (edits): a new flow no longer starts or ends on a port another flow uses (a correction loop ran back along the boundary event's drop), a route that runs along another flow counts as two crossings, and a boundary event's name sits beside its exit stem, not across it.
+- `pnpm layout:score`: crossings 2.25 → 2.18, sequence crossings 0.14 → 0.07, bends per flow 0.35 → 0.33, boundary labels crossed 0.02 → 0; a few cases grow in height (room-deposit, visa-hold, it-incident: the branch moves above instead of crossing). Baseline, conformance fixtures, the compact-lanes capture and the P2d rule updated to match.
+
+## 2026-11-21 — Release job: consumability check skips other platforms' binaries
+
+- `scripts/check-package-consumable.mjs` skips a package whose `os`/`cpu` excludes the runner (the `@bpmnkit/cli-<platform>` packages): npm refuses to install them there (EBADPLATFORM), which failed the Changesets release job on main after the CLI merge. PR CI only runs `--pack-only`, so it did not catch it.
+- Empty changeset `release-consumable-platforms.md`: `release.yml` runs only on `.changeset/**` changes, so the fix alone did not restart the release.
+
+## 2026-11-21 — One-time release setup for the native CLI
+
+- `doc/release-setup.md`: what to do on npmjs.com (placeholder `0.0.0` for the 7 new names, trusted publishers; `@bpmnkit/cli` moves from `release.yml` to `release-cli.yml`), crates.io (bootstrap token for the 7 new crates), Homebrew (`bpmnkit/homebrew-tap`, `HOMEBREW_TAP_TOKEN`) and the release order (Changesets first, then the `bpmnkit-cli-v*` tag, then `latest`). Linked from `doc/rust-crates-release.md`.
+- `scripts/npm-trust.mjs` (+ test): step 2 from the CLI via `npm trust`; dry run by default, `--apply` revokes a config for another workflow of this repo and adds the wanted one.
+
+## 2026-11-21 — CI fixes for the C8 workers / Rust CLI branch
+
+- Clippy on Rust 1.100 flags `result_large_err` on the connector runtime's `execute`/`run`; allowed there like `outcome_to_result` (JobError is the worker's Handler contract).
+- `apps/reebe/.cargo/audit.toml` ignores the chrono / chrono-tz "unmaintained" advisories (RUSTSEC-2026-0543, -0555) like the root one; Reebe tests failed on main too.
+- Windows jobs (`cli npm smoke`, `codegen-windows`) set `core.longpaths` before checkout: camunda docspack chunk names exceed MAX_PATH.
+- `codegen-windows` also sets `core.autocrlf false` (the goldens compare bytes); the jobspec catalog test ignores CRLF so a Windows dev checkout passes too.
+- `.gitattributes` keeps npm `bin/` scripts LF on every checkout: pnpm pack refused the CRLF shebang on Windows (ERR_PNPM_BIN_CRLF).
+- `bpmnkit-worker` `grpc`: tonic 0.12 → 0.14 (+ `tonic-prost`, prost 0.14). 0.12 pulled in `rustls-pemfile`, unmaintained (RUSTSEC-2025-0134), which failed `cargo audit`. Builds on the 1.85 MSRV.
+- Stability page lists `@bpmnkit/cli-legacy`, the five platform binaries (Core) and `@bpmnkit/create-bpmnkit-plugin` (Tools).
+- BPMN agent card trimmed back under 2k tokens after the `casen` → `bpmnkit` rename.
+- Changesets for every published package the rename touched and for the new crates.
+
+## 2026-11-21 — Final review of the C8 workers / Rust CLI branch (P0–P8, P10)
+
+- Five parallel area reviews (cli+profiles, jobspec+codegen, worker+grpc, connector runtime, distribution+rename); each finding re-read in code before fixing. Open items go to plan §15 and the roadmap.
+- gRPC: re-vendored `spec/gateway-streaming.proto` from camunda/camunda `stable/8.8`. Upstream `ActivatedJob` has fields 15–18 (`userTask`, `kind`, `listenerEventType`, `tags`) that the old slice (copied from reebe) lacked, so streamed listener and ad-hoc jobs arrived as `BPMN_ELEMENT`. They now map to the REST shape (keys as strings); the proto test skips nested enums and checks `UserTaskProperties`.
+- Worker: a polled job that found no free slot (the stream took it in between, or the server sent more than asked) was dropped and stayed locked until its timeout; it now waits for a slot. The stream task is stopped before the drain, not after it. OAuth token requests time out after 30 s (the cache lock is held across them); `expires_in` is capped (u64::MAX overflowed) and accepts floats. `Runtime::run` also stops on SIGTERM.
+- Connector runtime: transport errors no longer include the URL, which could hold a literal API key; error code and `variables` of `bpmnError`/`jobError` are redacted too, not only the message; a declared `Content-Length` above `max_response_bytes` is refused before buffering.
+- Codegen: template emitter suffixes colliding slugs (`send-email`/`send_email` failed with DuplicatePath); a Rust job type `errors` no longer clashes with `gen/errors.rs`; backslashes in a job type are escaped in the Rust stub; Java `--package` must be Java identifiers (`../..` escaped `--out`), `write` refuses paths outside the directory; `Object` method names are reserved record components.
+- CLI: `profile show` masks secret-like values (`--reveal` prints them); plugin lookup skips empty/relative PATH entries, so a checkout cannot plant `bpmnkit-<typo>` and receive `BPMNKIT_PROFILE_JSON`.
+- Distribution: `check-casen` failed on its own test file and the launcher's JSDoc (allow-listed); `publish-cli-npm.mjs` unpacks the Windows `.zip` with `unzip` (GNU tar cannot); eval harness hints now name `@bpmnkit/cli-legacy`.
+- Verified: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -D warnings` (and `-p bpmnkit-worker --all-features`), `cargo test --workspace --locked` (covers P10 after the P6 merge), `spec-gen --check`, `pnpm biome check .`, `check-packages`, `check-casen`, launcher tests. Not run: `pnpm turbo typecheck/test` (turbo cannot spawn tasks here: Exec format error), conformance record, benches.
+
+## 2026-11-21 — Distribution and `casen` → `bpmnkit` rename (plan P8)
+
+- npm: `@bpmnkit/cli` 2.0.0 is now `packages/cli` (launcher, bins `bpmnkit` + `casen`, `bpmnkit.binaryVersion` pins the Rust release it downloads when the platform package is missing, sha256-checked) with five `packages/cli-<platform>` packages (`os`/`cpu`/`libc`, dist-tag `next`). They and the launcher are `private: true` in the tree so the changesets release cannot ship them without binaries; `scripts/publish-cli-npm.mjs` (dry run by default) is their only publisher, called from `release-cli.yml` after the GitHub release. The Node CLI moved to `@bpmnkit/cli-legacy` (`apps/cli`, bin `bpmnkit-legacy`); `mcpName` and `server.json` moved to the launcher. `check-packages` gained `DOCUMENTED_BY` for the platform packages.
+- Legacy lookup: the Rust CLI resolves `@bpmnkit/cli-legacy` from `BPMNKIT_LEGACY_CLI` (set by the launcher) or a real `node_modules` walk from the binary; the guessed npm layout is gone (tests with a temp tree). `BPMNKIT_ARGV0` lets the launcher name the `casen` alias on Windows.
+- cargo-dist 0.34: `dist-workspace.toml`, `[profile.dist]`, MSI (`crates/bpmnkit-cli/wix`), workflow `release-cli.yml` generated by `dist generate` then renamed and limited to `bpmnkit-cli-v*` tags (`allow-dirty = ["ci"]`); extra `publish-npm` job. `bpmnkit self update` uses axoupdater (blocking) and is disabled for npm and Homebrew installs (`selfupdate.rs`, unit tests). Not yet run against a real tag: Homebrew needs `HOMEBREW_TAP_TOKEN`, npm needs the workflow registered as trusted publisher.
+- Crates: removed `publish = false` from jobspec, codegen, cli, connector-runtime, plus profiles and connectors (the cli depends on them); READMEs, licences and `package.json` per crate; the facade re-exports jobspec/codegen/connectors/connector-runtime/profiles behind features; `crates-publish.mjs` skips executable crates in the re-export check. Publish order: worker, then connector-runtime/jobspec/codegen, facade, cli. Nothing was published.
+- Rename: `scripts/rename-casen.mjs` (allowlist and rules in `scripts/lib/casen-rules.mjs`) rewrote 2,000+ standalone `casen` in 300+ files; kept: `casen-*` plugin packages and binaries, `create-casen-plugin`, `~/.casen` and `$XDG_CONFIG_HOME/casen`, `CASEN_*`, `/docs/cli/casen`, "alias casen" mentions, changelogs, this file, plans, conformance data. Regenerated READMEs, ecosystem, docspack (chunk ids now say `bpmnkit`), agent cards. CI: `check-casen` in the Generated job, `cli-npm-smoke` matrix (ubuntu/macos/windows) packing the launcher, legacy and platform tarballs from the tree (`scripts/smoke-cli-npm.mjs`; passed locally on linux). Fish completions are now `bpmnkit.fish`/`_bpmnkit`.
+- New `@bpmnkit/create-bpmnkit-plugin` (wraps `create-casen-plugin`), `BpmnkitPlugin` in `@bpmnkit/cli-sdk` with `CasenPlugin` kept as a deprecated alias.
+- Environment note: `turbo` cannot spawn tasks in this sandbox (Exec format error), so tests ran with `pnpm --filter`; suites needing the reebe-wasm build (engine, patterns, parts of apps/cli) were not runnable here.
+
+## 2026-11-21 — `bpmnkit-connector-runtime` (plan P5): local REST connector runner, `connector run|test`
+
+- New crate `crates/bpmnkit-connector-runtime` (`publish = false` until P8): `HttpJsonConnector`, a `bpmnkit-worker` `Handler` for `io.camunda:http-json:1` (and any `--as` type). Job variables after input mappings → `{{secrets.X}}` resolved in every string (env `<CAMUNDA_CONNECTOR_SECRETPROVIDER_ENVIRONMENT_PREFIX>X`, 8.8 has no default prefix; bare `secrets.X` only as a whole value, with a warning; resolved values redacted from every message, raw/percent/form-encoded) → request (`method`, `url`, `headers`, `queryParameters`, `body` JSON / text / form, `ignoreNullValues`, `followRedirects`, timeouts default 20 s, 0 = none) → auth none / apiKey (header or query; catalog `name`/`value` and connector-gen `apiKeyName`/`apiKeyValue`) / basic / bearer / OAuth2 client credentials (body or Basic header, audience, scopes) → `response = {status, headers, body}` → `errorExpression` with `bpmnError`, `jobError`, `ignoreError` (bpmnkit-feel host functions; `error`, `job`, `response` in scope) → `resultVariable` / `resultExpression` → complete. HTTP ≥ 400 unhandled → fail (retries − 1, `retryBackoff`). Optional `max_response_bytes`, warning above 10 MiB. `mapping::evaluate_inputs` emulates Zeebe input mappings (FEEL, dotted targets) for `connector test`.
+- CLI: `bpmnkit connector run [--templates dir] [--as type]… [--max-response-bytes n]` (polls the cluster from `CAMUNDA_*`), `bpmnkit connector test <template.json|bundled id> [--vars f.json] [--id] [--set k=v] [--retries]` (binds the template on a scratch task, evaluates the input mappings, runs one job, prints `{"complete"|"fail"|"throwError": …}`, exit 1 unless complete), `connector gen --api-index <file>`.
+- Conformance: 48 fixtures in `conformance/connectors/` derived from the Camunda docs (REST connector request/response/auth, BPMN-error and fail-job examples, secrets/prefix); `tests/replay.rs` serves them from a local axum mock (hyper without `Date`, so headers are deterministic), checks every request and the command, and asserts no secret reaches the command or the TRACE logs. `BPMNKIT_BLESS=1` rewrites `expected`. Manual recording against a real 8.8 runtime: `scripts/record-connectors.mjs` + `conformance/connectors/README.md` (not run yet: all fixtures `"recorded": false`).
+- reebe e2e `tests/reebe_e2e.rs` (`#[ignore]`, complete + BPMN error through FEEL input mappings and a mock API), run in `worker-e2e.yml`; passed locally against reebe.
+- P1 follow-up: `bpmnkit_connectors::api_service` builds connector-gen's API-index JSON with the per-operation facts jobspec rules R5–R7/R11 read (`auth`, `requestMediaTypes`, `responseMediaTypes`, `responseKeys`, `responseList`, `linkHeader`, `x-bpmnkit-paginate`). The TS pure functions moved to `scripts/api-index-ops.mjs`; `scripts/record-api-index-fixtures.mjs` records 12 parity fixtures; equal after removing the Rust-only fields and the `id` TS drops when a summary exists (documented in the crate).
+- Deviations (until recorded): response header names lower-case, repeated headers joined; HTTP error message = reason phrase; OAuth token per job (no cache); `oauth-refresh-token`, client TLS, documents, multipart not supported (job fails clearly).
+
+## 2026-11-21 — P10 of C8 workers: Gradle emitter (`--build gradle`)
+
+- `JavaEmitter.build: Build::{Maven (default), Gradle}`; CLI `bpmnkit worker gen --lang java --build maven|gradle`. Gradle output = the same sources, records, stubs and `--spring` variant as Maven, with `build.gradle.kts` (Kotlin DSL; `application` + `run`, or the Spring Boot plugin + `bootRun`; exact pins as in the pom, `options.release = 21`, JUnit via `junit-bom` + platform launcher, reproducible archives), `settings.gradle.kts`, `.gitignore`, and a pinned Gradle Wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar`, `gradle-wrapper.properties` with `distributionSha256Sum`). No `pom.xml`/`mvnw` then. The lock file and `--check` cover every file.
+- Pins: Gradle 9.9.2 (services.gradle.org/versions/current), distribution sha256 `971fcd71…c76b`, wrapper jar sha256 `621008af…daf8` (matches the published `-wrapper.jar.sha256`). `gradlew`/`gradlew.bat`/jar are the upstream bytes from tag `v9.9.2`, embedded with `include_str!`/`include_bytes!` (`.bat` stored CRLF; `.gitattributes` keeps jar binary and the scripts' line endings); a test checks the jar's sha256.
+- Tests: insta goldens `golden_gradle`, `golden_gradle_spring` (wrapper files pinned by size); Maven goldens unchanged; Gradle and Maven emit identical `.java`/resources; no Maven files in Gradle output and vice versa; same bytes twice, portable (LF, no abs paths); jar hash and properties pins; exec bit on `gradlew`; CLI black-box (`--build gradle` write/check, default stays Maven, unknown tool rejected). CI: `java-golden.yml` gains `java-golden-gradle` (plain + spring: generate, `--check`, `./gradlew build -x test`).
+- Verified locally with JDK 21: both generated projects pass `./gradlew build -x test` through the generated wrapper (sha-verified download of the 9.9.2 distribution).
+- Not done: running the Camunda Process Test stubs under Gradle (needs Docker; the Maven jobs cover them); `--stream` (P6) is untouched.
+
+## 2026-11-21 — `bpmnkit-worker` `grpc` feature (plan P6): job streaming, mTLS, Java `--stream`
+
+- `grpc` feature (off by default, so `verify:rust` compile time is unchanged; `worker-e2e` builds it with `--all-features`): `grpc::GrpcJobSource` opens Zeebe's `StreamActivatedJobs` (tonic 0.12 + prost 0.13, rustls/ring: no protoc, cmake or OpenSSL). The wire messages are hand-written prost structs, checked against the vendored `spec/gateway-streaming.proto` by a test that compares field numbers and names. Source of that proto: the gateway protocol reebe serves; I could not diff it against upstream 8.8 from this container, so the streaming slice is the thing to re-verify when a pinned upstream copy is vendored.
+- Worker: `WorkerConfig::stream_enabled` (default `false`, Java parity) + `Worker::stream(source)` / `Runtime::stream(source)`. Streaming is generic over `JobStreamSource` / `JobStream` (ungated), so the loop is tested without a network. Polling keeps running next to the stream, which is the REST fallback: jobs still arrive while the stream is down. Pushed jobs wait for a free slot (`max_jobs_active` holds), the stream reconnects after a close, a broken stream or a failed open with the activation backoff, and it stops before the drain. Completion, failure and errors stay on REST.
+- Auth: the gRPC call carries the REST client's `Authorization` (Basic, Bearer, or the shared cached OAuth token), fetched when a stream opens rather than in a tonic interceptor (interceptors are synchronous, the token fetch is not); a reconnect picks up a fresh token.
+- mTLS (P2 follow-up): `TlsConfig` (private CA, client cert + key as PEM) on `ClientConfig::tls`, applied to reqwest and to the gRPC endpoint; env `CAMUNDA_CA_CERT_PATH`, `CAMUNDA_CLIENT_CERT_PATH`, `CAMUNDA_CLIENT_KEY_PATH`; `CAMUNDA_GRPC_ADDRESS` (default `http://0.0.0.0:26500`). A half identity or a non-PEM certificate is a config error; the key is redacted in `Debug`. Not covered: a live mTLS handshake (no test CA in the repo), only config validation.
+- `bpmnkit worker gen --lang java --stream` (`JavaEmitter::stream`): `.streamEnabled(true)` on each worker (plain) or `streamEnabled = true` on `@JobWorker` (`--spring`). Default output and both goldens are unchanged.
+- Tests: in-process tonic server on 127.0.0.1 (real HTTP/2: request fields, Basic/Bearer/no auth, status errors, unreachable gateway, a worker that reconnects and completes every job), mock-source loop tests (off unless enabled, reconnect, poll fallback, `max_jobs_active`), TLS config tests, Java emitter tests; `streams_jobs_over_grpc` in `reebe_e2e.rs` is `#[ignore]` and runs in `worker-e2e` with `--features grpc` (polling set to 120 s so only the stream can deliver). Bench: new row `bpmnkit-worker/stream_latency/stream push` (about 29 µs in-process, added to the baseline by hand so the other rows are untouched; the poll figure is printed, not gated).
+- Not done: `rest_max_rps` as a runtime limit. It exists only as the jobspec/`worker.toml` rule input (R10); nothing in the worker enforces a request rate, so a limiter needs its own design (per type, per client, burst) rather than a small plumbing change.
+
+## 2026-11-21 — P3 of C8 workers: Rust and template emitters, lock file, JSON Schema subset
+
+- `bpmnkit-codegen::rust::RustEmitter` (new `crates/bpmnkit-codegen/src/rust.rs`): Cargo project on `bpmnkit-worker`. `src/gen/` (`mod.rs` with `register(Runtime)`, `<job>.rs` with `<Job>Input`/`<Job>Output`, `<Job>Handler` trait, `config()` with `fetch_variables` = declared inputs, `Adapter` mapping variables in/out and errors, `errors.rs` with the model's BPMN error codes) and `src/handlers/mod.rs` are overwritten (`DO NOT EDIT`, sha256 header); `Cargo.toml`, `src/lib.rs`, `src/main.rs`, `src/handlers/<job>.rs`, `tests/<job>.rs` (`MockJob`, `#[ignore]`d until the handler exists), `README.md` are written once. Sources are parsed and printed with prettyplease (valid, rustfmt-stable; the header is added after printing). Manifest pins exactly (I6: `bpmnkit-worker =<this version>`, serde, serde_json, tokio) and ships no lock file; `--worker-path` swaps in a path dependency (repo tests; never in the default output, I3). No `grpc` feature in the generated manifest until P6 lands it in `bpmnkit-worker`.
+- `TemplateEmitter` (`--lang template`): per REST-classified job type an element template for `io.camunda:http-json:1` (`templates/<job>.json`) and a binding patch as JSON (`patches/<job>.json`: `modelerTemplate`, `taskDefinitionType`, inputs/outputs/headers per element). Applying the patch to the XML is `connector bind` (P7).
+- `bpmnkit.lock.json` (`codegen::lock`): generator version, target, IR hash, decision + rule per job; written for java and rust, covered by `--check`. JSON output sorts keys itself, so bytes do not depend on `serde_json`'s `preserve_order` (the CLI enables it).
+- `bpmnkit-jobspec::schema`: JSON Schema subset (`type` incl. nullable unions, `properties`, `required`, `items`, string `enum`, local `$ref`; `oneOf/anyOf/allOf` and the rest → `Any`; recursive refs are an error) → `Schema`; `JobSpec.input_schema|output_schema` (not serialized when absent, so existing IR hashes are unchanged). Rust types: required → `T`, else `Option<T>`, nullable → `Option<T>`, nested objects stay `serde_json::Value`. CLI: `--input-schema|--output-schema <job-type>=<file>`. Java stays `Object`.
+- `bpmnkit worker gen --lang rust|template`, `--worker-path`.
+- Tests: insta goldens for 5 BPMNs (order, minimal, errors, collisions, adhoc) + typed schema + template; I1 (twice), I3 (portable, no `/home`, LF, trailing newline), I4 (header hash), I6 (no `Cargo.lock`, exact pins), keyword/collision names, stubs preserved + drift on regeneration, CLI black-box (write/check/lock/stubs/schema errors). Verified by hand: the generated order project builds, passes `clippy -D warnings` and `cargo test` against the path dependency.
+- CI: new `.github/workflows/rust-golden.yml` (`rust-golden`: generate, `--check`, clippy + test the generated project; `codegen-windows`: `cargo test -p bpmnkit-jobspec -p bpmnkit-codegen` on `windows-latest`, I8). Bench rows `bpmnkit-codegen/codegen/{java,rust} 100 tasks` added to `benches/rust-baseline.json` (existing rows untouched; java 5.9 ms ≪ the 50 ms budget of I7, rust 22 ms).
+- Not done: crates.io publish (`publish = false` stays on jobspec/codegen; the generated manifest's registry dependency needs a published `bpmnkit-worker`, so the golden job uses the path override), `--stream`/grpc (P6), Gradle (P10), the Windows job has not run yet (first CI run).
+
+## 2026-11-21 — `bpmnkit-worker` (plan P2): Camunda 8 REST job worker runtime
+
+- New crate `crates/bpmnkit-worker` (0.x, publishable, facade feature `worker`, not in `full`): `RestClient` for `/v2/jobs` activate / complete (`userTask` and `adHocSubProcess` results) / fail / error / update; credentials none, Basic, Bearer, OAuth2 client credentials (`oauth` feature: one cached token per client, refresh at 80 %, single flight, one refetch on 401), `ClientConfig::from_env` over `CAMUNDA_*`.
+- `Worker` loop: semaphore of `max_jobs_active`, polls again when ≤ 30 % run, long poll, `poll_interval` after an empty answer, camunda-client-java backoff (×1.6, 50 ms..5 s, ±10 % jitter, injectable RNG); handler results → complete / throw error / fail (retries − 1, `retryBackoff` ISO-8601 header), panics fail the job; shutdown drains to a deadline and reports abandoned job keys. `Runtime` runs several workers on one client. `Metrics` facade + `CounterMetrics` (+ Prometheus text, `prometheus` feature). `testing` feature: `MockJob`, `run_handler`, `FakeClient`.
+- Vendored `spec/8.8/rest-api.yaml` (camunda/camunda `stable/8.8` @ `bdfc184`); wiremock tests validate every request body against it with a small schema checker. D5 contract test compares the defaults with verbatim, commit-pinned camunda-client-java source lines (32 jobs, 100 ms, 5 min, 10 s + 1 s offset, backoff numbers). Paused-time tests for backoff, threshold refetch, concurrency bound and drain.
+- reebe e2e (`tests/reebe_e2e.rs`, `#[ignore]`): complete, fail, BPMN error, drain; new workflow `worker-e2e.yml` builds reebe (embedded SQLite) and runs them, plus the no-default / all-features builds. `verify:rust` unchanged apart from the crate's own tests.
+- Deviations: Java 8.8 polls on any free slot; we keep the plan's 30 % refetch threshold. Backoff cap is Java's 5 s (plan said 10 s). `wiremock` pinned `=0.6.4` (0.6.5 needs Rust 1.88). mTLS and `rest_max_rps` not in this phase. reebe ignores `zeebe:taskDefinition retries`, files thrown errors as `FAILED`, and filters job search by `jobType` (8.8: `type`).
+
+## 2026-11-21 — P4 of C8 workers: `bpmnkit-codegen` Java target + `bpmnkit worker gen --lang java`
+
+- New `crates/bpmnkit-codegen` (`publish = false` until P3): target-agnostic `Emitter` trait (IR → sorted `GenFile`s, `Generated` = overwritten with `// @generated by bpmnkit <ver> — sha256:<ir-hash> — DO NOT EDIT`, `Once` = created only when missing), shared `write`/`check` (drift = changed generated file or missing file; stub edits are never drift), ASCII-only casing helpers, `select_jobs` (jobs classified WORKER, or all). `clippy.toml` bans `HashMap`/`HashSet` (I5). The P3 Rust emitter plugs into the same trait.
+- Java emitter (Maven, Java 21): `gen/` (`JobTypes`, `<Job>Input|Output` records, `<Job>Worker` adapter, `Workers`, `BpmnErrors`) overwritten; once-only `App`, `handlers/<Job>Handler`, CPT test stub (`mockJobWorker`), `pom.xml`, `README.md`, `.gitignore`, Maven Wrapper (`mvnw`, `mvnw.cmd`, `.mvn/wrapper/maven-wrapper.properties`; upstream wrapper-plugin 3.3.2 `only-script` bytes embedded, Maven 3.9.11). Pins (checked against Maven Central and the 8.8.47 jars with `javap`): `camunda-client-java`/`camunda-spring-boot-starter`/`camunda-process-test-*` 8.8.47, JUnit 5.12.2, slf4j-simple 2.0.17, Spring Boot 3.5.16, compiler 3.14.1, surefire 3.5.4, exec 3.6.2. `fetchVariables` = the declared `zeebe:input` targets (omitted when there are none, because an empty list fetches everything); records use `Object` fields (the IR has no schemas) with `@JsonProperty` when the variable name is not a Java identifier. `BpmnErrors.report`: `BpmnErrors.Thrown` → `newThrowErrorCommand`, any other exception → `newFailCommand` with retries − 1 and the `retryBackoff` header. `--spring`: starter + `@JobWorker`/`@VariablesAsType`, handlers are `@Component`s, `Thrown` is rethrown as the starter's `BpmnError`.
+- `bpmnkit worker gen <bpmn…> --lang java [--spring] [--package] [--out] [--check] [--explain] [--all] [--openapi] [--config] [--name]` (new `crates/bpmnkit-cli/src/worker/generate.rs`; `worker.rs` only gained `load`, split out of `classify`). `--explain` prints decision, rule, reason per job and the file list, writes nothing.
+- Tests: insta goldens (plain, spring), same bytes twice, file-order permutation invariance, LF/portable paths/no absolute paths, header hash, fetchVariables, stub preservation + `--check` drift, `mvnw` exec bit, CLI black-box. New workflow `.github/workflows/java-golden.yml` (path filter, temurin 21, `~/.m2` cache, plain + spring) generates the fixture, `--check`s it and runs `./mvnw -B -q verify`.
+- Verified locally with JDK 21: both goldens pass `./mvnw -B -q verify -DskipTests` (compile + test-compile). The CPT tests themselves need Docker, which this container lacks (they fail only with "Could not find a valid Docker environment"); CI covers them.
+- Not done: lock file and Rust emitter (P3), Gradle (P10), `--stream` (P6), typed fields (needs the JSON Schema extractor), the Windows golden job (I8, P3).
+
+## 2026-11-21 — P7 of the Rust CLI: native `lint/layout/diff/render/convert`, `connector gen|bind`
+
+- Native commands in `bpmnkit-cli` on the existing crates: `lint` (text mirrors the legacy `→ ✖ [category] [ids] message (key) [id]` lines; `--format json`, `--categories`, `--profile deploy|sketch`, `--user-task-forms`), `layout` (stdout, `-o`, `--in-place`, `--engine`), `diff` (text/json, `--exit-code`), `render` (SVG, PNG by `.png` extension, `--theme`), `convert` (Camunda 7 → 8, the legacy `migrate c7` path), `connector gen|bind` on the new `bpmnkit-connectors` crate (Rust port of `@bpmnkit/connector-gen` and `applyTemplateToElement`; see its `lib.rs` for deviations). `profile` was native since P0.
+- Routing: legacy-only spellings still fall back to the legacy CLI: `lint --fix|--bpmnlintrc|improve`, a project `.bpmnlintrc` (unless `--no-bpmnlintrc`), `diff --html|--png|--ascii`, `connector generate|apply|catalog|search|…`. `lint lint f` and `diff bpmn a b` are accepted.
+- Parity: `bpmnkit-connectors` fixtures record the TS output (`scripts/record-connector-fixtures.mjs`): 33 generate cases, all 134 catalog templates (sha256) and 39 bind cases, byte-equal. CLI goldens are recorded from the legacy command objects (`scripts/record-cli-snapshots.mjs`, run in-process because the full CLI bundle needs the reebe-wasm build): `lint` text is byte-equal, JSON is compared on shared fields, `diff` text is byte-equal on diagram-only changes.
+- Deviations: legacy `diff` compares diagrams only, the native one also reports semantic changes; the native `lint` skips the `connector/*` requirement check and `.bpmnlintrc` (falls back); `convert` text is the native report layout and `--to camunda7` is not ported; catalog icons and connector search/cards are not in `bpmnkit-connectors`.
+
+## 2026-11-21 — `bpmnkit-connectors`: connector-gen and applyTemplateToElement in Rust
+
+- New `crates/bpmnkit-connectors` (`publish = false`): `generate` / `write_templates` / `detect_default_auth` / `CATALOG` (port of `@bpmnkit/connector-gen`, OpenAPI 3 + Swagger 2, JSON or YAML) and `apply_template_to_element` / `bind_xml` / `catalog_templates` / `get_template` (port of core's `applyTemplateToElement` onto `BpmnDefinitions`, reusing the Rust zeebe writers, `retype_element`, placement rules and the `bpmnkit-compat` deploy validator).
+- Parity: `scripts/record-connector-fixtures.mjs` records the TS outputs (33 generate cases x option matrix, all 134 catalog templates by SHA-256 with 18 XML files, 39 hand-picked bind cases); the Rust tests compare byte for byte. Not ported: catalog brand icons, `applyElementTemplate` (builder options), connector search/cards. YAML via `yaml-rust2`, `filter` via `regex` (documented in `lib.rs`).
+
+## 2026-11-21 — P1 of C8 workers: `bpmnkit-jobspec` + `bpmnkit worker classify`
+
+- New `crates/bpmnkit-jobspec` (WASM-safe, `publish = false` until P3): BPMN → `WorkerProject` IR (per job type: elements, kind, io mappings, headers, catchable error codes, retries, templates, `zeebe:properties`, bound operations, URLs); OpenAPI facts from connector-gen's API index JSON (`ApiService`), plus optional `auth`/media/pagination fields the TS index does not emit yet; the 71 static-type catalog connectors derived from `spec/templates/connectors.json` (`src/catalog.json`, drift test, `BPMNKIT_UPDATE=1` rewrites); `bpmnkit.worker.toml` (`mode`, `rps`, `slo_ms`, `rest_max_rps` = 50); rules R1–R12 per plan §8 plus R13 (catalog name heuristic, between R3 and R4; R3 = exact template id or another version of a catalog type). Canonical JSON + sha256 IR hash; `HashMap`/`HashSet` banned by `clippy.toml`.
+- `bpmnkit worker classify` in `bpmnkit-cli` (text: type, decision, rule, reason; `--format json`: IR + hash).
+- Tests: job list equals TS `extractProcessContract` on all 108 `conformance/bpmn` inputs (new `conformance/jobspec/jobs.json`, recorded by `packages/core/tests/conformance-jobspec.test.ts` via `pnpm conformance:record`); ± fixture per rule, precedence per adjacent pair, near misses; proptest on element/file/JSON-key order → same hash; `cargo metadata` check that jobspec pulls no tokio; CLI black-box test.
+- Deviations: there is no `examples/` dir, so the TS diff runs on `conformance/bpmn`; it compares types, elements, headers and errors (not the variable-flow fallback of `gen types`); the no-tokio test lives in jobspec, not cli. Not done: JSON Schema extractor (with codegen in P3), lock file.
+
+## 2026-11-21 — P0 of the Rust CLI: `bpmnkit-cli`, `bpmnkit-profiles`, profiles dual lookup
+
+- New `crates/bpmnkit-cli` (bin `bpmnkit`, `casen` via argv0; `publish = false` until P8): clap derive, native `profile list|show|path`, `completion <shell>`, `plugin list`, `self update` (stub until cargo-dist). Any other command runs the plugin `bpmnkit-<name>` (then `casen-<name>`) from PATH, `~/.bpmnkit/plugins/bin` or `~/.casen/plugins/bin` with `BPMNKIT_PLUGIN_API=1`, `BPMNKIT_PROFILE_JSON`, `BPMNKIT_API_BASE`; with no plugin it falls back to the legacy Node CLI (`BPMNKIT_LEGACY_CLI`, else the npm layout; stderr banner; `BPMNKIT_NO_LEGACY=1` disables; exit code passes through). `casen` prints a deprecation note once a day (stamp in the profiles dir).
+- New `crates/bpmnkit-profiles`: OS path rules with injected roots, copy-never-move migration `casen` → `bpmnkit` (writes `migrated_from`, owner-only modes), read helpers. `packages/profiles` uses the same lookup (new dir, copy from `casen` when only that exists, falls back to `casen` if the copy fails), so both CLIs and apps/vscode see one store; stability doc updated.
+- Tests: insta `--help` snapshot, assert_cmd fallback to a fake `node` (argv0 `casen` via symlink, exit code, `BPMNKIT_NO_LEGACY`), `bpmnkit-hello` plugin env contract, migration unit tests on the three OS rules, five new TS migration tests.
+- Plan §14 questions answered (R3 exact type + name heuristics with a separate rule id, one manual fixture recording, publish `bpmnkit-worker` 0.x asap, fallback = 3 minors AND ≥ 6 months, Maven Wrapper in generated projects).
+- Not done: legacy script location for the npm layout is a guess until P8; native `profile create/use/delete` still run in the legacy CLI.
+
+## 2026-11-21 — plan: C8 job workers (REST-first codegen) + `bpmnkit` Rust CLI
+
+- New `doc/plans/c8-workers-and-rust-cli.md` (round 3, critiqued; no product code): Java + Rust worker codegen with REST/catalog connectors as the default, a native local runner for `io.camunda:http-json:1`, and the `casen` → `bpmnkit` Rust CLI (alias, subprocess plugins, legacy Node fallback). Target Camunda 8.8+.
+- Critique fixes: catalog connectors tried before WORKER (rules R1–R12 are pure IR functions with ± fixtures); secrets follow 8.8 (`{{secrets.X}}` from plain env, optional prefix var); bin crate is `bpmnkit-cli` (the `bpmnkit` crate exists); crates inherit the workspace version; profiles path follows `packages/profiles` (`~/.casen` is only the plugin dir); reebe e2e, Java, gRPC and Windows jobs stay outside `verify:rust`; rename via script + regenerated outputs + CI guard.
+- Decisions: Maven only first (Gradle P10), `bpmnkit-worker` 0.x until both emitters ship, `rest_max_rps` default 50.
+
+## 2026-11-20 — fuzz: TS/Rust FEEL agree again (CI fuzz jobs green)
+
+- Fixed the TS/Rust mismatches the `Fuzz feel` and `Fuzz dmn-eval` jobs kept finding: context equality checks key sets and kind (a context never equals a duration, which also broke DMN rule matching), decimal modulo, huge-scale rounding, fractional `substring` start, `sublist`/time integer args, `index of` by value, list positions.
+- Fuzz generator keeps `exp()` arguments inside Rust's decimal range. Regression rows in `conformance/feel/fuzz.jsonl` plus evaluator tests.
+- Known limit: TS can't tell a context with a literal `type` key from a temporal value (needs a storage change).
+
+## 2026-11-19 — FormBuilder / GroupBuilder cover every form element (#301)
+
+- `FormBuilder` and `GroupBuilder` now share one abstract `ComponentContainer` (scope naming + all component methods); `FormBuilder` adds form metadata and `build()`, `GroupBuilder` keeps `_id`. Output of the existing methods is unchanged.
+- New fluent methods: `number`, `datetime`, `taglist`, `button`, `dynamiclist` (nested `GroupBuilder` callback, scoped by its id), `iframe`, `image`, `table`, `html`, `separator`, `spacer`, `expression`, `filepicker`, `documentPreview`, with exported `*Options` types. Keyed types name by key; others by label/url/source/content; separator and spacer use an empty identity so repeats are numbered.
+- Tests: one per method (top level and in a group), dynamiclist nesting and determinism, and a check that every `FORM_ELEMENT_NAMES` entry has a method on both builders.
+
+## 2026-11-19 — layout P4: lanes, edit path, cleanup
+
+- Lanes (`semantic/lanes.ts`, `place.ts`, `index.ts`): a flat lane set is laid out in a handful of variants and the old layout stays unless a variant is no worse in every term of `laneCost` (flows through shapes, crossings, bends, happy-path row spread, edge-length CV, area) and better in one. Variants: lane order (the cheapest of ≤ 6 lanes by cross-lane distance, ignoring loops and end events, ties keep the declared order), per-lane compaction (an off-row node moves up onto an earlier row of its lane when its lane neighbours are there, the column is free and no flow of that row runs through it), tight lane padding (30 instead of 40, so a hand-over is 60 px, the column gap) and hand-overs (a flow into the lane directly above or below shares its source's column: rank step 0, vertical straight flow; plain chains only, or also splits). Nested lane sets and non-laned scopes are untouched.
+- Edit path: `makeRoom` also moves the drawn successors that sit under the anchor (a hand-over column), and for a one-node path into one of them stacks the successor under the new node; `placeNewShapes` tolerates a pool half a pixel narrower than its lanes (the engine rounds lane widths up), which had made every new task in a laned pool land far right.
+- Corpus (semantic, 41 cases incl. 7 new laned/edit ones): width 1152 → 1122, height 603 → 593, bendsPerSeq 0.28 → 0.24, edgeLenCV 0.68 → 0.64, happyAxisDev 43.4 → 40.7, gridPct 35.4 → 36.4, areaPerNode 39769 → 36861, crossings equal. `aes-S08-lanes` 1208 × 576 → 651 × 420 with 0 bends (was 0.63), `p4-edit-lane-expense` bends 0.6 → 0, CV 0.60 → 0.07. Layered baseline moves the same way (laned scopes fall back to semantic). Both ratchets: zero regressions, baselines refreshed.
+- Conformance re-recorded (6 layout, 6 compact, 1 layered, 1 text case); against the old output all changed cases are better on width/height/bends/CV except `gridPct` (3 cases) and `edgeLenCV` +0.03 in miwg-c-2-0. Tests: `lane-layout.test.ts`; the "left to right" lane test is now "never left" and the two flat-lane golden hashes in `nested-lanes-layout.test.ts` were re-recorded.
+- Cleanup: removed the unused `SubProcessChildResult` type. The legacy `grid` engine stays: `layoutFlowNodes`, `layoutProcess(…, "grid")` and `applyAutoLayout(defs, "grid")` are exported from `@bpmnkit/core` and used by ascii, proxy and compact; removing it is a breaking change.
+- Not done: lane/pool height growth in `placeNewShapes` (a full lane is still `unplaced`), local re-layout of new subgraphs with pinned shapes, lane-aware layering in the layered engine (laned scopes still fall back to semantic), the agent-card caveats stay.
+
+## 2026-11-19 — layout P2d: spine handlers stay together when a sibling branch blocks one
+
+- Cause: in `p2-room-deposit` (event gateway after a task with an error boundary, second error boundary on a branch task) P2b's exception row took the first handler into the shared row (156 px drop) while a sibling branch forced the second one to keep its step. Split handlers: edgeLenCV 0.66 → 0.71. Ablation (exception row off) reproduced the 4fc4cf29 layout exactly.
+- Fix (`semantic/graph.ts` `placeExceptionRow`, Rust twin in `semantic/graph.rs`): when a sibling branch blocks one handler's column, every handler of that scope, band and side keeps the step. The row stays for the other cases (zero ratchet regressions, conformance unchanged).
+- Corpus: `p2-room-deposit`, `p2-visa-hold`, `p2-pallet-reserve` (three-way event gateway). Baseline entries are the 4fc4cf29 values (width 1028 / 881 / 872, height 341 / 341 / 481, edgeLenCV 0.66 / 0.72 / 0.69), all met exactly. Test in `p2-rules.test.mjs`. cargo fmt/clippy/test green; no Rust oracle fixture changed.
+
+## 2026-11-19 — layout P3: layered (Sugiyama) engine behind `engine: "layered"`
+
+- `packages/core/src/layout/layered/`: `layers.ts` (DFS back edges as before, longest path + network-simplex pull, dummy chains, median/transpose ordering keeping the best crossing count), `coords.ts` (Brandes–Köpf: type-1 conflicts, four alignments + balanced mean; `index.ts` picks the one whose planned routes bend least, then the most even flow lengths), `route.ts` (flows planned on centre lines: split side exits, join side entries, boundary drops/stems; jogs get gutter tracks ordered by a pairwise crossing cost; loops in the nearest clear corridor, fewer crossings then shorter; A* fallback). P2 rules reused as constraints (detour stacked under its sibling target, first boundary handler under its host). Lanes and packed tool grids fall back to semantic (lane-aware ordering is P4).
+- `applyAutoLayout(defs, "layered")`: a collaboration keeps its layered composition unless that crosses more message flows than the semantic composition (pools are laid out blind to messages). Without this guard the layered means were crossings 2.97 (worse; hub-wedding 22 → 26, insurance 8 → 11) and the other means as below.
+- Semantic is byte-identical: conformance unchanged for `semantic`/`grid`, ratchet zero regressions. `pnpm layout:score --engine X --update-baseline` writes `doc/layout-aesthetics/baseline-<X>.json`; the vitest ratchet checks `layered` against `baseline-layered.json`.
+- Corpus means (34 cases), semantic → layered:
+
+| metric | semantic | layered |
+|---|---|---|
+| crossings | 2.82 | 2.76 |
+| seqCrossings | 0.09 | 0.06 |
+| msgSeqCrossings | 1.79 | 1.74 |
+| msgMsgCrossings | 0.94 | 0.97 |
+| bendsPerEdge | 0.36 | 0.32 |
+| bendsPerSeq | 0.24 | 0.20 |
+| maxBendsSeq | 1.21 | 1.15 |
+| edgeLenCV | 0.62 | 0.58 |
+| throughShapes | 0 | 0 |
+| shapeOverlaps | 0 | 0 |
+| labelCollisions | 0.82 | 0.74 |
+| happyStraight | 0.92 | 0.92 |
+| width × height | 1188 × 648 | 1176 × 642 |
+| gridPct | 33.3 | 32.4 |
+
+- Worse cases: `aes-S10-mixed` (+1 crossing: the escalation branch's jog crosses the SLA handler's end flow), `process-library-loan` (+1 crossing, +1 label collision, CV 1.37 → 1.54: the retry loop falls back to A*), `aes-S02` CV 0.59 → 0.67, `process-it-incident` CV 0.91 → 1.07, hub-admissions msg×msg 10 → 11. Biggest wins: S06 and bike-repair bends → 0, it-incident crossings 3 → 0, festival-permits CV 0.84 → 0.41.
+- Tests: `packages/core/tests/layered-layout.test.ts` (8); conformance: 13 `conformance/layout/layered-*` cases (inputs reused, run `layered` only). Rust twin in `crates/bpmnkit-layout/src/layered/`. The default engine is unchanged.
+
+## 2026-11-19 — layout P2c: rework-loop boundary handlers stay out of the exception row
+
+- Cause: P2b's `placeExceptionRow` treated any single-entry boundary handler as an exception path, including a handler that loops back to an earlier merge gateway (rework loop). It got its own row, the lower branches moved down ~30 px and the spine bent (`p2-timesheet-approval`: height 266 → 299, happyAxisDev 57 → 70).
+- Fix (`semantic/graph.ts` `handlerEntries` + `loopsBack`, Rust twin in `semantic/graph.rs`): a handler whose chain leaves through a back edge is not an exception-row entry; it keeps the pre-P2b placement. All other corpus cases unchanged.
+- Corpus: `p2-timesheet-approval` (error boundary → back to merge), `p2-recipe-rework` (error boundary), `p2-lab-retest` (timer boundary). Baseline entries are the 4fc4cf29 values (measured on that commit's `packages/core/src`), so the ratchet guards them; all three now equal them (height 266, happyAxisDev 57 / 62 / 65). Test in `p2-rules.test.mjs`. Ratchet: zero regressions; conformance unchanged; cargo fmt/clippy/test green.
+- No Rust oracle fixture for the new cases (oracles are conformance-based); parity is by construction of the same predicate.
+
+## 2026-11-19 — layout P2b (TS): exception row, shared columns, join port, pooled grid phase
+
+- Exception row: a boundary handler starts in its host's column and drops straight down (0 bends) onto a row shared by the spine's handlers; a second event on one host fans one column right. Falls back to the old step when the column is taken; scopes without lanes only.
+- Shared columns: a one-node detour of a split that feeds the split's other target takes that target's rank and stacks under it (40 px gap). Off in pools and containers.
+- Join port template: run along the branch row, then turn vertically into the join's centre-x (skipped under hosts with boundary handlers). Tight loops: engine already did it; regression case only.
+- Pooled content gets one shared x shift (-4..5 px) for the grid, before message routing.
+- Tried and dropped: 50 px pitch (edgeLenCV worse on ~20 cases), per-pool y shift and artifact slots inside pools (message flow through a label in insurance/travel cases). Order-dependent first fit remains.
+- Corpus means (23 cases, before → after): bendsPerSeq 0.30 → 0.24, maxBendsSeq 1.48 → 1.17, seqCrossings 0.17 → 0.13, edgeLenCV 0.63 → 0.58, sharedCentreX 46.3 → 48.0 %, gridPct 27.2 → 30.7 %, height 550 → 542; labels unchanged. Five invented cases (`p2-bike-repair`, `p2-paint-order`, `p2-kiln-firing`, `p2-bread-proofing`, `p2-collab-tailor`) with six tests in `p2-rules.test.mjs`.
+
+## 2026-11-19 — layout P2b (Rust): twin of the P2 TS layout changes
+
+- `crates/bpmnkit-layout` mirrors detour stacking, exception row, join port template, detour/exception row gaps, boundary column docking and `poolGridPhase`; oracle fixtures (`auto_layout/*.expected.bpmn`, `semantic/cases.json`) regenerated from the TS build. `conformance/` unchanged.
+
+## 2026-11-19 — layout P1b: msg×msg regression fixed, pool order by crossings
+
+- Regression (an 11-pool hub-and-spoke collaboration: P1 took msg×msg 9 → 10): reproduced on invented cases (`collab-hub-admissions` 14 → 17, `collab-hub-wedding` total 30 → 33, `collab-hub-transplant` 33 → 34). Ablation: the label nudge on message docks (and once the 1 px dock snap); tracks, frame and docked labels were neutral or better.
+- Fix (`auto-layout.ts`): every message is routed plain (pre-P1) and tidy (snap + nudge); from all-plain, a flow keeps its tidy route only if crossings after route repair do not grow (`collaboration/crossings.ts` counts like `layout:score`). Never worse than before P1 on the 8 invented hub cases.
+- Pool order (`collaboration/stack-crossings.ts`): a sketch of the stack (aligned pools, sequence flows, shapes, riser–run–riser messages on router tracks) scores crossings plus risers through shapes; remove-and-reinsert from the distance order. Both orders are laid out and the sketch's wins only with fewer message crossings and no more message bends, slanted messages, crossed labels or off-grid shapes. Black boxes pinned to the rim measured equal or worse on all 8 hub cases (up to +40 crossings) and stay unpinned.
+- Lane-less pools: height rounded to 10 px and content phased -4..5 px, so pools start on the grid whatever the order.
+- Invented hub cases (8, three in the corpus), pre-P1 → now: crossings 34.6 → 30.8 mean (port 52 → 35, wedding 30 → 22, admissions 29 → 25, none worse), msg×msg 14.1 → 11.8, non-vertical 73.6 → 68.8 %, bends/msg 2.30 → 2.15. Corpus: insurance crossings 13 → 8, collaboration gridPct up on all; ratchet clean, baseline refreshed (only improvements and new cases).
+- Cost: collaborations whose sketch order differs are laid out twice; message tidying runs route repair per changed flow. Rust layout bench vs 4fc4cf29 on the same machine: semantic +7 %, grid +3–10 % (within the 20 % budget). `pnpm bench:rs` against the stored baseline fails on every crate here (FEEL/DMN +30–50 % too, untouched): this container is slower than the baseline CPU, so the baseline is not rewritten.
+- Rust twin in `crates/bpmnkit-layout`; conformance re-recorded.
+
+## 2026-11-19 — layout P1: collaboration composition
+
+- Uniform pool frame (`auto-layout.ts` `uniformPoolFrame`): every pool, black box and lane ends at the widest pool's right edge.
+- Message-flow alignment: a dock within 1 px of its partner's x snaps to it (no 2-bend jog); a leg nudges its dock to miss element labels when that costs no bend.
+- Message tracks (`collaboration/message-tracks.ts`): runs sharing a gap are stacked by a riser-vs-run constraint order (crossings avoided where not cyclic); non-overlapping runs share a track.
+- Docked labels (`collaboration/docked-labels.ts`): an event/gateway name on the side its message flows dock on moves to the free far side.
+- Tried and dropped (ratchet regressions on the insurance case): px-based pool ordering with black boxes pinned to the rim, and a joint coordinate-descent alignment; pool ordering and the greedy alignment stay as they were.
+- Corpus: two invented cases (`collab-festival-permits`, `collab-lab-samples`); baseline refreshed (only improvements: poolWidthSD → 0 on all 6 collaborations, travel booking bends/msg 1.5 → 1, non-vertical 50 → 37.5 %). Rust twin in `crates/bpmnkit-layout`; conformance re-recorded.
+- `fixtures/layout-corpus/aes-S07-subprocess.bpmn`: sub-process children get `incoming`/`outgoing` so bpmnlint parity passes.
+
+## 2026-11-19 — layout P2 (partial): grid phase, artifacts under their task, label placement
+
+- `bpmn/auto-layout.ts`: `gridPhase` shifts each non-pool process by 0-9 px so the most shape origins land on the 10 px grid (a pure translation: no distance changes, nothing else can regress). Pools are left to P1.
+- `semantic/place.ts`: flow-less data objects/stores wired to one activity are slotted on its centre line (below first, above for a second one or when boundary events hang below, beside after that) instead of a loose column at the bottom. Not applied inside pools (message routing depends on pool sizes), lanes or containers.
+- `semantic/index.ts`: a gateway/event label blocked on every side slides along the stem (up to 60 px) instead of staying on a flow. `grid/edge-labels.ts`: edge labels prefer spots no other flow crosses.
+- Corpus (19 original cases, mean before → after): gridPct 8.7 → 29.2, height 603 → 569, areaPerNode 45.9k → 43.6k, labelCollisions / labelOnEdge 0.16 → 0.05; crossings, bends, through-shapes unchanged. Ratchet: zero regressions. Two invented cases added (`p2-parcel-dispatch`, `p2-seed-order`) with targeted tests in `apps/cli/src/layout-score/p2-rules.test.mjs`.
+- Not done (still open in P2): exception row for boundary handlers, gateway port templates, tight loops, 50 px pitch / content-based gaps, shared columns. Exact centring makes a full grid impossible (event/gateway half-sizes are not multiples of 10).
+- Conformance, golden hashes and the bake-off fixture re-recorded; Rust twin ported.
+
+## 2026-11-19 — layout P0: full metric set, synthetic corpus, `pnpm layout:score`, ratchet
+
+- `scripts/layout-aesthetics/metrics.mjs`: adds the plan's gate metrics (seq / msg×seq / msg×msg crossings, bends per seq/msg flow, max bends, non-vertical msg %, pool width and left-padding SD, area/node, empty area %, shared centre-x %, 10 px grid %, boundary labels crossed, label×label overlaps).
+- `fixtures/layout-corpus/`: 19 cases: 10 existing aesthetics scenarios plus invented specs (12-pool insurance collaboration, travel booking, IT incident, grant lanes, library loops, clinic data/annotations, hotel check-in `--edit` pair, two DI-less `.bpmn`).
+- `pnpm layout:score [--dir <any folder>] [--engine X] [--json out] [--update-baseline]`; `render-corpus.mjs` writes one PNG per case.
+- `doc/layout-aesthetics/baseline.json` + vitest ratchet (`apps/cli/src/layout-score`): fails if any metric on any case is worse (counts 0 slack, others 1 %).
+- No layout algorithm change. The blind pairwise judge (`judge.mjs`) is left out for now.
+
+## 2026-11-19 — layout: current-state map and improvement plan (docs only)
+
+- `doc/plans/layout-current-state.md`: auto-layout pipeline, constants, tests, TS/Rust parity, 12 ranked weaknesses.
+- `doc/plans/layout-improvement-plan.md`: phased plan (P0 metrics gate → P1 collaboration composition → P2 process composition → P3 layered core → P4 lanes/edit → P5 eval confirm) with metric gates vs Bare-Opus eval layouts and a session split. No code changed.
+
+## 2026-11-17 — connector-gen: refreshed API index changeset
+
+- `.changeset/connector-api-index-refresh.md`: patch changeset for `@bpmnkit/connector-gen` so the weekly API-index refresh (PR #294) passes the changeset check and reaches npm.
+- `.cargo/audit.toml`: ignore RUSTSEC-2026-0543 / -0555 (`chrono`, `chrono-tz` unmaintained, no fixed release) so the root `cargo audit --deny warnings` step passes.
+
+## 2026-11-16 — agent context: trim `CLAUDE.md`, move MCP config to `.mcp.json`
+
+- `CLAUDE.md`: the docspack block no longer repeats what the `docspack` / `docspack-repo` skills already say; the efficiency rules are compressed (~400 tokens less per session).
+- `.claude/mcp.json` was never read by Claude Code (project servers live in `.mcp.json` at the root); moved there so `bpmnkit-aikit` is actually registered. It needs `apps/proxy` built (`dist/aikit-mcp.js`) and the proxy on `:3033`.
+
+## 2026-11-16 — Claude plugin: one-line install via root marketplace
+
+- Added `.claude-plugin/marketplace.json` at the repo root (plugin `bpmnkit`, source `./plugins-claude/bpmnkit-claude`), so `/plugin marketplace add bpmnkit/bpmnkit` then `/plugin install bpmnkit@bpmnkit` works. All install docs, the AIKit skill and the `casen skills` hint use this form (the `github:` prefix is gone).
+- Fixed `plugin.json`, which `claude plugin validate` rejected: `agents` is now a list of files, and `userConfig` entries have `type` and `title`.
+
+## 2026-11-16 — Docs: AI setup for humans and for agents
+
+- New guides `ai-setup-for-humans` (install, Claude Code plugin / `casen skills install`, AGENTS.md line, docspack, Camunda credentials, then use cases: agent-in-a-flow build + deploy, `--edit`, forms, `--camunda`) and `ai-setup-for-agents` (exact commands, success/failure signals, do/don't, example spec). Both appear in the sidebar and `llms.txt` automatically; pointer added to the landing page's AI card. Commands and flags checked against `apps/cli/src/commands/build.ts`; the example spec is pinned by a `casen build` test (`build.test.ts`). Review fixes: agent-card link is `/docs/agent-cards/bpmn`, the landing pointer moved from nested links in the AI card (invalid `<a>` in `<a>`) to card text plus a line atop `guides/ai`, exact success/failure output.
+
+## 2026-11-16 — FEEL: `formatFeel` keeps needed parentheses; Rust `format()` (#291)
+
+- `formatFeel` dropped parentheses, so `(1 + 2) * 3` became `1 + 2 * 3` and `x in (1, 2)` became `x in 1, 2`. It now adds parentheses only where precedence, associativity or a trailing `if`/`for`/`some`/`every`/function needs them, and prints `in (a, b)`.
+- New `bpmnkit_feel::format` (+ `Expression::format()`, `UnaryTests::format()`): the Rust twin, same output.
+- Shared fixture `conformance/feel-format/cases.json`; TS and Rust tests assert it and check that the formatted text re-parses to the same value.
+
+## 2026-11-15 — Lanes and pools: merge main (`casen build`, `inLane()`)
+
+- Merged main (#288 `casen build`, #290 version packages, viewer-lite patch). Main's `inLane()` / `{ lane }` and the branch's `lane()` / `participant()` both stay: an `inLane()` lane set now goes through the same pool handling (lanes imply a pool; `participant()` names it), and mixing `inLane()` with `lane()` in one process throws. `lane()` takes the new `DeclaredLaneOptions` (extends main's `LaneOptions`). The builder reference lists `DiagramBuilder.participant()` and `.withAutoLayout()` again. Main's collaboration checks (per-pool duplicate-id message, "did you mean" on message-flow ends) moved into `swimlanes.ts`'s `collaborationProblems`; `DiagramBuilder` declares data stores via `finishDocument`.
+- Regenerated `api-surface.json`, docspack `llms.txt` + manifest, and conformance expectations.
+
+## 2026-11-14 — release: `@bpmnkit/viewer-lite` through trusted publishing
+
+- npm says the package's trusted-publishing config is "not yet validated" because 0.1.0 was published by hand (the first publish of a new package cannot use OIDC). A patch changeset makes the Release workflow publish 0.1.1 through OIDC, with provenance, which validates the config. The `bpmnkit-viewer` crate already publishes through crates.io trusted publishing (0.3.0, 0.4.0).
+
+## 2026-11-14 — release prep: agent docs self-sufficient, viewer-lite first release
+
+- `packages/core/AGENTS.md` (generated by `scripts/sync-agent-cards.mjs`) and `apps/cli/agent-cards/bpmn.md` now say: read once, the card is self-sufficient (`casen build`), do not search `dist/*.d.ts`; `casen agent-card <bpmn|dmn|form>` prints the same cards. Copies re-synced.
+- `@bpmnkit/viewer-lite` is publish-ready (metadata, README entry, `published-packages.mjs`, minor changeset: 0.0.0 to 0.1.0); the CLI depends on it as `workspace:^` like its other packages. READMEs regenerated.
+- Cloud container notes: `isolated-vm` needs `node-gyp` on PATH to build; `reebe-wasm` needs `wasm32-unknown-unknown` and `wasm-pack`.
+
+## 2026-11-14 — fix: spec shorthand broke S04 card-payment specs (`build-terse.ts`)
+
+- Anonymous nodes whose name has no usable letters at the start (`[catch:message 3-D Secure confirmed | …]`, `[boundary:timer 3-D Secure timed out | …]`) got the raw kind as id, colon included → `expected ">"`. The fallback id is now camelCased (`catchMessage`, `boundaryTimer`).
+- `[service Authorize card | id=authorizeCard job=…]`: `id=` inside anonymous brackets is the node id (was "unknown attribute").
+- `key==orderId` is corrected to `key=orderId` with a fix line instead of failing.
+- Names at line start (`3-D Secure result? > …`) resolve like ids; the "only one branch" check already runs after the whole text is read in core — the earlier errors were the id cascade above. Regression tests for all three S04 specs (lint clean) in `build.test.ts`; both card templates still build.
+
+## 2026-11-14 — `casen build`: forms from conditions, spec shorthand, proof in the success line
+
+- Generated forms: a user task without `fields=` gets one field per variable the conditions on the way to the next user task read (`x = true` → checkbox, `x > 1` → number, `x = "a"` → select of the literals, else textfield; not variables a step sets with `result=`/outputs). Also for new user tasks of `--edit`. "Done" stays only when nothing is found (`build-forms.ts`).
+- Text spec shorthand (`build-terse.ts`, CLI only, so no Rust mirror): `[user Review expense]` without an id gets `reviewExpense`; nodes and pools may be referenced by exact name; `job=` defaults to the id kebab-cased, `msg=` to the name kebab-cased. Old specs read as before. Ambiguous or unknown names are one `✖` line each.
+- Measured (chars/4): S16X spec 1004 → 873 chars (251 → 218 tokens, −13 %); card template 1 444 → 359. The rest of S16X's ~5k output tokens is planning, which the card now forbids in its first line.
+- Success line adds what agents grepped the XML for: `pools, processes <ids>, tasks, gateways, message flows, forms · Camunda <version>`.
+- BPMN card: "do not plan in prose" first; after ✓ run the gate as given, deploy `.bpmn` + listed forms, answer in one line, do not inspect the XML. Templates use the shorthand; card 2258 → 1990 tokens (the 2k budget test was failing), templates and card back in sync.
+- Not done: message-flow routing between pools (item 4), left for its own change.
+
+## 2026-11-13 — `casen build` collaboration fidelity and layout (judge findings on S16X)
+
+- Conditions: `expand` (TS + Rust) writes `conditionExpression xsi:type="bpmn:tFormalExpression"`.
+- Rule tasks: `decision=<id>` in the line format; without it the decision id is the name kebab-cased (`Assess risk` → `assess-risk`, was the element id), listed in `fixes` (TS + Rust `bpmnkit-text`).
+- Message throws keep `messageRef`: `keyThrownMessages` (replaces `dropThrowOnlyMessages`) shares the caught message of the same name, else gives the message the process's correlation key, so real camunda-compat `subscription` (it checks ThrowEvents too) stays clean. Send tasks keep theirs.
+- Text spec: a same-name `store` in several pools is one `bpmn:dataStore`; a plain `start` that a message flow reaches becomes a message start (message named from the flow label).
+- Layout (TS + Rust): black-box pools prefer the top/bottom edge (soft, one pool step; hard pinning measured worse); message flows get label DI in the band between pools, off other labels, shapes and flows; an event's name moves above (or beside) a message flow docking under it.
+- Measured on a 5-pool spec (shared store, DMN task, 3 message ends, sub-process): labels crossed by flows 4 → 0, shape cuts 0 → 0, label overlaps 0 → 0 (9 message labels added), edge crossings 1 → 1; S16X: labels crossed 2 → 0. Both lint clean in `casen build` and real bpmnlint 11 + `camunda-cloud-8-10`. Conformance re-recorded.
+
+## 2026-11-13 — `casen build`: sub-processes, conditional events, free annotations in the text spec; edits that keep the file
+
+- Text spec (`build-spec.ts`): `sp[sub Name]` + an `sp {` … `}` body (nests; ids renamed on collision) is an expanded sub-process; `start:condition` / `catch:condition` + `cond=<FEEL>`; `n[annotation Text]` free (collaboration before the first `##`, else the pool's process) and `n[annotation Text] ..> node` linked, with DI (collaboration notes in a row above the pools). A timer start with a non-literal `at=` is one problem line. An unknown kind is one line naming the fallback (builder module, card "Not in the text spec") instead of `used task` + `nothing written`.
+- Builder modules: a gateway that joins and splits gets a merge gateway in front (`splitMixedGateways`, then a fresh layout); the gate escalates `bpmnlint:recommended` error rules (e.g. `no-gateway-join-fork`) the kit reports as warnings, so `✓` means c8ctl passes too, with a hint on the fix.
+- `--edit`: forms only for user tasks the edit adds (`attachUserTaskForms({ skip })`); existing tasks' missing forms are not this edit's error; rewired flows lose their stale route so new steps sit on the row; `makeRoom` moves shapes only by the longest new path less the room already free on the row (was: the width of every new node, parallel branches summed). `--camunda 8.10` sets `executionPlatformVersion` (kept attributes otherwise). Arg parser keeps `8.10` a string (number only when it reads back the same).
+- Layout (TS + Rust `stretch_bands`): an annotation packed above/below the lanes grows the outer lane, so it stays inside the pool. Conformance unchanged.
+- Card (102 lines): template 2 shows sub-process body, conditional start, annotations; edit behaviour, `--no-forms`, `--camunda`, `assignee`/`candidateGroups`; "Not in the text spec" section. docspack rebuilt: `bpmnkit-docs ask "build a bpmn process"` → the card first.
+- Measured: S16X-like spec (2 pools + blackbox, lanes, message flows, expanded sub-process with multi-instance, conditional start, data object/store, free + linked annotations) builds in ≈ 0.5 s, lint clean in `casen build` and in real bpmnlint 11 + `camunda-compat/camunda-cloud-8-10`.
+
+## 2026-11-13 — `casen build` text spec: retries, headers, user-task attrs; clearer success line and typos
+
+- Text spec: `retries=<n>` (service/send), `header.<k>=<v>` (zeebe:taskHeaders), user task `assignee=`, `groups=a;b`, `users=`, `due=`, `priority=`; `CompactElement.retries` is written on export only (compactify unchanged: conformance snapshots stay). Wrong-kind use is a problem, not silent.
+- Success line names generated forms: `x.bpmn + 1 form (id.form) · lint clean`. `key==x` → `did you mean key=x`.
+- `-o` is `--out` for `build` (`resolveOutputFormat`), not the global output format; tested.
+
+## 2026-11-13 — Agent cards: plain `casen build` (allowlists match `casen …`, not `npx casen …`)
+
+- Card, `AGENTS.md` and synced copies say `casen build`, with `npx casen` only as the fallback when casen is not on PATH: a permission allowlist like `Bash(casen build *)` refused the `npx` form.
+
+## 2026-11-13 — `casen build`: one command from spec to deployed process (agent wall time)
+
+- New `casen build <spec> [resources…] [-o out.bpmn] [--edit in.bpmn] [--deploy] [--target auto|local|camunda8] [--no-lint] [--no-forms] [--verbose]` (`apps/cli/src/commands/build.ts`): spec → laid-out `.bpmn` + a `.form` per user task → deploy-gate errors plus the warnings a bpmnlint/camunda-compat rule reports → one deployment with the forms. Prints `✓ x.bpmn + 2 forms · lint clean · deployed 3 to camunda8 (key …)` or one line per problem. Specs: line-format text (`build-spec.ts`: `## Pool | id= / blackbox`, `### Lane`, `a ~> b: label`, `d[object|objects|store Name] ..> task`, `fields=`), CompactDiagram JSON, or a module (`export default` model / builder / `(kit, model) => …`). `--edit` = module edit with `makeRoom` + `placeNewShapes` + `exportPreserving`. Throw-only messages without a key lose their `messageRef` instead of failing `camunda-compat/subscription`.
+- Deploy: `deployResources` (shared with `casen deploy`) sends all resources in one request; `clusterFromEnv` reads `ZEEBE_REST_ADDRESS`/`CAMUNDA_REST_ADDRESS` + `CAMUNDA_CLIENT_ID`/`_SECRET`/`CAMUNDA_OAUTH_URL` (or basic auth) like c8ctl, then the profile, then local Reebe. `casen deploy --target camunda8` reads the env first too.
+- Lint output names the `.bpmnlintrc` key: `bpmnlintrcKey()` (kit id → `camunda-compat/<rule>` or the bpmnlint rule); `casen lint` prints `(key) [kit id]`, `casen check` `rule (.bpmnlintrc "key")`.
+- casen drops Node process warnings (UNDICI proxy notice, ExperimentalWarning) unless `NODE_NO_WARNINGS=0` (`src/quiet.ts`, first import).
+- core: `attachUserTaskForms(defs, { fields, existing })` + `parseFormFields` link `<processId>-<taskId>` forms to form-less user tasks (native) and generate the forms; `makeRoom(defs)` shifts shapes right of an insertion and widens spanning pools/lanes/sub-processes. Layout: a data reference joins its activity's lane, in a row under it (was below the lanes, outside the pool), and `bpmn:dataObject` gets no shape (bpmnlint flagged it outside the pool). Builder: data elements no longer need a lane. Rust layout mirrored (`semantic/place.rs`, `graph.rs`); conformance re-recorded (28 fixtures drop the dataObject shape or move lane data).
+- BPMN agent card rewritten around `casen build` (89 lines): path table, three tested templates (`agent-cards/scripts/bpmn-{process,pools}.txt`, `bpmn-edit.mjs`), "one command, one-line answer, no DI polish". `AGENTS.md`/`llms.txt` follow (`scripts/sync-agent-cards.mjs`). Landing page `cli/build.md`.
+- Ratchets the branch's earlier commits had broken: `apps/examples` 03-loan-approval 34 → 36 elements (auto merge gateway + flow), demo `builder-reference.md` size bound 0.7 → 0.75 of the README (DiagramBuilder and lanes sections). docspack recipe ranking keeps "write a bpmn build script" → the BPMN card (tags).
+- Measured here (no cluster): `casen build` end to end ≈ 0.3 s for the S04-, S16X- and S11-like specs; all three lint clean under real bpmnlint 11 + `camunda-compat/camunda-cloud-8-8`.
+
+## 2026-11-13 — Agent friction fixes (`doc/agent-friction.md` causes 1, 3–8)
+
+- Cause 1 (regression from lanes): `BranchBuilder.branch` ran its callback via `this.lanes?.scoped(...)`, so a branch nested inside a sub-process body never ran. Fixed; a branch that adds no element and does not `connectTo` throws; a message-flow endpoint not found lists close ids. Tests `builder-nested-branch-subprocess.test.ts` (subProcess, adHocSubProcess, event sub-process, lanes).
+- Cause 3: `branch(name)` labels flows only after exclusive/inclusive/complex gateways (`.label()` still explicit). Cause 4: `correlationKey` on `EndEventOptions`/`IntermediateThrowEventOptions`; `DiagramBuilder.message()` merges into a same-id or same-name message (refs remapped). No `build()` error for throw-only messages without a key: Zeebe deploys them (only c8ctl lint warns); catch-side subscription is already gated. Tests `builder-agent-friction-labels-messages.test.ts`.
+- Cause 5: a non-gateway node with ≥ 2 incoming flows gets an exclusive `<id>_merge` gateway at `build()` (auto-insert, not an error: a task with two incoming already acts as an exclusive merge; this is what agents hand-built); merges take the lane of the node they feed. `continueProcess` edits give new event definitions ids. `placeNewShapes` keeps existing shapes fixed and reports new shapes whose shape/label overlaps in `unplaced`. Tests `builder-loop-back.test.ts`; four existing assertions moved to the merged shape.
+- Causes 6/7: lint `flow/unreachable`/`flow/dead-end` skip data objects/stores; `dataObjectReference` auto-declares its `dataObject`; data associations get ids and auto-layout DI edges; one root `bpmn:dataStore` per `dataStoreRef`; `DiagramBuilder.build()` reports ids reused across pools naming both. Free-standing annotation skipped (needs layout work). Tests `builder-data-friction.test.ts`.
+- Rust ports mirrored (`bpmnkit-builder`, `bpmnkit-lint`, `bpmnkit-layout`); conformance re-recorded.
+- Cause 8: BPMN agent card (source `apps/cli/agent-cards/bpmn.md`) opens with a path decision table, a runnable compact example (run by `agent-card-examples.test.ts`), one gate and a stop rule; "edit by size" is ≤ 3 nodes → XML; traps for formId, message correlation keys, global ids, `applyAutoLayout` return value. `AGENTS.md`/`llms.txt` via `scripts/sync-agent-cards.mjs`. Cause 2 (orthogonal message-flow routing) skipped.
+
+## 2026-11-13 — Builder lanes: `inLane()` and `{ lane }`
+
+- `ProcessBuilder`/`BranchBuilder.inLane(id, { name })` and a per-node `lane` option build a `laneSet` (first-use order). Branch-scoped switch, boundary events follow the host, inferred joins follow their split, sub-process contents stay out. A process that uses lanes must put every top-level node in one: `build()` lists the rest. Auto-layout already draws the bands. Spec: `docs/superpowers/specs/2026-11-13-builder-lanes-design.md`; tests `packages/core/tests/builder-lanes.test.ts`.
+- Agent card replaces "no lane API yet" with the lane rules and a tiny example; `builder-reference.md` regenerated; agent cards synced; changeset added.
+
+## 2026-11-13 — Agent docs: pools, message flows, compact path
+
+- BPMN agent card (source `apps/cli/agent-cards/bpmn.md`): "Pools and message flows" section with one runnable `createDiagram` example (two pools, a black box, message flows; shapes via `applyAutoLayout`), compact-mode pointer for small new single-pool processes (lossy for pools/lanes/message flows/data stores), "tiny edit = edit the XML, structural = preserving script" rule, an explicit "no lane API yet" note, annotation/data-store pointers.
+- `builder-reference.md` is generated: `scripts/generate-builder-reference.mjs` now emits a DiagramBuilder section (methods + participant/message/message-flow options). Token budget test raised 3300 → 3600. `AGENTS.md`/`llms.txt` (via `scripts/sync-agent-cards.mjs`) mention collaboration and the compact path.
+- New `packages/core/tests/agent-card-examples.test.ts` runs every `@bpmnkit/core` ts block of `agent-cards/*.md` against the source (exit 1 on lint error fails the test).
+
+## 2026-11-14 — Lanes and pools land on main
+
+- kendalen's lane and pool work (#258, which also carries #263 and #272) cherry-picked onto main (Rust twin crates, `placeNewShapes`, viewer-lite), authorship kept. Doc conflicts keep both sides.
+- Regenerated after the merge: `api-surface.json` (main's diff exports were missing from the PR side), the docspack `llms.txt` and manifest, `packages/plugins/i18n/en.json` ("Create pool"), and `apps/landing/src/generated/ecosystem.ts` (versions from #286).
+
+## 2026-11-14 — bpmnkit-viewer: theme and colours; viewer-lite gate 8.5 KB
+
+- `bpmnkit-viewer` `HtmlOptions` gets `theme(Theme::{Light,Dark,Auto})` and `colors(Colors)`, byte-identical to the JS `toHtml`. Colours are checked (`ViewerError::InvalidColor`). `ViewerParts` gains `body_attrs` (the `data-theme` for your `<body>`); `head` carries the CSS and the `body` script carries `data-theme`. The facade re-exports `Colors` and `ViewerTheme`.
+- Golden cases `dark`, `auto`, `colors`, `light-title` are written by `scripts/viewer-assets.mjs` and checked by both sides.
+- viewer-lite size gate raised from 8 KB to 8.5 KB (`check-size.mjs`, package description, generated READMEs, docs).
+
+## 2026-11-14 — viewer-lite: light by default, custom colours
+
+- `render` defaults to the light theme; `theme: "auto"` follows `prefers-color-scheme`; the page css lost its dark media query. `theme` also takes `Partial<SvgThemeColors>` (merged over light). `--bpmnkit-viewer-{bg,fill,stroke,flow,text,pool-header,halo}` read from the element with `getComputedStyle` (an explicit palette wins; halo defaults to bg); `boot` reads `data-theme` from the script and renders after the placeholder is in the document so the variables resolve.
+- `toHtml(xml, { theme, colors })`: `data-theme` on the script and `<body>`, `:root{--bpmnkit-viewer-*}` after the page style (dark: bg and text; auto: the same inside `@media (prefers-color-scheme:dark)`), values validated (plain colour syntax only, no `url(`/`var(`), deterministic order. `casen export html --theme --color key=value` (repeatable). `@bpmnkit/core/svg` exports `SVG_THEMES` (already in the bundle, no bytes).
+- Size: the new code cost ~230 B gzip; recovered in the viewer's own code (compact pan/zoom, palette loop, messages "No diagram layout.", "Cannot show: …") to 7999 B under the unchanged 8,000 B gate. Vendored crate assets and golden pages resynced; the Rust port of `theme`/`colors` is not done yet.
+- Tests: default light even with matchMedia dark, auto, partial palette, CSS variables, data-theme, toHtml colours/escaping, CLI flags.
+
+## 2026-11-12 — viewer-lite: the bundle imports under Node
+
+- The release after #284 failed in `check:consumable`: importing `@bpmnkit/viewer-lite/viewer-lite.min.js` under Node threw `document is not defined` (CI runs only `--pack-only`). The IIFE now auto-boots only when a `document` exists; test `node-import.test.ts`; vendored crate asset and golden pages resynced. Size unchanged (7.9 KB).
+
+## 2026-11-12 — `bpmnkit-viewer`: the one-file viewer for Rust
+
+- New zero-dependency crate `crates/bpmnkit-viewer` (`@crates/bpmnkit-viewer`, fixed group; facade feature `viewer`, in `full`; `bpmnkit::Error::Viewer`; `prelude::HtmlOptions`). `to_html(xml, &HtmlOptions)` is byte-identical to the JS `toHtml`; `empty_html`; `parts` → `ViewerParts { head, body, scripts }` for embedding in your own page; `escape_xml_for_script`; raw `VIEWER_JS`, `LOADER_JS`, `CSS`; `HtmlOptions::title`, `no_picker` (Rust-only). Example `viewer_html`.
+- Assets are vendored into `crates/bpmnkit-viewer/assets/` (crates.io packages only the crate). `scripts/viewer-assets.mjs` writes them from the viewer-lite build (`build.mjs` now exports `css` and `picker`) plus golden pages from the JS `toHtml` (6 cases: default, title, `</script` in CDATA and in a comment, empty, blank); `--check` runs in CI and `verify:rust`. The parity test compares byte for byte.
+- Tests: the JS `html.test.ts` cases ported to Rust, unterminated CDATA/comment, U+FEFF-only input as blank; Chromium smoke of the example's page (one SVG, no errors). The empty and blank golden inputs are listed as malformed on purpose in core's bpmnlint parity test, which walks every `.bpmn` file. The API snapshot (`api-surface.json`) records the new `@bpmnkit/core/svg` entry.
+- Docs: crate README (where each part goes), facade README, landing guide "From Rust", `doc/rust-crates-release.md` packaging note.
+
+## 2026-11-12 — viewer-lite: open and drop a file
+
+- `viewer-lite` template: file picker (`.bpmn,.xml`) and drop-anywhere, via a second tiny inline script (not in the size-gated IIFE; gzip size unchanged at 7.9 KB). `toHtml("")` (blank xml) gives an empty viewer with the hint "Open or drop a .bpmn file".
+- Tests: `toHtml` unit tests; Chromium smoke loads a fixture via `setInputFiles` and a synthetic drop, in an inlined and an empty page. Smoke needs a fresh page per check (`setContent` reuses the document and its old handlers).
+- Docs: README (`generate-readmes`) and landing guide.
+
+## 2026-11-12 — `casen export html`, `toHtml`, size gate and smoke in CI
+
+- `viewer-lite`: new Node entry `@bpmnkit/viewer-lite/html` with `toHtml(xml, { title? })` (inlines template + script + escaped XML into one page; `escapeXmlForScript` keeps `</script` from ending the element: text stays as is, CDATA is split and rejoined, comments get `<\/script`; a real `<script>` element throws). The viewer reads the script's raw text, so only XML-level escapes survive; the README's old `&lt;/script` replace changed CDATA content, `toHtml` does not.
+- `viewer-lite` `test` now runs `build.mjs` + `check-size.mjs` first, so CI enforces the 8 KB gate (the build still does too). Chromium smoke also checks a `toHtml` page with `</script` in text and CDATA.
+- CI: installs Chromium (root devDependency `playwright`) and runs `pnpm --filter @bpmnkit/viewer-lite smoke` after the tests.
+- `apps/cli`: `casen export html <file.bpmn> [-o out.html] [--title]`.
+- Docs: landing guide "One-File BPMN Viewer" (CLI, `toHtml`, Rust `include_str!` replace), viewer-lite README via `generate-readmes`.
+- Environment: turbo needs `PATH=/opt/node22/bin:$PATH` and `node_modules/.bin/turbo` (the `pnpm` self-managed 12.10.1 shim fails with exec format error). reebe-wasm needs `wasm-pack`, which was not installed here, so the engine, cli tests and `verify:rust` could not run in this container.
+
+## 2026-11-12 — `@bpmnkit/viewer-lite` and the `@bpmnkit/core/svg` entry
+
+- `core`: `bpmn/svg.ts` → `bpmn/svg-render.ts` without static imports of auto-layout or the `BPMNLabelStyle` reader; both are options now (`layout`, `labelStyles`). `svg.ts` (the barrel's `exportSvg`/`exportSvgDetailed`) defaults them, so existing output is unchanged. New export `@bpmnkit/core/svg` → `svg-render`. Bundled, `exportSvg` drops from ~30 KB to ~6.3 KB gzip.
+- New `packages/viewer-lite`: `DOMParser` adapter to the `BpmnDefinitions` fields `exportSvg` reads, `render`/`boot`, pan/zoom via viewBox. esbuild IIFE (es2020) → `dist/viewer-lite.min.js` + `dist/template.html`; `scripts/check-size.mjs` (8 KB gzip -9) runs in the package build: 7.9 KB now, so little headroom. Label fonts and DI colours are not drawn (that was the trim to fit).
+- Tests: adapter vs core parser give byte-identical SVG on 47 conformance fixtures in happy-dom (its `DOMParser` rejects CDATA, so the 4 CDATA fixtures are skipped there); `pnpm --filter @bpmnkit/viewer-lite smoke` (Playwright, Chromium) checks the template, pan/zoom, and all 51 fixtures.
+- `pnpm install` failing here was `isolated-vm` (apps/proxy) building from source without `node-gyp` on Node 22.23; `npm i -g node-gyp` fixes it. `pnpm turbo` cannot spawn tasks in this container (exec format error); `pnpm -r run` works.
+
+## 2026-11-10 — Reebe: `cargo audit` clean, audit step in CI
+
+- `apps/reebe`: `sqlx` 0.8 → 0.9 (rsa is opt-in there via `mysql-rsa`, so RUSTSEC-2023-0071 leaves the lockfile; `libsqlite3-sys` 0.30 → 0.37). sqlx 0.9 only accepts dynamic SQL wrapped in `AssertSqlSafe`; the four `format!` queries (constants spliced, values bound) and the Postgres test helpers now do that.
+- Dropped the unused `reebe-bpmn/serialization` feature and its `bincode` dependency (RUSTSEC-2025-0141). Semver-compatible lockfile bumps removed `rkyv` 0.7 (RUSTSEC-2026-0235), `pin-utils` and the `rand` warnings.
+- `libsqlite3-sys` RUSTSEC-2026-0459 stays ignored in `apps/reebe/.cargo/audit.toml`: the fix (0.39) is outside `sqlx-sqlite` 0.9.0's `<0.38` range, and reebe opens only its own database file.
+- CI (`Reebe tests`): `cargo audit --deny warnings` in `apps/reebe`. `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass there too.
+
+## 2026-11-10 — Rust crates: security update (quick-xml 0.41, resvg 0.49), `cargo audit` in CI
+
+- `cargo audit`: the published crates pulled `quick-xml` 0.36 (RUSTSEC-2026-0194, -0195; patched in ≥ 0.41) and, via `bpmnkit-render`'s `png` feature, the unmaintained `rustybuzz` and `ttf-parser` (`resvg` 0.45). Requirements are now `quick-xml = "0.41"` (0.42 needs Rust 1.86; MSRV stays 1.85) and `resvg = "0.49"`, so downstream users can no longer resolve the vulnerable versions.
+- `bpmnkit-xml`: quick-xml ≥ 0.38 reports `&…;` as separate `GeneralRef` events; the scanner joins each text run and decodes it once, so sinks still get one `text` call and the output is byte-identical. Our own code was not affected by either advisory (`with_checks(false)` + `IndexMap`, no `NsReader`); regression tests cover entity runs and 50 000 attributes + 50 000 `xmlns:*` declarations in one tag.
+- `apps/reebe`: dropped its unused `quick-xml` dependency; semver-compatible lockfile bumps for `crossbeam-epoch`, `h2`, `quinn-proto`, `rustls`, `rustls-webpki`, `webpki-roots`, `tokio`, `anyhow`, `event-listener`, `spin`. Still open there (lockfile-only, not compiled with reebe's features): `libsqlite3-sys`/`rsa` (sqlx sqlite/mysql), `rkyv` 0.7 (`rust_decimal` optional), unmaintained `bincode` (optional `reebe-bpmn/serialization`); `pin-utils` (hyper) and `rand` 0.8 (sqlx-postgres) warnings.
+- CI (`conformance-rs`): `cargo audit --deny warnings` on the root `Cargo.lock`. Changeset: the crates' patch release notes the update.
+
+## 2026-11-10 — Rust crates released with Changesets
+
+- Each crate has a private `crates/<crate>/package.json` (`@crates/<crate>`, 0.2.0); all are one lockstep `fixed` group in `.changeset/config.json`, and `scripts/crates-version.mjs` copies the bumped version into `Cargo.toml`. Same UX as npm: `pnpm changeset`, a Version Packages PR, per-crate `CHANGELOG.md`.
+- `scripts/changeset-check.mjs` also checks crates: a changed `src/**`, `build.rs` or `Cargo.toml` needs a changeset naming `@crates/<crate>` (tests, benches, examples, scripts and Markdown do not).
+- `release-crates.yml` starts on a push to `main` that touches `crates/*/package.json` and keeps the `crates-io` approval, OIDC and bootstrap paths. New `crates-publish.mjs --release` step tags `crates-v<V>` and creates the GitHub release from the crates' CHANGELOG sections plus the corpus provenance line; idempotent. Tests for the note builder and the check.
+- Docs: `doc/rust-crates-release.md`, `.changeset/README.md`.
+
+## 2026-11-10 — `crates-publish --publish` waits out the crates.io new-crate rate limit
+
+- The 0.2.0 bootstrap run published 10 crates, then crates.io answered 429 for `bpmnkit-lint` (new crates: short burst, then ~1 per 10 min). `--publish` now parses the "try again after …" time, waits, and retries (≤ 20 per crate). `retryAfter` is tested in `scripts/crates-publish.test.mjs`.
+
+## 2026-11-10 — Rust crates 0.2.0 for the first full crates.io release
+
+- Lockstep bump 0.1.0 → 0.2.0 (`[workspace.package]`, `[workspace.dependencies]`, inline `bpmnkit-feel` entries). crates.io holds `bpmnkit-spec`, `-xml`, `-feel`, `-form`, `-bpmn` 0.1.0 from 2026-11-08; `-spec`, `-feel` and `-bpmn` changed since (Zeebe rules, diff viewer template, JUEL/FEEL conditions, `Value` JSON helpers), and the new crates (`-render`, `-diff`, `-ascii`, …) need that code, so 0.1.0 cannot be completed. `node scripts/crates-publish.mjs --dry-run` packages and builds all 15. Docs: `doc/rust-crates-release.md` (publish order now 15 crates), `version = "0.2"` in the embedding guide and the `bpmnkit-render` README.
+
+## 2026-11-10 — Refresh `api-surface.json` for the new `@bpmnkit/core` exports
+
+- 21 additions only (`diffBpmn`, `renderDiffHtml`, `diffToSvg`, `exportSvgDetailed`, `exportDrdSvg`, `exportDecisionTableSvg` and their types); a minor, already covered by the existing changesets.
+
+## 2026-11-10 — Fix landing build: quote `rust/embedding.md` description
+
+- The front-matter `description` held `: `, which YAML read as a nested key, so `astro build` failed. Quoted it.
+
+## 2026-11-10 — `bpmnkit::Error::Ascii`
+
+- Facade: `Error::Ascii(bpmnkit_ascii::AsciiError)` plus `From`, so `?` works on the `bpmnkit::ascii::*_xml/json_to_ascii` calls. Test in `crates/bpmnkit/tests/load.rs`.
+
+## 2026-11-09 — `bpmnkit-ascii`: BPMN/DMN/form → text in Rust (item 10 of the embedding plan)
+
+- New crate `crates/bpmnkit-ascii`: `bpmn_to_ascii` / `bpmn_xml_to_ascii`, `dmn_to_ascii` / `dmn_xml_to_ascii`, `form_to_ascii` / `form_json_to_ascii` with `AsciiOptions { title: FromModel | Hidden | Text }`. A line-by-line port of `packages/ascii` on the grid layout (`bpmnkit_layout::layout_flow_nodes`); text is handled as UTF-16 units so truncation and `trimEnd` match JS.
+- `conformance/ascii/<case>/` (120 cases: every non-error `bpmn/`, `dmn/`, `form/` input, hand-written gateway fan-outs, loops, all element types, Unicode/emoji truncation, empty models, title options), recorded by `packages/ascii/tests/ascii-conformance.test.ts` (now part of `pnpm conformance:record`) and replayed byte-equal by `bpmnkit-conformance` (`tests/ascii.rs`). Format in `conformance/README.md`.
+- Facade feature `ascii` (in `full`) re-exports the crate as `bpmnkit::ascii`.
+
+## 2026-11-09 — FEEL/DMN result helpers for chat and CLI (E2)
+
+- `bpmnkit-feel`: `Value::to_feel_string`, `to_json_string`, `to_json`, `from_json_str`, `from_json`; `Context::from_json_str` / `from_json` (reuse the `to json()` / `from json()` builtins: exact numbers, key order kept). No TS twin formatter exists beyond `string()`, already covered by the FEEL conformance cases, so no new fixtures.
+- `bpmnkit_dmn::report`: `result_to_text`, `result_to_markdown`, `result_to_slack_mrkdwn` for scalar, single-hit and multi-hit results. Docs: embedding guide.
+
+## 2026-11-09 — `bpmnkit::quick`: text → SVG/PNG in one call (E1)
+
+- Facade `bpmnkit` (features `text` + `render`): `quick::render_svg(text, &RenderOptions) -> Result<Svg, Error>` and, with `render-png`, `quick::render_png(text, &opts, &PngOptions)`. Auto-layout forced on; non-BPMN input gives `Error::Unrecognized`. (Not `bpmnkit::text::…`: that path is a re-export of the `bpmnkit-text` crate.) Example `text_to_png`; tests include every `conformance/text` input.
+- Docs page `rust/embedding`: new sections on the one-call helper and on stable ids in tokio (`reset_id_counter` is thread-local; use text expand or `assign_stable_flow_ids`).
+
+## 2026-11-09 — Fix `rewire-flow` diff fixture; CI runs bpmnkit-render feature sets
+
+- `conformance/diff/rewire-flow/after.bpmn`: `incoming` lists now match the rewired `Flow_2` (it was still on the gateway), which broke bpmnlint parity (`fake-join`). Re-recorded TS; Rust matches.
+- CI and `pnpm verify:rust` run `crates/bpmnkit-render/scripts/check-features.sh` (png, system-fonts, dmn, no-default).
+
+## 2026-11-09 — HTML diff viewer, `diff_to_html`, `casen diff --html/--png`, facade `render`/`diff` (T4)
+
+- One template, `spec/templates/diff-viewer.{html,css,js}`, inlined by `scripts/spec-gen/diff-viewer.mjs` into `packages/core/src/generated/diff-viewer.ts` and `crates/bpmnkit-spec/src/generated/diff_viewer.rs` (`bpmnkit_spec::diff_viewer`). TS `renderDiffHtml` / `diffToSvg` (`packages/core/src/bpmn/diff-html.ts`) and Rust `diff_to_html` / `diff_to_svg` / `DiffHtmlOptions` (`bpmnkit-diff`, feature `html`) only fill it in; `conformance/diff/*/expected/{diff.html,diff.svg}` (recorded by TS) are byte-equal in Rust.
+- Page: header chips + "semantically identical" badge, CSS-only modes (side by side / overlay with opacity slider / before / after) and per-kind filters, overlay marks inside each SVG (shapes: outset box; edges: wide translucent route; moves: dashed ghost of the old place), change list with `path: before → after`. JS (148 lines) adds click-to-zoom on both panes, synced wheel zoom / drag pan, `j`/`k`, `0` to fit; without it the marks link to their list rows. CSP `default-src 'none'`.
+- Deviations from the plan: SVGs are wrapped, not edited (`<svg viewBox=union><g translate>original</g><g class="bk-diff">…</g></svg>`) so both panes share one view box; ids are prefixed per pane (`bk-b-`/`bk-a-`) since both diagrams define `#arr`; extra placeholders `SUMMARY`, `CHANGES`, `*_LABEL` (server-rendered so the page works without JS); `DiffHtmlOptions` is `title`, labels, `theme`, `padding`, `auto_layout` rather than a full `RenderOptions`, so TS and Rust accept the same set.
+- `casen diff bpmn --html <file> --png <file>` (PNG via optional dependency `@resvg/resvg-js`, 2×). `scripts/diff-viewer-check.mjs`: Chromium with all requests blocked over the conformance pages (no requests, modes, filters, zoom, highlight → row, JS off) — 10/10 pass. Sample: `doc/plans/samples/order-diff.{html,png}`.
+- Facade `bpmnkit`: features `render` (with `auto-layout`), `diff`, `diff-html`, all in `full`; `bpmnkit::render`, `bpmnkit::diff`, prelude names, `Error::Render`; `render-png` / `render-system-fonts` (on T1's `png` / `system-fonts`, not in `full`); examples `render_svg`, `render_png`, `diff_html`.
+
+## 2026-11-09 — TS `exportSvg` v2, DRD + decision-table SVG, render conformance (T2)
+
+- `exportSvg` options: `scale`, `maxSize`, `colors: "di"`, `plane`, `autoLayout`, `font`, `elementIds`, `background`, custom `theme` colours; new `exportSvgDetailed` (viewBox, size, drawn elements, warnings), `exportDrdSvg`, `exportDecisionTableSvg` (`packages/core/src/dmn/svg.ts`).
+- Default output changes (elements invisible before): data objects/stores (+ external labels), groups (dashed, label from the category value), multi-instance / compensation / call-activity `+` marker row (an ad-hoc collapsed sub-process now also shows `+`; a marker row is `<g transform="translate(x 0)">` per glyph).
+- `conformance/render/<case>/` (77 cases: every `bpmn/` input with defaults, one per option, markers/data, DRD, decision tables), recorded by `tests/render-conformance.test.ts`; format in `conformance/README.md`. Unit tests in `tests/svg-options.test.ts`. Changeset: `@bpmnkit/core` minor.
+
+## 2026-11-09 — Rust facade: `Error`, `detect`/`load`, prelude, lint report renderers (T5)
+
+- `bpmnkit::Error` (`#[non_exhaustive]`, `From` for every crate error), `bpmnkit::detect` → `DocKind`, `bpmnkit::load` → `Document` (process text and compact JSON expand without the deploy gate), `bpmnkit::prelude`. `text` feature now implies `bpmn` and `dmn`; the facade depends on `serde_json` for JSON sniffing.
+- `bpmnkit_lint::report`: `to_text` (`TextStyle{color,max}`), `to_markdown`, `to_slack_mrkdwn` (escapes `&<>`), plus `check_findings_*` for DMN/form findings. Snapshot tests; `detect`/`load` tested over the conformance corpus.
+- Examples `text_to_bpmn`, `eval_dmn`, `lint_report`; docs page `rust/embedding`. `render`/`diff` features wait for `bpmnkit-render` (T1) and `bpmnkit-diff` (T3).
+
+## 2026-11-09 — `bpmnkit-render`: BPMN → SVG and PNG in Rust (T1)
+
+- New crate `crates/bpmnkit-render`: `bpmn_to_svg` / `bpmn_xml_to_svg`, a line-by-line port of `packages/core/src/bpmn/svg.ts` (label styles from `label-style.ts` included). Default options give the bytes of TS `exportSvg`; all v2 options of T2 (`theme` light/dark/custom, `padding`, `scale`, `max_size`, `colors: Di`, `plane` by id or process, `auto_layout` via feature `auto-layout`, `font`, `element_ids`, `background`) plus data objects/stores, groups and the activity marker row. Returns `Svg { markup, view_box, width, height, elements, warnings }`; a model with no diagram at all is `RenderError::NoDiagram` (TS draws a 1×1 SVG).
+- Feature `dmn`: `drd_to_svg` and `decision_table_to_svg(table, name, opts)`, ports of `packages/core/src/dmn/svg.ts` (a DRD without DI is laid out with `layout_dmn`).
+- Conformance runner `crates/bpmnkit-conformance/src/render.rs` + `tests/render.rs` over `conformance/render/`: all 76 fixtures byte-equal (66 BPMN, 6 DRD, 4 decision tables), nothing pending; also checked locally against 267 extra TS runs (90 corpus inputs × auto-layout / DI colours+ids+font+max-size / no background+scale).
+- PNG (feature `png`): `svg_to_png` / `bpmn_to_png`, `PngOptions { dpi_scale: 2, max_pixels: 16 M, fonts }`, resvg 0.45 with a bundled Inter 4.0 subset (Latin, Latin-1, Latin Ext-A, punctuation; 2 × 66 kB, OFL; in `crates/bpmnkit-render/assets/fonts/` rather than the repo root so `cargo publish` packages it). `system-fonts` adds `FontSource::System|Both` (database cached in a `OnceLock`). Smoke tests (size, drawn pixels, glyphs, transparency, `TooLarge`) and a golden PNG at 0.5 % tolerance (`BLESS_PNG=1` re-records). `scripts/check-features.sh` lints/tests every feature set and builds `wasm32-unknown-unknown` with `png,embedded-font` (passes).
+- Size: the `render` example, release, stripped: 1.54 MB SVG-only → 3.63 MB with `png` (+2.1 MB incl. fonts). Speed (`cargo bench -p bpmnkit-render --features png`): SVG of all 66 fixtures 4.9 ms, largest (99 shapes) 0.64 ms; PNG of a 44-shape diagram (3481×874 CSS px) 155 ms at dpi 2, 57 ms at dpi 1, 21 ms as an 800 px thumbnail (the plan's 50 ms target holds for thumbnail-sized output, not for full-size dpi 2 of wide diagrams; pixel fill dominates). The embedded font database is built once per process and adds little to the first call.
+
+## 2026-11-09 — `bpmnkit-diff` crate + `diffBpmn` (T3 of the Rust embedding plan)
+
+- New crate `crates/bpmnkit-diff` and TS `diffBpmn(before, after)` (`packages/core/src/bpmn/bpmn-diff.ts`, exported from `@bpmnkit/core`): every semantic change as added / removed / changed with field-level `FieldChange`s (`path`, `before`, `after`; extension elements read `extensionElements/zeebe:taskDefinition/@type`, lists match by `id`/`name`), layout-only `moved` with rounded geometry, per-plane counts (`diffDiagram`), and `beforeHash` / `afterHash`. Rust: `project_semantics`, `semantic_hash`, `diff_bpmn`, `diff_to_text` (plain + markdown). `sha256.rs` moved from `bpmnkit-conformance` into the crate (conformance re-exports it).
+- `changes` lists every semantic difference (also non-drawable ones); `planes` keep `diffDiagram`'s drawable-only counts. A parent whose id list was only reordered by the canonical sort is not reported (no field differs). `casen diff bpmn` is unchanged; the facade feature line is T5's.
+- Conformance: `conformance/diff/<case>/{before.bpmn,after.bpmn,expected/diff.json}` (rename, retype, rewire-flow, condition-change, zeebe-header-change, lane-add, lane-remove, move-only, noop-reformat, ids-only-change), recorded by `packages/core/tests/diff-conformance.test.ts`, replayed by `crates/bpmnkit-conformance/tests/diff.rs`; Rust ≡ TS including the hashes (JS number and UTF-16 ordering reproduced for the hash).
+
+## 2026-11-09 — Plan: embedding the Rust crates (render, diff, CLI/Slack)
+
+- New `doc/plans/rust-embedding.md` (analysis + spec only, no code): `bpmnkit-render` crate (BPMN/DRD/decision-table SVG byte-identical to TS `exportSvg`, PNG via resvg with an embedded font), `bpmnkit-diff` crate (port of `diffSemantics` + `diffDiagram` with field-level changes) and a self-contained HTML diff viewer from one shared template, facade error/detect/lint-report helpers, and a five-task parallel work split.
+
+## 2026-11-09 — `placeNewShapes`: edits draw only new elements
+
+- `placeNewShapes(definitions)` (core) draws DI only for elements without shapes, never moves existing ones, and may widen pools, lanes and sub-processes. `casen generate bpmn --input --patch` uses it with `exportPreserving` instead of a full re-layout.
+- The `no-bpmndi` / missing-DI lint hint now points scripts at `placeNewShapes`; docs on `continueProcess` and the builder mention it; agent card updated.
+
+## 2026-11-09 — Rust twin: lanes and pools
+
+- The 41 conformance cases this branch changed (25 `compact/`, 12 `text/write-*`, 4 `layout/`) now pass in Rust; `conformance/pending.json` is back to `main`'s one entry and `MAX_PENDING` stays 1. The `bpmnkit-text` corpus tests no longer need to skip pending cases and are back to `main`'s version.
+- `bpmnkit-bpmn`: new `swimlanes` module (lane walks, `assign_lane`, `build_lane_set`, `lane_for_new_node`, `primary_process`, `document_id_list`, `pool_laned_processes`, `collaboration_problems`, ...); `primary_process_id` read from and written as `bpmnkit:primaryProcess` on `<definitions>`, under the same rule as TS.
+- `bpmnkit-layout`: nested-lane inset and per-level header width, bands for a laned pool with no nodes yet, pool growth for nodes no lane claims, depth-first lane order in the semantic placer (the `nested-lanes` entry of `tests/fixtures/semantic/oracle.json` re-run from the TS placer: two lanes swap order, same bounds).
+- `bpmnkit-text`: compact `executable`, `lanes`, `participants` and `messageFlows` (compactify and expand, pools laid out on one collaboration plane); process text reads and writes `lane`, `pool` and `msg` lines, and the writer writes the primary process. `PROCESS_TEXT_GUIDE` matches the TS guide byte for byte.
+- New conformance case `text/parse-lanes-pools-messages` (recorded from TS): lane, pool and msg lines, an unbracketed lane, a node no lane lists, a label with a colon and a refused message to an end event.
+- Not ported: the builder's `.lane()`, `.participant()` and `withAutoLayout()` (no conformance case covers them yet), and `- msg` in change scripts (no Rust `process-delta` twin).
+
+## 2026-11-09 — Lanes and pools: rebased on main's deploy gate
+
+- `expand` keeps main's `CompactRoots` and deploy gate: a diagram with pools or lanes is built by `expandPools` (pools, lanes, one collaboration plane) and then gated like any other. `DiagramBuilder.build(options)` gates the laned document the same way.
+- Proxy: the MCP export and the QuickJS bridge lay out pools and lanes (`layoutDiagrams`) and stay ungated, as on `main`.
+- Tests: lane tests whose model Zeebe refuses for reasons unrelated to lanes (the Flowable and bpmn.io fixtures, a document with no executable process, an empty process kept executable) skip the gate; the others gained what Zeebe asks for (a job type, a correlation key, a timer duration). `lane-free-baseline.json` is re-captured from the base without lanes, since `compactify` on `main` now writes message names and correlation keys.
+- Conformance: `compact/bpmn-miwg-a-1-0`, `-a-4-0` and `-a-4-1` are `deployable: false` and expanded with `validate: false`: their sources mark every process non-executable, which `compactify` now keeps.
+- Changeset for the CLI and the proxy, which `changeset-check` asks for.
+
+## 2026-11-09 — Lanes and pools: write support (#258, rebuilt on main)
+
+- Stacked on #263 (round-trip fidelity) and #272 (Escape and pointercancel), both split out of this PR. One editable process with lanes; partner pools are black boxes.
+- Core: `swimlanes.ts` helpers; builder `.lane()` / `.participant()`, `DiagramBuilder.withAutoLayout()`; compact `lanes` / `participants` / `messageFlows` / `executable`, checked by `reconcileCompact`; process text and change-script `lane` / `pool` / `msg` lines; nested-lane layout (lanes outside a pool are #269's, kept as they are); `BpmnDefinitions.primaryProcessId` (`bpmnkit:primaryProcess`, written only when the file alone would lead `primaryProcess` elsewhere).
+- Editor: edits go to the primary process wherever the file lists it (`withPrimaryFirst` puts it back by id, so the saved order is the file's); pool tool, add and divide lanes, resize, move and space across pools and lanes, lane membership by drawing, message flows across pools, delete of lanes and black boxes; `applyProcessDelta` applies swimlane lines keeping the layout. Pool and lane geometry lives in `swimlanes.ts` (model, primary process, what an edit leaves alone) and `swimlane-{placement,resize,space,create,delete}.ts`.
+- Canvas: message-flow labels (default position sized by the name) and wide hit paths; edge ends on a border stay where the DI puts them. Drop, proxy and CLI pass the new lines and compact keys.
+- Review of #258: round-trip changes split into #263; the pin's namespace declaration now stays in the model (`pinPrimaryProcess`), so the parser no longer tracks prefix use; `LANE_LINE`, `buildLaneSet`, `poolLanedProcesses`, `pruneLaneRefs` and `LaneSpec` no longer exported; every editor test is typechecked (`tsconfig.test.json` includes `tests`, plus `DOM.Iterable`); one changeset per package; the builder reference leaves `lane` / `participant` out to stay in its token budget.
+- Rebased on e49907c8 (#264–#269) and #263 (99200e2d): auto-layout keeps #269's lanes outside pools and adds only the nested-lane inset, bands for a laned pool with no nodes, and pool growth for nodes no lane claims. Golden values re-captured from main's output (`02-collaboration` and `miwg-A.4.0` layouts, builder hashes, `compact-lanes` baseline). Conformance re-recorded: 25 `compact/`, 12 `text/write-*` and 4 `layout/` cases change; they are in `conformance/pending.json` until `bpmnkit-text` and `bpmnkit-layout` are ported (proposal §4.5).
+- Review of #258, round 2: duplicate ids are checked across the whole document (`documentIdList` in `swimlanes.ts` is now the one id collector behind `collaborationProblems`, fresh ids and `reconcileCompact`'s checks), so two processes declaring `Lane_1` no longer build; `buildLaneSet` throws on a lane id declared twice; `assignLane` keeps a boundary event in its host's lane and `laneProblems` reports one that is not; a `pool` line needs its bracket (Drop's filters reuse `POOL_LINE`, so "pool party" stays prose) and `[]` writes and reads an unnamed lane or pool; the space-tool preview runs once per animation frame; comments say why instead of citing design labels. The Rust corpus tests in `bpmnkit-text` skip the cases `pending.json` lists, as the conformance runner does.
+- Known, not changed: re-routed message flows can overlap, a reroute leaves the label behind, comments and CDATA are not preserved.
+
+## 2026-11-09 — Editor: Escape and pointercancel take back every gesture
+
+- Split out of the lane and pool PR (#258). `EditorStateMachine._cancelGesture` is the one way out of a gesture: Escape and `cancel()` (pointercancel) both call it. Escape used to skip the rubber band, the connection ghost and a dragged segment; both skipped the resize outline, which the new `cancelResize` callback removes.
+- `_cancelGesture` names every `SelectSub` and ends in a `never` check, so a new gesture fails to compile until it says what cancelling takes back. Space mode cancels through `_cancelSpaceGesture` on both paths.
+- Tests: `gesture-cancel.test.ts`, one table over every gesture that locks the viewport or draws a preview (translate, rubber band, resize, connect, endpoint, new waypoint, segment, waypoint, space drag and the pointing states) × Escape and pointercancel: the matching cancel callback runs once, nothing commits, the viewport is unlocked.
+
+## 2026-11-09 — Round trip: Flowable Modeler files
+
+- Split out of the lane and pool PR (#258), rebased on #269, which already keeps `isExecutable="false"` and writes `<childLaneSet>`. What is left, in `@bpmnkit/core` and `bpmnkit-bpmn` alike:
+  - `<definitions>` without an `id` (the Flowable Modeler omits it; the schema makes it optional) parses, with `id: ""`, and is written back without one. It used to throw `ParseError`. Definitions-level lint findings then carry `""` as their scope; `elementIds` still name the element (pinned in a test).
+  - `isExecutable` is read as an `xsd:boolean`: `1`/`0` and surrounding whitespace count; a non-boolean value is dropped instead of read as `false`.
+  - Nested lanes written inside a `<laneSet>` (what `@bpmnkit/core` up to 1.9.0 wrote) are read back instead of dropped.
+- Docs: `concepts.md` no longer lists `isExecutable` among the attributes written only when true.
+- Tests: `flowable-roundtrip.test.ts`; corpus fixture `08-flowable-lanes-pools.bpmn` (golden hash, empty round-trip allowlist). Conformance: new cases `flowable-lanes-pools`, `is-executable-xsd-boolean`, `lane-set-nested-legacy`.
+
 ## 2026-11-08 — Refresh Camunda connector templates (bot PR #245)
 
 - Merged `main` into `chore/connector-templates-refresh`. `main` now keeps the templates in `spec/templates/connectors.json` and generates both `generated.ts` files from it (`spec-gen`), so the refresh was regenerated with `pnpm update-connectors` instead of merged by hand. The registry now has 134 templates.
@@ -188,6 +1010,7 @@
   - bpmn round trips 38 → 38 of 51.
 - `apps/examples` 05-content-publishing gives its message catch a `correlationKey` (`=content.id`), which the builder now requires; its line budget goes 139 → 140.
 - Two more serializer XSD bugs were found and are allowlisted for later: `ioSpecification` is written after the data associations (9 MIWG round trips), and compact `expand` writes an `eventSubProcess` element.
+
 ## 2026-11-08 — bpmnlint parity skips deployability repro z07
 
 - `packages/core/tests/node/bpmnlint-parity.test.ts` checks every `.bpmn` in the repo. The repro `doc/deployability/repro/z07_ncname_nested.bpmn` has a nested id that is not an XML name on purpose, and bpmn-moddle skips such ids, so the test now lists it with the other intentionally malformed files.
@@ -510,6 +1333,7 @@ Camunda eval (900 runs): agents spent 32–49% of their cost reading bpmnkit doc
 - Eval D04: agents referenced the required decision by name, not id (Haiku 0/18, Sonnet 12/18). New `Dmn.drd()` in `packages/core/src/dmn/drd-builder.ts`: `decision()` returns a handle, `requires` takes a handle or branded `drgId()`; unknown ref throws `ValidationError` listing valid ids, a matching label suggests the id. Emits `informationRequirement` hrefs and DMNDI shapes/edges (auto layout).
 - `expandDmn` (compact.ts) now throws on a dangling `requires` instead of dropping it silently.
 - Tests: `packages/core/tests/dmn-drd.test.ts`. Docs: landing `packages/core.md`.
+
 ## 2026-11-05 — Auto-layout aesthetics for new diagrams
 
 - Benchmark `scripts/layout-aesthetics/` (10 scenarios, deterministic aesthetic metrics, PNG renders); results and before/after in `doc/layout-aesthetics.md`.

@@ -1,5 +1,42 @@
 # @bpmnkit/feel
 
+## 2.1.0
+
+### Minor Changes
+
+- d9376af: Ranges and `for` / `some` / `every` stop at 1,000,000 items (`MAX_ITERATIONS`); past it the expression is null instead of running for minutes. Rust reports a new `WarningKind::IterationLimitExceeded` (`ITERATION_LIMIT_EXCEEDED`). Camunda has no such bound.
+
+### Patch Changes
+
+- 159cc21: `date and time + duration` keeps fractional seconds exact: `@"2023-12-31T23:59:59" + 0.001 * @"P1D"` is `2024-01-01T00:01:25.4`, not `…25.40000009536743`. The fraction was added at epoch magnitude, where float64 keeps only about 1e-7 s; it is now added apart and rounded to nanoseconds.
+- 2622741: `extract` with an empty match no longer splits a surrogate pair; a `]` right after `[` or `[^` is a literal (so `[]` is an invalid pattern, as in Java); a scaled years-months duration past i64 months is null; dates and date-times before year 1 no longer come out 400 years early.
+
+## 2.0.0
+
+### Major Changes
+
+- 5639dcd: FEEL numbers are DMN Decimal128 (34 significant digits, rounded half to even, Java `BigDecimal` semantics as in Camunda 8), not float64 (#320). `0.1 + 0.2 = 0.3` is now `true`, `100 * 1.1` is `110.0`, `1 / 3` has 34 digits and integers past 2^53 stay exact.
+
+  Breaking changes:
+  - A number in a FEEL value is a `FeelNumber`, never a JS `number`: `evaluate` returns one, list and context results hold them, and the `number` AST node's `value` is one. Use `toJs(value)` for plain JS data (every `FeelNumber` becomes the nearest JS number, deeply), or `FeelNumber#toNumber()` / `toString()`.
+  - `FeelValue` no longer includes `number`. Code that builds FEEL values by hand (functions passed in `vars`, custom `FeelFunction`s) must return `FeelNumber`s; `fromJs(value)` converts plain JS data.
+  - `string()` keeps a number's scale (`string(1.50)` is `"1.50"`, `string(decimal(1, 2))` is `"1.00"`), and the rounding functions round with Java's `setScale`.
+  - `10 ** 400` and rounding at scales past float64's range now give exact numbers instead of `null`.
+
+  `evaluate` and `evaluateUnaryTests` still accept plain JS numbers (and bigints) in `vars` and as the input, deeply inside arrays and objects. New exports: `FeelNumber`, `isFeelNumber`, `RoundingMode`, `toJs`, `fromJs`, `formatFeelValue` (prints a value with nested numbers exact).
+
+## 1.1.4
+
+### Patch Changes
+
+- e7cde10: FEEL: TS and Rust agree on context equality (key sets and kind), decimal modulo, huge-scale rounding, fractional `substring` start, `sublist`/time integer args, `index of` and list positions.
+
+## 1.1.3
+
+### Patch Changes
+
+- 65901c8: `formatFeel` keeps the parentheses the printed text needs, so formatting a parsed expression no longer changes its value or breaks re-parsing (`(1 + 2) * 3`, `x in (1, 2)`, …). New Rust `bpmnkit_feel::format()` (and `Expression::format()`, `UnaryTests::format()`) gives the same output.
+
 ## 1.1.2
 
 ### Patch Changes

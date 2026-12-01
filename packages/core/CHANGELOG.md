@@ -1,5 +1,91 @@
 # @bpmnkit/core
 
+## 1.18.3
+
+### Patch Changes
+
+- 5639dcd: Adapt to `@bpmnkit/feel` numbers being Decimal128 `FeelNumber`s (#320). The engine evaluates exactly inside a FEEL expression, so a gateway condition such as `= amount * 1.1 <= 110` with `amount = 100` takes the conditional flow, as on Camunda 8, and `0.1 + 0.2 = 0.3` is `true`. Process and DMN variables, DMN decision results and `feel:evaluated` event results stay plain JSON-like data: numbers are converted with `toJs` (a variable set from `0.1 + 0.2` is the JS number `0.3`). DMN `COLLECT` aggregations (`SUM`, `MIN`, `MAX`, `COUNT`) now add and compare exactly. The FEEL playground shows a number result with its scale (`100 * 1.1` is `110.0`), and the Zeebe validator recognises FEEL numbers when reporting a result type.
+- Updated dependencies [5639dcd]
+  - @bpmnkit/feel@2.0.0
+
+## 1.18.2
+
+### Patch Changes
+
+- b784a61: Auto-layout: boundary handlers stay straight under their hosts and a gateway branch that would cross their row goes above the spine; loops stay inside their pool; `placeNewShapes` keeps a loop back off another flow's port and puts a boundary event's name beside its outgoing flow.
+- b784a61: Auto-layout: a message flow crosses an expanded sub-process's frame like a pool's, missing only the shapes inside, instead of going round the whole pool stack.
+
+## 1.18.1
+
+### Patch Changes
+
+- b638979: Messages, help text and hints name the `bpmnkit` command instead of `casen` (still an alias).
+
+## 1.18.0
+
+### Minor Changes
+
+- 2a2a5cd: `FormBuilder` and `GroupBuilder` gain fluent methods for every form-js component type: `number`, `datetime`, `taglist`, `button`, `dynamiclist`, `iframe`, `image`, `table`, `html`, `separator`, `spacer`, `expression`, `filepicker`, `documentPreview`.
+
+## 1.17.0
+
+### Minor Changes
+
+- 2130e32: Auto-layout composes cleaner diagrams: one frame for all pools, crossing-aware pool order, stacked message tracks, a 10 px grid phase, artifacts under their task, an exception row for boundary handlers, shared columns for detours, and compacted lanes. New opt-in `engine: "layered"` (Sugiyama-style) next to the default `semantic` engine. `pnpm layout:score` scores layouts against a ratchet baseline.
+
+## 1.16.0
+
+### Minor Changes
+
+- 3582cc4: Lanes, pools and message flows can be written. `ProcessBuilder.lane()` and `.participant()`, `DiagramBuilder.withAutoLayout()`; the compact format's `lanes`, `executable`, `participants` and `messageFlows` keys (`CompactLane`, `CompactParticipant`, `CompactMessageFlow`), which `reconcileCompact` checks; `lane`, `pool` and `msg` lines in process text, written by `writeProcessText` and read by `parseProcessText` and `parseProcessDelta` (with `- msg`); a `pool` line needs its bracket (`pool id[Name]`, or `pool id[]` for no name), and `lane id[]: …` is an unnamed lane, so an unnamed lane or pool reads back unnamed. Auto-layout insets nested lanes and draws the lanes of a pool with no nodes yet. New helpers: `allLanes`, `leafLanes`, `laneOf`, `assignLane`, `laneForNewNode`, `laneProblems`, `collaborationProblems`, `messageEndProblem`, `primaryProcess`, `pinPrimaryProcess`, `nameFromId`, `writableMessageLabel`, `POOL_LINE`, `MESSAGE_LINE`. `BpmnDefinitions.primaryProcessId` is written as `bpmnkit:primaryProcess` on `<definitions>` only when the file alone would lead `primaryProcess` to another process. Continuing a laned document puts a new node in its predecessor's lane; `DiagramBuilder` keeps a child process's pool and refuses a collaboration in which a process with content has no participant, or in which an id is used twice anywhere in the document (two processes declaring the same lane included). A boundary event stays in its host's lane: `assignLane` refuses to move it elsewhere and `laneProblems` reports one that is.
+
+### Patch Changes
+
+- 3582cc4: Reading Flowable Modeler files: a `<definitions>` without an `id` (the schema makes it optional, and the Flowable Modeler omits it) now parses, with `id: ""`, and is written back without one; it used to throw `ParseError`. `isExecutable` is read as an `xsd:boolean`, so `1`/`0` and surrounding whitespace count, and a value that is not a boolean is dropped rather than read as `false`. Nested lanes saved by earlier versions inside a `<laneSet>` (instead of `<childLaneSet>`) are read back instead of lost. `semanticHash` moves only for files that use those spellings or legacy nested lane sets, which previously lost the value or the lanes.
+- Updated dependencies [65901c8]
+  - @bpmnkit/feel@1.1.3
+
+## 1.15.0
+
+### Minor Changes
+
+- e7f0bc0: Builder fixes for coding agents: nested `branch()` inside sub-processes no longer drops elements; an empty branch throws; message-flow endpoint errors suggest close ids; `branch(name)` no longer labels parallel/event-based gateway flows; `correlationKey` on message end/throw events; `DiagramBuilder.message()` merges into an existing message; a 2nd incoming flow into a task gets an exclusive `<id>_merge` gateway; edits give new event definitions ids; `placeNewShapes` reports overlapping new shapes; `dataObjectReference` declares its data object; data associations get ids and DI edges; root `bpmn:dataStore`; lint skips data elements in `flow/unreachable`/`flow/dead-end`; `DiagramBuilder.build()` reports ids reused across pools. BPMN agent card: path decision rule, compact example, one gate, stop rule.
+- e7f0bc0: `ProcessBuilder.inLane(id, { name })` and a per-node `lane` option build lanes (`laneSet`) without raw XML; auto-layout draws the bands. A process that uses lanes needs every top-level flow node in one.
+- e7f0bc0: `casen build <spec>`: a text spec (pools, lanes, message flows, data), CompactDiagram JSON or a builder module becomes a laid-out `.bpmn` plus a form per user task, linted like c8ctl (each finding names its `.bpmnlintrc` key) and, with `--deploy`, deployed with its forms (env credentials like c8ctl). `--edit` changes an existing file and keeps its layout. casen no longer prints Node process warnings. Core: `attachUserTaskForms`, `parseFormFields`, `makeRoom`; data references stay in their task's lane, `bpmn:dataObject` gets no shape, and data elements need no lane in the builder.
+- e7f0bc0: Line format: `decision=<id>` on rule tasks, else the decision id is the name kebab-cased. `expand` writes `xsi:type="bpmn:tFormalExpression"` on conditions. Layout: black-box pools prefer the stack's edges, message flows get labels in the band between pools, event names move off a docking message flow. `casen build`: message throws keep `messageRef` (keyed like the process's catches), one `bpmn:dataStore` per name across pools, a plain start a message flow reaches becomes a message start.
+
+### Patch Changes
+
+- e7f0bc0: The published agent docs now say it themselves: `AGENTS.md` and the BPMN card tell an agent to read them once, that the card is self-sufficient (`casen build`: spec to lint-clean `.bpmn` and forms in one command) and not to search `dist/*.d.ts`; `casen agent-card <bpmn|dmn|form>` prints the same cards.
+
+## 1.14.0
+
+### Minor Changes
+
+- 086acf7: New `@bpmnkit/core/svg` entry: `exportSvg` without auto-layout or label-style reading bundled in (pass `layout` / `labelStyles` to opt in). The main export is unchanged.
+- 19c5bd0: `@bpmnkit/viewer-lite` is light by default instead of following `prefers-color-scheme` (a dark OS no longer gives a dark, bluish diagram on a light page). `theme: "auto"` opts back in, `theme` also takes a partial `SvgThemeColors` palette, and `--bpmnkit-viewer-*` CSS variables or `data-theme` on the script brand it without code. `toHtml` gets `theme` and `colors` options (values are validated). `casen export html` gets `--theme light|dark|auto` and a repeatable `--color key=value`. `@bpmnkit/core/svg` exports `SVG_THEMES`.
+
+## 1.13.0
+
+### Minor Changes
+
+- 4d89511: Add `diffBpmn(before, after)`: a semantic diff of two models with field-level changes, layout-only moves, per-plane counts and a semantic hash of each side.
+- 4d89511: `exportSvg` gains `scale`, `maxSize`, `colors: "di"`, `plane`, `autoLayout`, `font`, `elementIds`, `background` and custom theme colours; new `exportSvgDetailed`, `exportDrdSvg` and `exportDecisionTableSvg`. Data objects/stores, groups and multi-instance, compensation and call-activity markers are now drawn.
+
+## 1.12.0
+
+### Minor Changes
+
+- e6dd639: Add `diffBpmn(before, after)`: a semantic diff of two models with field-level changes, layout-only moves, per-plane counts and a semantic hash of each side.
+- e6dd639: Add `renderDiffHtml(before, after, diff, options)`, a self-contained HTML diff viewer (both diagrams with highlighted changes, side by side or overlaid, change list, no network), and `diffToSvg(after, diff)`, the later diagram with the changes drawn over it. `casen diff bpmn` gets `--html <file>` and `--png <file>`.
+- e6dd639: `exportSvg` gains `scale`, `maxSize`, `colors: "di"`, `plane`, `autoLayout`, `font`, `elementIds`, `background` and custom theme colours; new `exportSvgDetailed`, `exportDrdSvg` and `exportDecisionTableSvg`. Data objects/stores, groups and multi-instance, compensation and call-activity markers are now drawn.
+
+## 1.11.0
+
+### Minor Changes
+
+- d7fb215: core: add `placeNewShapes()` to draw only elements without shapes. cli: `generate bpmn --input --patch` keeps the existing layout.
+
 ## 1.10.1
 
 ### Patch Changes

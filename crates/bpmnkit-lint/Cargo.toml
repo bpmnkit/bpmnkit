@@ -11,13 +11,13 @@ readme = "README.md"
 keywords = ["bpmn", "lint", "dmn", "camunda", "bpmnlint"]
 categories = ["development-tools"]
 # Tests and benches read the shared corpus under ../../conformance, outside the package.
-exclude = ["tests/", "benches/"]
+exclude = ["tests/", "benches/", "package.json"]
 
 [dependencies]
 bpmnkit-bpmn = { workspace = true }
 bpmnkit-compat = { workspace = true }
 bpmnkit-dmn = { workspace = true }
-bpmnkit-feel = { path = "../bpmnkit-feel", version = "0.1.0" }
+bpmnkit-feel = { path = "../bpmnkit-feel", version = "0.9.0" }
 bpmnkit-form = { workspace = true }
 bpmnkit-spec = { workspace = true }
 bpmnkit-xml = { workspace = true }

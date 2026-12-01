@@ -36,7 +36,7 @@
       <bpmndi:BPMNShape id="Pr_s_di" bpmnElement="Pr_s">
         <dc:Bounds x="52" y="132" width="36" height="36"/>
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="50" y="172" width="40" height="14"/>
+          <dc:Bounds x="50" y="114" width="40" height="14"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Pr_call_di" bpmnElement="Pr_call">
@@ -48,7 +48,7 @@
       <bpmndi:BPMNShape id="Pr_e_di" bpmnElement="Pr_e">
         <dc:Bounds x="502" y="132" width="36" height="36"/>
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="500" y="172" width="40" height="14"/>
+          <dc:Bounds x="500" y="114" width="40" height="14"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="PA_di" bpmnElement="PA" isHorizontal="true">
@@ -72,10 +72,16 @@
       <bpmndi:BPMNEdge id="m1_di" bpmnElement="m1">
         <di:waypoint x="220" y="110"/>
         <di:waypoint x="220" y="60"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="224" y="68" width="49" height="14"/>
+        </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="m2_di" bpmnElement="m2">
         <di:waypoint x="370" y="60"/>
         <di:waypoint x="370" y="110"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="374" y="68" width="56" height="14"/>
+        </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="m3_di" bpmnElement="m3">
         <di:waypoint x="70" y="240"/>

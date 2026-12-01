@@ -7,9 +7,11 @@ import {
 import { discoverElementTemplates } from "@bpmnkit/connectors/node"
 import {
 	Bpmn,
+	CAMUNDA_COMPAT_RULES,
 	USER_TASK_FORM_RULE,
 	applyBpmnlintConfig,
 	applyCamundaCompatConfig,
+	bpmnlintRuleForFinding,
 	compactify,
 	detectExecutionPlatform,
 	lintCategories,
@@ -38,7 +40,7 @@ export function resolveConnectorRequirements(templateId: string, boundKeys: stri
  * first, then the bundled catalogue — so a project template, including one
  * that shadows a bundled id, is checked as the project wrote it.
  *
- * Scoped to the call rather than registered globally: `casen dev` lints many
+ * Scoped to the call rather than registered globally: `bpmnkit dev` lints many
  * diagrams in one process, and one folder's templates must not decide how
  * another folder's diagram is judged.
  */
@@ -68,13 +70,38 @@ const SEVERITY_SYMBOL: Record<string, string> = {
 
 const DEFAULT_SERVER = "http://localhost:3033"
 
+/** Kit finding id → `camunda-compat/<rule>` for the findings the plugin reports under another name. */
+const COMPAT_EQUIVALENT: ReadonlyMap<string, string> = new Map(
+	Object.entries(CAMUNDA_COMPAT_RULES).flatMap(([rule, entry]) =>
+		(entry.equivalents ?? []).map((id) => [id, `camunda-compat/${rule}`] as const),
+	),
+)
+
+/**
+ * The key that switches a finding off in `.bpmnlintrc` (and that c8ctl / Camunda
+ * Modeler lint print), or `undefined` when no bpmnlint rule reports it:
+ * `compat/user-task-definition` → `camunda-compat/user-task-definition`,
+ * `flow/mixed-gateway` → `no-gateway-join-fork`, `bpmnlint/x` → `x`.
+ */
+export function bpmnlintrcKey(findingId: string): string | undefined {
+	if (findingId.startsWith("bpmnlint/")) return findingId.slice("bpmnlint/".length)
+	if (findingId.startsWith("compat/")) return `camunda-compat/${findingId.slice("compat/".length)}`
+	return bpmnlintRuleForFinding(findingId) ?? COMPAT_EQUIVALENT.get(findingId)
+}
+
+/** ` (.bpmnlintrc "<key>")` for a finding a bpmnlint rule reports, else empty. */
+export function bpmnlintrcSuffix(findingId: string): string {
+	const key = bpmnlintrcKey(findingId)
+	return key === undefined ? "" : ` (.bpmnlintrc "${key}")`
+}
+
 /** Real bpmnlint's findings are listed under this category, and selected by it in `--categories`. */
 const BPMNLINT_CATEGORY = "bpmnlint"
 
 /** What the sketch profile leaves out: everything that only means something to a Camunda 8 engine. */
 const SKETCH_SKIPPED: readonly OptimizationCategory[] = ["deploy", "connector", "agentic"]
 
-/** One line of `casen lint` output — a BPMN Kit finding or a report from real bpmnlint. */
+/** One line of `bpmnkit lint` output — a BPMN Kit finding or a report from real bpmnlint. */
 export interface LintRow {
 	id: string
 	category: string
@@ -110,7 +137,7 @@ function describeUnsupported(rule: UnsupportedBpmnlintRule): string {
 	}
 }
 
-/** What `casen lint` needs to decide on a file, before any of it is printed. */
+/** What `bpmnkit lint` needs to decide on a file, before any of it is printed. */
 export interface LintOutcome {
 	defs: BpmnDefinitions
 	findings: (OptimizationFinding | LintRow)[]
@@ -147,7 +174,7 @@ export interface LintBpmnOptions {
 }
 
 /**
- * Lints one BPMN document the way `casen lint` does — shared with `casen dev`,
+ * Lints one BPMN document the way `bpmnkit lint` does — shared with `bpmnkit dev`,
  * which re-lints on every save and must not disagree with the command.
  *
  * @param filePath - Where the document lives; the `.bpmnlintrc` search starts here.
@@ -194,7 +221,7 @@ export async function lintBpmn(
 	})
 	const resolvedCategories = sketch ? linted.filter((c) => !SKETCH_SKIPPED.includes(c)) : linted
 
-	// The templates this diagram sees. A broken template file is `casen connector
+	// The templates this diagram sees. A broken template file is `bpmnkit connector
 	// validate`'s to report; here it simply is not one of the diagram's templates.
 	const discovered = await discoverElementTemplates({
 		from: filePath,
@@ -300,14 +327,14 @@ const lintCmd: Command = {
 		},
 	],
 	examples: [
-		{ description: "Lint a file", command: "casen lint lint order-process.bpmn" },
+		{ description: "Lint a file", command: "bpmnkit lint lint order-process.bpmn" },
 		{
 			description: "Deploy-readiness gate (errors only)",
-			command: "casen lint lint order-process.bpmn --profile deploy",
+			command: "bpmnkit lint lint order-process.bpmn --profile deploy",
 		},
 		{
 			description: "Ignore the project's .bpmnlintrc",
-			command: "casen lint lint order-process.bpmn --no-bpmnlintrc",
+			command: "bpmnkit lint lint order-process.bpmn --no-bpmnlintrc",
 		},
 	],
 	async run(ctx) {
@@ -371,8 +398,11 @@ const lintCmd: Command = {
 		for (const f of findings) {
 			const symbol = SEVERITY_SYMBOL[f.severity] ?? "·"
 			const elIds = f.elementIds.length > 0 ? ` [${f.elementIds.join(", ")}]` : ""
-			const rule = f.bpmnlintRule !== undefined ? ` (${f.bpmnlintRule})` : ""
-			ctx.output.info(`${symbol} [${f.category}]${elIds} ${f.message}${rule}`)
+			// (key) is the rule's name in .bpmnlintrc / c8ctl lint; [id] is BPMN Kit's finding id.
+			const key = f.bpmnlintRule ?? bpmnlintrcKey(f.id)
+			const rule = key !== undefined ? ` (${key})` : ""
+			const id = f.category === BPMNLINT_CATEGORY ? "" : ` [${f.id}]`
+			ctx.output.info(`${symbol} [${f.category}]${elIds} ${f.message}${rule}${id}`)
 		}
 
 		const total = findings.length

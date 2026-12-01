@@ -8,6 +8,8 @@ import {
 	assertDeployable,
 	compactify,
 	expand,
+	exportPreserving,
+	placeNewShapes,
 } from "@bpmnkit/core"
 import type {
 	BpmnDefinitions,
@@ -26,11 +28,25 @@ const SCHEMA_HELP = `CompactDiagram JSON schema — for --definition and stdin i
 ==============================================================
 
 TOP-LEVEL
-  { "id": "Definitions_<unique>", "processes": [CompactProcess] }
+  { "id": "Definitions_<unique>", "processes": [CompactProcess],
+    "participants"?: [CompactParticipant], "messageFlows"?: [CompactMessageFlow] }
 
 CompactProcess
   { "id": "proc-id", "name"?: "Human Name",
+    "executable"?: false for a partner process (absent: executable),
+    "lanes"?: [CompactLane],
     "elements": [CompactElement], "flows": [CompactFlow] }
+
+CompactLane — swimlane; every top-level node in exactly one leaf lane
+  { "id": "Lane_sales", "name"?: "Sales",
+    "members"?: [element IDs]  (leaf lanes),  "lanes"?: [CompactLane]  (nested) }
+
+CompactParticipant — a pool
+  { "id": "Pool_bank", "name"?: "Bank", "processId"?: process in it (absent: black box) }
+
+CompactMessageFlow — between pools
+  { "id": "m1", "source": element or participant ID,
+    "target": element or participant ID, "name"?: label }
 
 CompactElement — all fields except id+type are optional
   {
@@ -740,58 +756,58 @@ const generateBpmnCmd: Command = {
 	examples: [
 		{
 			description: "Minimal service-task process",
-			command: "casen generate bpmn --process-id order --name 'Order Processing'",
+			command: "bpmnkit generate bpmn --process-id order --name 'Order Processing'",
 		},
 		{
 			description: "Approval workflow template",
-			command: "casen generate bpmn --template approval --process-id approve",
+			command: "bpmnkit generate bpmn --template approval --process-id approve",
 		},
 		{
 			description: "Timer-triggered scheduled job",
-			command: "casen generate bpmn --template timer-start --process-id nightly-sync",
+			command: "bpmnkit generate bpmn --template timer-start --process-id nightly-sync",
 		},
 		{
 			description: "Parallel branch pattern",
-			command: "casen generate bpmn --template parallel --process-id enrich --name Enrichment",
+			command: "bpmnkit generate bpmn --template parallel --process-id enrich --name Enrichment",
 		},
 		{
 			description: "Error boundary with error end event",
-			command: "casen generate bpmn --template error-boundary --process-id resilient",
+			command: "bpmnkit generate bpmn --template error-boundary --process-id resilient",
 		},
 		{
 			description: "Full custom definition (AI/scripting path)",
 			command:
-				'casen generate bpmn --definition \'{"id":"Defs","processes":[{"id":"p","elements":[...],"flows":[...]}]}\'',
+				'bpmnkit generate bpmn --definition \'{"id":"Defs","processes":[{"id":"p","elements":[...],"flows":[...]}]}\'',
 		},
 		{
 			description: "Pipe CompactDiagram JSON from AI output",
-			command: "echo '{...}' | casen generate bpmn --output my-process.bpmn",
+			command: "echo '{...}' | bpmnkit generate bpmn --output my-process.bpmn",
 		},
 		{
 			description: "Write a sketch with placeholder job types to replace before deploying",
-			command: "casen generate bpmn --definition '{...}' --placeholders",
+			command: "bpmnkit generate bpmn --definition '{...}' --placeholders",
 		},
 		{
 			description: "Print full JSON schema reference",
-			command: "casen generate bpmn --help-schema",
+			command: "bpmnkit generate bpmn --help-schema",
 		},
 		{
 			description: "Inspect an existing file as compact JSON (AI planning step)",
-			command: "casen generate bpmn --input existing.bpmn --dump-compact",
+			command: "bpmnkit generate bpmn --input existing.bpmn --dump-compact",
 		},
 		{
 			description: "Add a new gateway path to an existing file",
 			command:
-				'casen generate bpmn --input order.bpmn --output order.patched.bpmn --patch \'{"elements":[{"id":"notify","type":"serviceTask","name":"Notify","jobType":"notify-worker"},{"id":"end2","type":"endEvent","name":"Notified"}],"flows":[{"id":"fn1","from":"gw","to":"notify","condition":"= urgent"},{"id":"fn2","from":"notify","to":"end2"}]}\'',
+				'bpmnkit generate bpmn --input order.bpmn --output order.patched.bpmn --patch \'{"elements":[{"id":"notify","type":"serviceTask","name":"Notify","jobType":"notify-worker"},{"id":"end2","type":"endEvent","name":"Notified"}],"flows":[{"id":"fn1","from":"gw","to":"notify","condition":"= urgent"},{"id":"fn2","from":"notify","to":"end2"}]}\'',
 		},
 		{
 			description: "Pipe a patch from AI output",
 			command:
-				'echo \'{"elements":[...],"flows":[...]}\' | casen generate bpmn --input order.bpmn --output order.patched.bpmn',
+				'echo \'{"elements":[...],"flows":[...]}\' | bpmnkit generate bpmn --input order.bpmn --output order.patched.bpmn',
 		},
 		{
-			description: "Re-apply auto-layout to an existing file",
-			command: "casen generate bpmn --input messy.bpmn --output clean.bpmn",
+			description: "Re-apply auto-layout to an existing file (a patch keeps the layout instead)",
+			command: "bpmnkit generate bpmn --input messy.bpmn --output clean.bpmn",
 		},
 	],
 	async run(ctx) {
@@ -891,8 +907,16 @@ const generateBpmnCmd: Command = {
 				}
 			}
 
-			const { xml: patched, placeholders } = exportEdited(applyAutoLayout(edited), gate)
-			for (const line of placeholderLines(placeholders)) process.stderr.write(`${line}\n`)
+			// A patch to a drawn file keeps its layout: only the new elements get
+			// shapes, and the file keeps its formatting. Re-laying out everything
+			// is what --input alone is for, and what a file without DI needs.
+			const keepLayout = patch !== null && defs.diagrams.length > 0
+			const laidOut = keepLayout ? placeNewShapes(edited).definitions : applyAutoLayout(edited)
+			const exported = exportEdited(laidOut, gate)
+			const patched = keepLayout ? exportPreserving(xml, Bpmn.parse(exported.xml)) : exported.xml
+			for (const line of placeholderLines(exported.placeholders)) {
+				process.stderr.write(`${line}\n`)
+			}
 
 			if (outputPath === null) {
 				process.stdout.write(patched)

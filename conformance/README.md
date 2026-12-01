@@ -12,6 +12,9 @@ CI runs the record step and fails on `git diff --exit-code conformance/`; the vi
 `packages/feel/tests/conformance.test.ts` and `packages/core/tests/conformance.test.ts` fail on any
 drift. A Rust runner reads the same files.
 
+`connectors/` is the exception: its oracle is the real Camunda 8.8 connector runtime, not TS (see
+`connectors/README.md`).
+
 ## FEEL: `feel/<group>.jsonl`
 
 One case per line:
@@ -33,10 +36,10 @@ One case per line:
 | `{"t":"context","v":{"k":Value}}` | context (keys sorted) |
 | `{"t":"error"}` | parse or evaluation error, a non-finite number, or an unsupported type (range, function) |
 
-Numbers: TS computes in float64, Rust (`bpmnkit-feel`) in exact decimals. The Rust runner
-counts two numbers as equal when they are equal, or equal after rounding both to 15 significant
-digits (what float64 always keeps), so `0.1 + 0.2` recorded as `0.30000000000000004` matches
-Rust's `0.3`.
+Numbers: TS (`@bpmnkit/feel`) and Rust (`bpmnkit-feel`) both compute in DMN Decimal128 (34
+significant digits, half-even, as Camunda 8's `BigDecimal`), so recorded numbers match exactly. The
+Rust runner still counts two numbers as equal after rounding both to 15 significant digits, as a
+floor for the float64 functions (`sqrt`, `exp`, `log`).
 
 Seeded from the `@bpmnkit/feel` tests (evaluator, spec, Camunda extensions) plus hand-written
 cases for dates and durations, `**`, contexts and filters. The DMN TCK is not on disk in this
@@ -87,10 +90,12 @@ Provenance of the cases added from existing fixtures and samples (paths from the
 | `layout-quote-to-cash` | `apps/landing/src/data/layout-samples/quote-to-cash.bpmn` |
 | `sample-order-process` | `bpmn-samples/order-process.bpmn` |
 | `sample-parallel-approval` | `bpmn-samples/parallel-approval.bpmn` |
+| `flowable-lanes-pools` | `packages/core/tests/fixtures/roundtrip/08-flowable-lanes-pools.bpmn` |
 
 Hand-written cases: `is-executable-false`, `is-executable-absent` (a process's `isExecutable` is
 absent, `"true"` or `"false"`) and `compensation-subprocess` (`isForCompensation` on every
-sub-process kind).
+sub-process kind), `is-executable-xsd-boolean` (`1`, ` 0 ` and a non-boolean value) and
+`lane-set-nested-legacy` (nested lanes as `@bpmnkit/core` up to 1.9.0 wrote them, in `<laneSet>`).
 
 ## Form: `form/<case>/`
 
@@ -362,7 +367,7 @@ Run options (all optional):
 
 | Option | Meaning |
 |---|---|
-| `engine` | `"semantic"` (default) or `"grid"`: the `LayoutEngine` passed to `applyAutoLayout`. |
+| `engine` | `"semantic"` (default), `"grid"` or `"layered"`: the `LayoutEngine` passed to `applyAutoLayout`. The `layered-*` cases run only `layered`. |
 | `hints.grids` | `{"<adHocSubProcessId>": {"columns"?: n, "fill"?: "row" \| "column"}}`: `LayoutHints.grids` (a `Map` in TS). |
 | `hints.annotationSides` | `{"<textAnnotationId>": "above" \| "below" \| "left" \| "right"}`: `LayoutHints.annotationSides`. |
 
@@ -567,6 +572,56 @@ errors, validation messages in one list); `dmn-expand-*`; `stream-*` replay the 
 stream (`tests/recordings/streamed-replace-diagram.json`) and hand-written fragments in chunks, with
 and without `base`.
 
+## Render: `render/<case>/`
+
+SVG output of `exportSvg` / `exportDrdSvg` / `exportDecisionTableSvg` (`packages/core/src/bpmn/svg.ts`,
+`packages/core/src/dmn/svg.ts`). Recorded by `packages/core/tests/render-conformance.test.ts`.
+
+- `input.bpmn` or `input.dmn`: the model (copied from the other families; `markers-and-data` is hand-written).
+- `case.json`: `{"options": {...}}` with the TS option names (`SvgExportOptions`: `theme` as `"light"|"dark"` or a
+  full `ThemeColors` object with camelCase keys, `padding`, `scale`, `maxSize` as `[w, h]`, `colors` as
+  `"ignore"|"di"`, `plane` as `{"id": …}` or `{"process": …}`, `autoLayout`, `font` as
+  `{family, size, lineHeight}`, `elementIds`, `background`). A `.dmn` input renders as a DRD; with a top-level
+  `"decision": "<id>"` it renders that decision's table instead, and `options.name` is the title bar text.
+  DMN cases honour `theme`, `padding`, `scale`, `maxSize`, `font`, `elementIds`, `background` only.
+- `expected/out.svg`: the SVG string plus one trailing newline.
+
+Case families: `bpmn-<name>` (default options over every `bpmn/` input), `opt-*` (one option each, plus
+`opt-combined`), `markers-and-data` (data objects/stores, group, multi-instance, compensation, ad-hoc and
+call-activity markers), `drd-*` and `table-*`.
+
+`data-element-id="<id>"` (option `elementIds`) goes right after the first attribute of an element's `<g>`
+(`transform`) or main `<path>` (`d`), XML-escaped like labels.
+
+## ASCII: `ascii/<case>/`
+
+Text output of `renderBpmnAscii` / `renderDmnAscii` / `renderFormAscii` (`packages/ascii`). Recorded by
+`packages/ascii/tests/ascii-conformance.test.ts`; replayed by `bpmnkit-ascii`.
+
+- `case.json`: `{"input": "<path relative to conformance/>", "options": {"title": "…" | false}}`. Without
+  `input`, the case's own `input.bpmn`, `input.dmn` or `input.form` is used. The extension picks the renderer.
+- `expected/out.txt`: the text plus one trailing newline, as UTF-8. Truncation counts UTF-16 units and can cut
+  a surrogate pair; the lone half is written (and compared) as U+FFFD.
+
+Cases: `bpmn-*`, `dmn-*`, `form-*` point at every non-error input of those families; `hand-*` are hand-written
+processes (gateways fanning out 2–5 ways, a loop back, every task/event type, Unicode and emoji truncation, an
+empty process, no process, unnamed elements); `opt-*` set `title` to text, `""` or `false`.
+
+## Diff: `diff/<case>/`
+
+- `before.bpmn`, `after.bpmn`: the two models.
+- `expected/diff.json`: `diffBpmn(parseBpmn(before), parseBpmn(after))` as JSON, keys sorted, 2-space indent. It carries `beforeHash` / `afterHash`, so `semanticHash` parity is checked too (the Rust runner compares numbers by value).
+
+Cases: `rename`, `retype`, `rewire-flow`, `condition-change`, `zeebe-header-change`, `lane-add`, `lane-remove`, `move-only` (DI only), `noop-reformat` (reordered, re-spaced, attribute order and sub-pixel noise: no changes, equal hashes), `ids-only-change`.
+
+## Jobspec: `jobspec/jobs.json`
+
+The job list of `extractProcessContract` (what `casen gen types` reads) for every
+`bpmn/<case>/input.bpmn`, keyed by case: per job type its elements
+(`processId#elementId#elementType`), headers and catchable error codes (`"any"` for a catch-all),
+plus the elements with a FEEL job type. Recorded by `packages/core/tests/conformance-jobspec.test.ts`;
+`crates/bpmnkit-jobspec/tests/conformance.rs` must extract the same.
+
 ## `pending.json`
 
 `{"<case id or bpmn/<case>>": "<reason or issue link>"}`: cases a non-TS runner knows it does
@@ -586,11 +641,9 @@ pnpm fuzz --target all --seconds 60
 pnpm fuzz --replay target/fuzz-mismatches/feel-42.json   # both answers, after a fix
 ```
 
-It is looser than this suite in three documented places, all the number model rather than
+It is looser than this suite in two documented places, all the number model rather than
 defects: FEEL numbers (and the seconds of a duration, and digits printed by `string()`) agree
-within float64 noise (relative 1e-12) instead of after 15-digit rounding; a number past
-`rust_decimal`'s range (about 7.9e28) may be `null` in Rust, and one built from a very small
-intermediate keeps fewer digits there (28 fraction digits, not 28 significant ones); and the text after
+within a relative 1e-12 instead of after 15-digit rounding; and the text after
 `Failed to parse form JSON: ` is each platform's JSON parser's own wording. `uuid()`, `now()`,
 `today()` and `random number()` are not generated.
 

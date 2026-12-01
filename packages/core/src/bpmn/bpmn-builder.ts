@@ -14,6 +14,8 @@ import type {
 	BpmnEscalation,
 	BpmnEventDefinition,
 	BpmnFlowElement,
+	BpmnLane,
+	BpmnLaneSet,
 	BpmnMessage,
 	BpmnMessageFlow,
 	BpmnMultiInstanceLoopCharacteristics,
@@ -46,6 +48,17 @@ import {
 	rootDefinitionId,
 	setFlowDiscriminatorSource,
 } from "./stable-ids.js"
+import {
+	type LaneSpec,
+	allLanes,
+	assignLane,
+	buildLaneSet,
+	collaborationProblems,
+	freshId,
+	laneForNewNode,
+	laneProblems,
+	poolLanedProcesses,
+} from "./swimlanes.js"
 import { assertRetriesOption, assertXsdValues } from "./xsd-guards.js"
 import {
 	type ZeebeExtensions,
@@ -70,6 +83,8 @@ const EXPORTER_VERSION = "0.0.23"
 /** Options shared by all element methods. */
 export interface ElementOptions {
 	name?: string
+	/** Lane of this node only, overriding the one `inLane()` set; declared on first use. */
+	lane?: string
 	isForCompensation?: boolean
 	/** Free-text documentation (`<bpmn:documentation>`). Used by the AI Agent connector as a tool description. */
 	documentation?: string
@@ -143,6 +158,8 @@ export interface StartEventOptions extends ElementOptions {
 
 /** Options for creating a service task. */
 export interface ServiceTaskOptions {
+	/** Lane of this node only, overriding the one `inLane()` set; declared on first use. */
+	lane?: string
 	/** Job-worker listeners on this element's lifecycle (`zeebe:executionListeners`). */
 	executionListeners?: ZeebeListener[]
 	/** Runs the activity once per item of a list. */
@@ -180,6 +197,8 @@ export interface ServiceTaskOptions {
 
 /** Options for creating a script task. */
 export interface ScriptTaskOptions {
+	/** Lane of this node only, overriding the one `inLane()` set; declared on first use. */
+	lane?: string
 	/** Job-worker listeners on this element's lifecycle (`zeebe:executionListeners`). */
 	executionListeners?: ZeebeListener[]
 	/** Runs the activity once per item of a list. */
@@ -198,6 +217,8 @@ export interface ScriptTaskOptions {
 
 /** Options for creating a user task. */
 export interface UserTaskOptions {
+	/** Lane of this node only, overriding the one `inLane()` set; declared on first use. */
+	lane?: string
 	/** Listeners on the user task's own lifecycle (`zeebe:taskListeners`); needs `zeebeUserTask`. */
 	taskListeners?: ZeebeListener[]
 	/** Job-worker listeners on this element's lifecycle (`zeebe:executionListeners`). */
@@ -258,6 +279,8 @@ export interface UserTaskOptions {
 
 /** Options for creating a call activity. */
 export interface CallActivityOptions {
+	/** Lane of this node only, overriding the one `inLane()` set; declared on first use. */
+	lane?: string
 	/** Job-worker listeners on this element's lifecycle (`zeebe:executionListeners`). */
 	executionListeners?: ZeebeListener[]
 	/** Runs the activity once per item of a list. */
@@ -296,6 +319,8 @@ export interface CallActivityOptions {
 
 /** Options for creating a business rule task. */
 export interface BusinessRuleTaskOptions {
+	/** Lane of this node only, overriding the one `inLane()` set; declared on first use. */
+	lane?: string
 	/** Job-worker listeners on this element's lifecycle (`zeebe:executionListeners`). */
 	executionListeners?: ZeebeListener[]
 	/** Runs the activity once per item of a list. */
@@ -423,6 +448,8 @@ export interface IntermediateCatchEventOptions extends ElementOptions {
 export interface IntermediateThrowEventOptions extends ElementOptions {
 	/** Message name — creates a message throw event (aspirational). */
 	messageName?: string
+	/** FEEL expression correlating the message (`zeebe:subscription`, written on the message). Camunda 8 lint expects one on a message throw event's message. */
+	correlationKey?: string
 	/** Signal name — creates a signal throw event (aspirational). */
 	signalName?: string
 	/** Escalation code — creates an escalation throw event (aspirational). */
@@ -452,6 +479,8 @@ export interface EndEventOptions extends ElementOptions {
 	errorRef?: string
 	/** Message name — creates a message end event. */
 	messageName?: string
+	/** FEEL expression correlating the message (`zeebe:subscription`, written on the message). Camunda 8 lint expects one on a message end event's message. */
+	correlationKey?: string
 	/** Signal name — creates a signal end event. */
 	signalName?: string
 	/** Escalation code — creates an escalation end event. */
@@ -581,6 +610,26 @@ function addDataElement(
 	ids.add(element.id)
 }
 
+/** Data objects a `dataObjectReference()` declared on its own; a later explicit `dataObject()` adopts them. */
+const implicitDataObjects = new WeakSet<BpmnFlowElement>()
+
+function addDataObject(
+	elements: BpmnFlowElement[],
+	ids: Set<string>,
+	id: string,
+	options?: DataElementOptions,
+): void {
+	const implicit = elements.find((e) => e.id === id && implicitDataObjects.has(e))
+	if (implicit?.type === "dataObject") {
+		implicitDataObjects.delete(implicit)
+		const explicit = makeDataElement(id, "dataObject", undefined, options)
+		if (explicit.name !== undefined) implicit.name = explicit.name
+		if (options?.isCollection) implicit.isCollection = true
+		return
+	}
+	addDataElement(elements, ids, makeDataElement(id, "dataObject", undefined, options))
+}
+
 function makeDataElement(
 	id: string,
 	type: "dataObject" | "dataObjectReference" | "dataStoreReference",
@@ -606,6 +655,13 @@ function addDataObjectReference(
 	dataObjectRef: string,
 	options?: DataElementOptions,
 ): void {
+	// An unresolved dataObjectRef is a raw XSD IDREF error at build; agents
+	// expect the reference to bring its object, so declare it here.
+	if (!elements.some((e) => e.id === dataObjectRef && e.type === "dataObject")) {
+		const object = makeDataElement(dataObjectRef, "dataObject", undefined, undefined)
+		addDataElement(elements, ids, object)
+		implicitDataObjects.add(object)
+	}
 	addDataElement(elements, ids, makeDataElement(id, "dataObjectReference", dataObjectRef, options))
 	if (!options?.isCollection) return
 	const target = elements.find((e) => e.id === dataObjectRef)
@@ -639,15 +695,18 @@ function addDataAssociation(
 ): void {
 	const activity = elements.find((e) => e.id === activityId)
 	if (!activity) throw new Error(`dataAssociation(): no element "${activityId}" in this scope`)
+	const key = direction === "input" ? "dataInputAssociations" : "dataOutputAssociations"
+	// Ids let auto layout draw the association; without one it has no DI edge.
+	const id = `${direction === "input" ? "DataInputAssociation" : "DataOutputAssociation"}_${activityId}_${dataRefId}_${(activity[key]?.length ?? 0) + 1}`
 	const association: BpmnDataAssociation =
 		direction === "input"
 			? {
+					id,
 					sourceRefs: [dataRefId],
 					targetRef: targetRefPlaceholder(activity),
 					unknownAttributes: {},
 				}
-			: { sourceRefs: [], targetRef: dataRefId, unknownAttributes: {} }
-	const key = direction === "input" ? "dataInputAssociations" : "dataOutputAssociations"
+			: { id, sourceRefs: [], targetRef: dataRefId, unknownAttributes: {} }
 	activity[key] = [...(activity[key] ?? []), association]
 }
 
@@ -659,6 +718,29 @@ export interface AnnotateOptions {
 	 * the element, preferably level with its centre. Layout only; not written to the XML.
 	 */
 	side?: "above" | "below" | "left" | "right"
+}
+
+/** Options for {@link ProcessBuilder.inLane}. */
+export interface LaneOptions {
+	/** Label shown on the lane; defaults to its id. */
+	name?: string
+}
+
+/** Options for `ProcessBuilder.lane()`. */
+export interface DeclaredLaneOptions extends LaneOptions {
+	/**
+	 * Ids of the top-level flow nodes in this lane, written verbatim and in this
+	 * order. Only a leaf lane (one no other lane names as `parent`) holds nodes;
+	 * a boundary event follows its host and need not be listed.
+	 */
+	flowNodes?: string[]
+	/** Id of the lane this one is a child lane of. */
+	parent?: string
+}
+
+/** A `lane()` call as recorded, in call order. */
+interface LaneDeclaration extends DeclaredLaneOptions {
+	id: string
 }
 
 // ---------------------------------------------------------------------------
@@ -717,6 +799,45 @@ function resolveMessage(messageName: string, rootMessages: BpmnMessage[]): strin
  * cannot hold both, so those stay on their elements, where lint reports them,
  * rather than one silently winning.
  */
+function finishDocument(defs: BpmnDefinitions): BpmnDefinitions {
+	return declareDataStores(hoistMessageSubscriptions(defs))
+}
+
+/**
+ * A `dataStoreReference` points at a root `bpmn:dataStore`; the builder only
+ * knows the reference, so the store is declared once per id here, after the
+ * model is complete (a store shared by two pools stays one element).
+ */
+function declareDataStores(defs: BpmnDefinitions): BpmnDefinitions {
+	const declared = new Set(
+		(defs.unknownChildren ?? [])
+			.filter((c) => c.name === "bpmn:dataStore")
+			.map((c) => c.attributes.id),
+	)
+	const stores: XmlElement[] = []
+	const visit = (elements: readonly BpmnFlowElement[]) => {
+		for (const el of elements) {
+			if (el.type === "dataStoreReference" && el.dataStoreRef !== undefined) {
+				if (!declared.has(el.dataStoreRef)) {
+					declared.add(el.dataStoreRef)
+					stores.push({
+						name: "bpmn:dataStore",
+						attributes: {
+							id: el.dataStoreRef,
+							...(el.name !== undefined ? { name: el.name } : {}),
+						},
+						children: [],
+					})
+				}
+			}
+			if ("flowElements" in el && Array.isArray(el.flowElements)) visit(el.flowElements)
+		}
+	}
+	for (const process of defs.processes) visit(process.flowElements)
+	if (stores.length > 0) defs.unknownChildren = [...(defs.unknownChildren ?? []), ...stores]
+	return defs
+}
+
 function hoistMessageSubscriptions(defs: BpmnDefinitions): BpmnDefinitions {
 	const isSubscription = (el: XmlElement) => el.name === "zeebe:subscription"
 	const owners = new Map<string, { host: BpmnFlowElement; sub: XmlElement }[]>()
@@ -912,21 +1033,118 @@ const MESSAGE_JOB_TYPES = new Set<BpmnElementType>([
 	"endEvent",
 ])
 
+/** Per-node `lane` option, read when the owning builder adds the element. */
+const laneOverride = new WeakMap<BpmnFlowElement, string>()
+
+/**
+ * Lane bookkeeping shared by a process builder and its gateway branches (never by
+ * sub-process contents: nodes inside a sub-process are not lane members).
+ */
+class LaneState {
+	/** Lane id -> name, in first-use order (top to bottom). */
+	readonly names = new Map<string, string | undefined>()
+	readonly membership = new Map<string, string>()
+	current: string | undefined
+
+	declare(id: string, name?: string): void {
+		if (id === "") throw new Error("inLane() needs a non-empty lane id")
+		if (!this.names.has(id) || (name !== undefined && this.names.get(id) === undefined)) {
+			this.names.set(id, name)
+		}
+	}
+
+	enter(id: string, name?: string): void {
+		this.declare(id, name)
+		this.current = id
+	}
+
+	record(el: BpmnFlowElement): void {
+		// A boundary event rides on its host's lane (as bpmn-js lists it); resolved at build.
+		if (el.type === "boundaryEvent") return
+		const lane = laneOverride.get(el) ?? this.current
+		if (lane === undefined) return
+		this.declare(lane)
+		this.membership.set(el.id, lane)
+	}
+
+	/** Runs `fn`, then puts back the lane that was current before it. */
+	scoped(fn: () => void): void {
+		const saved = this.current
+		try {
+			fn()
+		} finally {
+			this.current = saved
+		}
+	}
+
+	/** The process's lane set, or undefined when no lane was used. */
+	toLaneSet(
+		processId: string,
+		elements: BpmnFlowElement[],
+		inferredFrom: number,
+	): BpmnLaneSet | undefined {
+		if (this.names.size === 0) return undefined
+		const laneOf = new Map(this.membership)
+		// Joins inferred at build() sit on the lane of the split they close.
+		for (const el of elements.slice(inferredFrom)) {
+			const lane = laneOf.get(el.id.replace(/_(join|merge)(_\d+)?$/, ""))
+			if (lane !== undefined) laneOf.set(el.id, lane)
+		}
+		for (const el of elements) {
+			if (el.type !== "boundaryEvent" || !el.attachedToRef) continue
+			const lane = laneOf.get(el.attachedToRef)
+			if (lane !== undefined) laneOf.set(el.id, lane)
+		}
+		// Data objects and stores are flow elements, not flow nodes: no lane holds them.
+		const isData = (el: BpmnFlowElement) =>
+			el.type === "dataObject" ||
+			el.type === "dataObjectReference" ||
+			el.type === "dataStoreReference"
+		const missing = elements.filter((el) => !isData(el) && !laneOf.has(el.id)).map((el) => el.id)
+		if (missing.length > 0) {
+			throw new Error(
+				`Process "${processId}" uses lanes, so every flow node needs one; no lane for: ${missing.join(", ")}. Call inLane(id) before them or pass { lane } on the node. See agent-cards/bpmn.md#traps.`,
+			)
+		}
+		const lanes: BpmnLane[] = [...this.names].map(([id, name]) => ({
+			id,
+			name: name ?? id,
+			flowNodeRefs: elements.filter((el) => laneOf.get(el.id) === id).map((el) => el.id),
+			unknownAttributes: {},
+		}))
+		return { id: `${processId}_laneSet`, lanes }
+	}
+}
+
 function makeFlowElement(
 	id: string,
 	type: BpmnElementType,
 	options?: {
 		name?: string
+		lane?: string
 		extensionElements?: XmlElement[]
 		documentation?: string
 		executionListeners?: ZeebeListener[]
 		taskListeners?: ZeebeListener[]
 		/** Send task and message throw/end event: the job Camunda 8 runs for the message. */
 		taskType?: string
+		/** Message end/throw event: the `zeebe:subscription` key, hoisted onto the message at build. */
+		correlationKey?: string
+		messageName?: string
 	},
 ): BpmnFlowElement {
 	const el = createFlowElement(id, type, options)
+	if (options?.lane !== undefined) laneOverride.set(el, options.lane)
 	el.extensionElements = [...el.extensionElements]
+	if (
+		options?.messageName &&
+		options.correlationKey &&
+		(type === "endEvent" || type === "intermediateThrowEvent")
+	) {
+		el.extensionElements.push(
+			...zeebeExtensionsToXmlElements({ subscription: { correlationKey: options.correlationKey } }),
+		)
+	}
 	if (options?.taskType !== undefined && MESSAGE_JOB_TYPES.has(type)) {
 		el.extensionElements.push(
 			...zeebeExtensionsToXmlElements({ taskDefinition: { type: options.taskType } }),
@@ -1271,6 +1489,7 @@ function makeServiceTaskEl(id: string, options: ServiceTaskOptions): BpmnFlowEle
 		unknownAttributes["zeebe:modelerTemplateIcon"] = options.modelerTemplateIcon
 	const el = makeFlowElement(id, "serviceTask", {
 		name: options.name,
+		lane: options.lane,
 		documentation: options.documentation,
 		extensionElements: buildServiceTaskExtensions(options),
 		executionListeners: options.executionListeners,
@@ -1285,6 +1504,7 @@ function makeServiceTaskEl(id: string, options: ServiceTaskOptions): BpmnFlowEle
 function makeScriptTaskEl(id: string, options: ScriptTaskOptions): BpmnFlowElement {
 	const el = makeFlowElement(id, "scriptTask", {
 		name: options.name,
+		lane: options.lane,
 		documentation: options.documentation,
 		executionListeners: options.executionListeners,
 		extensionElements: zeebeExtensionsToXmlElements({
@@ -1318,10 +1538,16 @@ function applyModelerTemplate(
 	}
 }
 
+/** Only decision gateways give their branches a flow label; a parallel or event-based split's flows are unconditioned. */
+function branchesAreNamed(gateway: BpmnFlowElement | undefined): boolean {
+	return gateway?.type !== "parallelGateway" && gateway?.type !== "eventBasedGateway"
+}
+
 /** Start-event shell shared by all three builders; the caller adds event definitions. */
 function makeStartEventEl(id: string, options?: StartEventOptions): BpmnFlowElement {
 	const el = makeFlowElement(id, "startEvent", {
 		name: options?.name,
+		lane: options?.lane,
 		documentation: options?.documentation,
 		executionListeners: options?.executionListeners,
 		extensionElements: zeebeExtensionsToXmlElements({
@@ -1381,6 +1607,7 @@ function makeUserTaskEl(id: string, options?: UserTaskOptions): BpmnFlowElement 
 	})
 	const el = makeFlowElement(id, "userTask", {
 		name: options?.name,
+		lane: options?.lane,
 		documentation: options?.documentation,
 		executionListeners: options?.executionListeners,
 		taskListeners: options?.taskListeners,
@@ -1435,6 +1662,7 @@ function makeBusinessRuleTaskEl(id: string, options?: BusinessRuleTaskOptions): 
 	}
 	const el = makeFlowElement(id, "businessRuleTask", {
 		name: options?.name,
+		lane: options?.lane,
 		documentation: options?.documentation,
 		executionListeners: options?.executionListeners,
 		extensionElements: ext,
@@ -1462,6 +1690,7 @@ function makeCallActivityEl(id: string, options: CallActivityOptions): BpmnFlowE
 	}
 	const el = makeFlowElement(id, "callActivity", {
 		name: options.name,
+		lane: options.lane,
 		documentation: options.documentation,
 		executionListeners: options.executionListeners,
 		extensionElements: zeebeExtensionsToXmlElements(extensions),
@@ -1572,6 +1801,142 @@ interface RootDefinitions {
 function emptyLayoutHints(): Required<LayoutHints> {
 	return { grids: new Map(), annotationSides: new Map() }
 }
+
+/** Copies every hint of `from` into `into`; ids are document-wide, so nothing clashes. */
+function mergeLayoutHints(into: Required<LayoutHints>, from: Required<LayoutHints>): void {
+	for (const [id, grid] of from.grids) into.grids.set(id, grid)
+	for (const [id, side] of from.annotationSides) into.annotationSides.set(id, side)
+}
+
+/**
+ * Every id `process` already uses at any depth: the process, its flow elements
+ * (sub-process children included), sequence flows, annotations and associations.
+ * A new lane or pool id must not take one of them.
+ *
+ * @throws Error when one element object is reached twice, the only way an
+ *   element tree assembled by hand can loop.
+ */
+function processIds(process: BpmnProcess): Set<string> {
+	const ids = new Set<string>([process.id])
+	const seen = new Set<BpmnFlowElement>()
+	const visit = (scope: {
+		flowElements: readonly BpmnFlowElement[]
+		sequenceFlows: readonly BpmnSequenceFlow[]
+		textAnnotations?: readonly BpmnTextAnnotation[]
+		associations?: readonly BpmnAssociation[]
+	}): void => {
+		for (const item of [
+			...scope.sequenceFlows,
+			...(scope.textAnnotations ?? []),
+			...(scope.associations ?? []),
+		]) {
+			ids.add(item.id)
+		}
+		for (const element of scope.flowElements) {
+			if (seen.has(element)) {
+				throw new Error(`Flow element "${element.id}" appears twice in one element tree`)
+			}
+			seen.add(element)
+			ids.add(element.id)
+			if ("flowElements" in element) visit(element)
+		}
+	}
+	visit(process)
+	return ids
+}
+
+/**
+ * The lane set a fresh build writes for `declarations`, and every reason the
+ * build must refuse it: a lane id already in `usedIds` or declared twice (the
+ * second declaration is dropped), an undeclared or looping `parent`, flow nodes
+ * on a lane that has child lanes, and a node listed in two lanes. Lanes cut off
+ * from the tree by a bad `parent` are left out. What the lane set itself gets
+ * wrong (unknown refs, unassigned nodes) is for {@link laneProblems}.
+ */
+function declaredLaneSet(
+	process: BpmnProcess,
+	declarations: readonly LaneDeclaration[],
+	usedIds: ReadonlySet<string>,
+): { laneSet: BpmnLaneSet; problems: string[] } {
+	const problems: string[] = []
+	const byId = new Map<string, LaneDeclaration>()
+	for (const lane of declarations) {
+		if (byId.has(lane.id) || usedIds.has(lane.id)) {
+			problems.push(`Lane id "${lane.id}" is already used in process "${process.id}"`)
+			continue
+		}
+		byId.set(lane.id, lane)
+	}
+
+	const roots: LaneDeclaration[] = []
+	const childrenOf = new Map<string, LaneDeclaration[]>()
+	for (const lane of byId.values()) {
+		if (lane.parent === undefined) roots.push(lane)
+		else if (!byId.has(lane.parent)) {
+			problems.push(`Lane "${lane.id}" names parent "${lane.parent}", which is not declared`)
+		} else childrenOf.set(lane.parent, [...(childrenOf.get(lane.parent) ?? []), lane])
+	}
+	for (const lane of byId.values()) {
+		// A chain longer than the number of lanes has revisited one.
+		let current: LaneDeclaration | undefined = lane
+		for (let steps = 0; current?.parent !== undefined; steps++) {
+			if (steps > byId.size) {
+				problems.push(`Lane "${lane.id}" has a parent chain that loops back on itself`)
+				break
+			}
+			current = byId.get(current.parent)
+		}
+	}
+
+	// Every lane reached from a root has a parent chain ending at that root, so
+	// none of them sits on a loop and this recursion terminates.
+	const inTree = new Set<string>()
+	const toSpec = (lane: LaneDeclaration): LaneSpec => {
+		inTree.add(lane.id)
+		const spec: LaneSpec = { id: lane.id }
+		if (lane.name !== undefined) spec.name = lane.name
+		const children = childrenOf.get(lane.id) ?? []
+		if (children.length > 0) spec.lanes = children.map(toSpec)
+		return spec
+	}
+	const specs = roots.map(toSpec)
+
+	const leafOf = new Map<string, string>()
+	for (const lane of byId.values()) {
+		const nodes = lane.flowNodes ?? []
+		if (!inTree.has(lane.id) || nodes.length === 0) continue
+		if (childrenOf.has(lane.id)) {
+			problems.push(
+				`Lane "${lane.id}" has child lanes; its flow nodes (${nodes.map((id) => `"${id}"`).join(", ")}) must go in one of its leaf lanes`,
+			)
+			continue
+		}
+		for (const nodeId of nodes) {
+			const owner = leafOf.get(nodeId)
+			if (owner === undefined) leafOf.set(nodeId, lane.id)
+			else if (owner !== lane.id) {
+				problems.push(
+					`Flow node "${nodeId}" is listed in lanes "${owner}" and "${lane.id}"; a node belongs to one leaf lane`,
+				)
+			}
+		}
+	}
+
+	return { laneSet: buildLaneSet(process, specs, leafOf), problems }
+}
+
+/** What a `DiagramBuilder` reads from a `ProcessBuilder` beyond the public API. */
+interface ProcessBuilderInternals {
+	/** Whether `executable()` was called. */
+	executableSet: boolean
+	layoutHints: Required<LayoutHints>
+}
+
+/**
+ * Assigned in `ProcessBuilder`'s static block, the one place allowed to read its
+ * private fields, so `DiagramBuilder` can see them without making them public API.
+ */
+let processBuilderInternals: (builder: ProcessBuilder) => ProcessBuilderInternals
 
 /** Remembers an ad-hoc sub-process's `toolGrid` for the layout. */
 function recordToolGrid(
@@ -1693,6 +2058,83 @@ function insertJoinGateways(elements: BpmnFlowElement[], flows: BpmnSequenceFlow
 }
 
 /**
+ * Puts an exclusive merge gateway (`<target>_merge`) in front of every
+ * non-gateway node that still has several incoming flows once join inference
+ * has run — typically a `connectTo()` looping back to a task, or a boundary
+ * path rejoining the main flow. Several flows into a task already mean "each
+ * arriving token starts it", which is exactly what an exclusive merge does, so
+ * this changes how the diagram reads (and lints), not how it runs.
+ *
+ * `sourceFlows` holds the flows of a document being continued: they must keep
+ * their id and target, so at most one of them may enter the node, and that one
+ * becomes `merge → node` (only its source moves, as with `insertAfter`) while a
+ * new flow takes its old source into the merge. Nodes with two or more of them
+ * were already like that in the document and are left alone. The ids of flows
+ * whose source moved are returned so the rewiring guard can allow it.
+ */
+function insertMergeGateways(
+	elements: BpmnFlowElement[],
+	flows: BpmnSequenceFlow[],
+	sourceFlows?: ReadonlySet<string>,
+): Set<string> {
+	const moved = new Set<string>()
+	const taken = new Set(elements.map((el) => el.id))
+	const incoming = new Map<string, BpmnSequenceFlow[]>()
+	for (const flow of flows) {
+		const arr = incoming.get(flow.targetRef)
+		if (arr) arr.push(flow)
+		else incoming.set(flow.targetRef, [flow])
+	}
+	for (const el of [...elements]) {
+		if (isGatewayType(el.type) || el.type === "startEvent") continue
+		const inFlows = incoming.get(el.id) ?? []
+		if (inFlows.length < 2) continue
+		const kept = inFlows.filter((flow) => sourceFlows?.has(flow.id))
+		if (kept.length > 1) continue
+		// A kept flow carrying a gateway's condition (or being its default) cannot
+		// have its source moved without moving the decision; leave that node as is.
+		const fixed = kept[0]
+		if (
+			fixed !== undefined &&
+			(fixed.conditionExpression !== undefined ||
+				elements.some((e) => "default" in e && e.default === fixed.id))
+		) {
+			continue
+		}
+
+		let mergeId = `${el.id}_merge`
+		for (let n = 2; taken.has(mergeId); n++) mergeId = `${el.id}_merge_${n}`
+		taken.add(mergeId)
+		elements.push(makeFlowElement(mergeId, "exclusiveGateway", {}))
+
+		const anchor = kept[0]
+		for (const flow of inFlows) {
+			if (flow !== anchor) flow.targetRef = mergeId
+		}
+		if (anchor === undefined) {
+			flows.push({
+				id: generateId("Flow"),
+				sourceRef: mergeId,
+				targetRef: el.id,
+				extensionElements: [],
+				unknownAttributes: {},
+			})
+			continue
+		}
+		flows.push({
+			id: generateId("Flow"),
+			sourceRef: anchor.sourceRef,
+			targetRef: mergeId,
+			extensionElements: [],
+			unknownAttributes: {},
+		})
+		anchor.sourceRef = mergeId
+		moved.add(anchor.id)
+	}
+	return moved
+}
+
+/**
  * Settles a finished scope: infer the joins its branches imply, name its
  * sequence flows after what they connect, then rebuild the `incoming`/
  * `outgoing` lists the ids feed. Order matters — a flow's endpoints are not
@@ -1703,6 +2145,7 @@ function finalizeScope(elements: BpmnFlowElement[], flows: BpmnSequenceFlow[]): 
 		if ("eventDefinitions" in el) assignEventDefinitionIds(el.id, el.eventDefinitions)
 	}
 	insertJoinGateways(elements, flows)
+	insertMergeGateways(elements, flows)
 	assignStableFlowIds(elements, flows)
 	recomputeIncomingOutgoing(elements, flows)
 }
@@ -1737,6 +2180,17 @@ function traceBackToSplit(
  * Use `.condition(expr)` to set a FEEL condition on the outgoing sequence
  * flow from the gateway, or `.defaultFlow()` to mark it as the default path.
  */
+/**
+ * A branch that adds nothing and connects nowhere leaves an unconditioned flow from
+ * the gateway to whatever comes next, which is never what the author meant.
+ */
+function assertBranchAddedSomething(b: BranchBuilder, name: string, gatewayId: string): void {
+	if (b._elements.length > 0 || b._connected) return
+	throw new Error(
+		`branch("${name}") on gateway "${gatewayId}" added no elements: add a node, end it with .endEvent(id), or route it with .connectTo(id)`,
+	)
+}
+
 export class BranchBuilder {
 	/** @internal */
 	readonly _elements: BpmnFlowElement[] = []
@@ -1749,6 +2203,8 @@ export class BranchBuilder {
 	private lastNodeId: string | undefined
 	private readonly gatewayId: string
 	private readonly branchName: string
+	/** False after a parallel or event-based gateway, whose outgoing flows Camunda lints as `superfluous-label` when named. */
+	private readonly nameFlow: boolean
 	private isFirstElement = true
 	private pendingCondition: string | undefined
 	private pendingLabel: string | undefined
@@ -1770,6 +2226,8 @@ export class BranchBuilder {
 	private readonly rootSignals: BpmnSignal[]
 	private readonly rootEscalations: BpmnEscalation[]
 	private readonly rootLayoutHints: Required<LayoutHints>
+	/** Absent inside a sub-process, whose nodes are not lane members. */
+	private readonly lanes: LaneState | undefined
 
 	/** @internal */
 	constructor(
@@ -1780,9 +2238,13 @@ export class BranchBuilder {
 		rootSignals: BpmnSignal[] = [],
 		rootEscalations: BpmnEscalation[] = [],
 		rootLayoutHints: Required<LayoutHints> = emptyLayoutHints(),
+		lanes?: LaneState,
+		nameFlow = true,
 	) {
+		this.lanes = lanes
 		this.gatewayId = gatewayId
 		this.branchName = branchName
+		this.nameFlow = nameFlow
 		this.lastNodeId = gatewayId
 		this.rootErrors = rootErrors
 		this.rootMessages = rootMessages
@@ -1834,9 +2296,17 @@ export class BranchBuilder {
 		if (this.pendingFlowId !== undefined) markExplicitFlowId(flow)
 	}
 
+	/** Moves the rest of this branch (and branches nested in it) to a lane; undone when the branch ends. */
+	inLane(id: string, options?: LaneOptions): this {
+		if (!this.lanes) throw new Error("inLane() is not available inside a sub-process.")
+		this.lanes.enter(id, options?.name)
+		return this
+	}
+
 	private addElement(element: BpmnFlowElement): this {
 		this._elements.push(element)
 		this._ids.add(element.id)
+		this.lanes?.record(element)
 
 		if (isLinkEvent(element, "intermediateCatchEvent")) {
 			this.isFirstElement = false
@@ -1853,7 +2323,9 @@ export class BranchBuilder {
 				id: flowId,
 				sourceRef: this.lastNodeId,
 				targetRef: element.id,
-				name: this.isFirstElement ? (this.pendingLabel ?? this.branchName) : undefined,
+				name: this.isFirstElement
+					? (this.pendingLabel ?? (this.nameFlow ? this.branchName : undefined))
+					: undefined,
 				conditionExpression:
 					this.isFirstElement && this.pendingCondition
 						? makeConditionExpression(this.pendingCondition)
@@ -1913,7 +2385,9 @@ export class BranchBuilder {
 			id: flowId,
 			sourceRef: this.lastNodeId,
 			targetRef: targetId,
-			name: this.isFirstElement ? (this.pendingLabel ?? this.branchName) : undefined,
+			name: this.isFirstElement
+				? (this.pendingLabel ?? (this.nameFlow ? this.branchName : undefined))
+				: undefined,
 			conditionExpression:
 				this.isFirstElement && this.pendingCondition
 					? makeConditionExpression(this.pendingCondition)
@@ -1948,7 +2422,7 @@ export class BranchBuilder {
 
 	/** Declares a data object. Link it to an activity via a `dataObjectReference()`. */
 	dataObject(id: string, options?: DataElementOptions): this {
-		addDataElement(this._elements, this._ids, makeDataElement(id, "dataObject", undefined, options))
+		addDataObject(this._elements, this._ids, id, options)
 		return this
 	}
 
@@ -2291,6 +2765,7 @@ export class BranchBuilder {
 		)
 		const element = makeFlowElement(id, "adHocSubProcess", {
 			name: resolved.options?.name,
+			lane: resolved.options?.lane,
 			documentation: resolved.options?.documentation,
 			executionListeners: resolved.options?.executionListeners,
 			extensionElements,
@@ -2349,8 +2824,13 @@ export class BranchBuilder {
 			this.rootSignals,
 			this.rootEscalations,
 			this.rootLayoutHints,
+			this.lanes,
+			branchesAreNamed(this._elements.find((n) => n.id === this.currentGatewayId)),
 		)
-		callback(b)
+		// Inside a sub-process there is no lane state, but the callback must still run.
+		if (this.lanes) this.lanes.scoped(() => callback(b))
+		else callback(b)
+		assertBranchAddedSomething(b, name, this.currentGatewayId)
 
 		for (const el of b._elements) {
 			if (this._ids.has(el.id)) {
@@ -2657,7 +3137,7 @@ export class SubProcessContentBuilder {
 
 	/** Declares a data object. Link it to an activity via a `dataObjectReference()`. */
 	dataObject(id: string, options?: DataElementOptions): this {
-		addDataElement(this._elements, this._ids, makeDataElement(id, "dataObject", undefined, options))
+		addDataObject(this._elements, this._ids, id, options)
 		return this
 	}
 
@@ -2728,8 +3208,11 @@ export class SubProcessContentBuilder {
 			this.rootSignals,
 			this.rootEscalations,
 			this.rootLayoutHints,
+			undefined,
+			branchesAreNamed(this._elements.find((n) => n.id === this.currentGatewayId)),
 		)
 		callback(b)
+		assertBranchAddedSomething(b, name, this.currentGatewayId)
 
 		for (const el of b._elements) {
 			if (this._ids.has(el.id)) {
@@ -2929,6 +3412,7 @@ export class SubProcessContentBuilder {
 		)
 		const element = makeFlowElement(id, "adHocSubProcess", {
 			name: resolved.options?.name,
+			lane: resolved.options?.lane,
 			documentation: resolved.options?.documentation,
 			executionListeners: resolved.options?.executionListeners,
 			extensionElements,
@@ -3008,6 +3492,18 @@ export class ProcessBuilder {
 	private _pendingSpliceFlowId: string | undefined
 	/** Flows the caller deliberately spliced, exempt from the rewiring guard. */
 	private readonly _splicedFlowIds = new Set<string>()
+	/** `lane()` calls, in call order. */
+	private readonly _lanes: LaneDeclaration[] = []
+	/** Set by `participant()`: the pool this process is drawn in. */
+	private _participant?: { id: string; name?: string }
+
+	static {
+		processBuilderInternals = (builder) => ({
+			executableSet: builder._executableSet,
+			layoutHints: builder.rootLayoutHints,
+		})
+	}
+	private readonly lanes = new LaneState()
 
 	constructor(processId: string) {
 		this.processId = processId
@@ -3198,7 +3694,11 @@ export class ProcessBuilder {
 		return this
 	}
 
-	/** Set whether this process is executable. */
+	/**
+	 * Set whether this process is executable. Pass `false` for a partner pool the
+	 * engine must not deploy: Flowable reads an absent `isExecutable` as
+	 * executable, so a partner process has to say so explicitly.
+	 */
 	executable(value: boolean): this {
 		this._isExecutable = value
 		this._executableSet = true
@@ -3647,8 +4147,11 @@ export class ProcessBuilder {
 			this.rootSignals,
 			this.rootEscalations,
 			this.rootLayoutHints,
+			this.lanes,
+			branchesAreNamed(this.flowElements.find((n) => n.id === this.currentGatewayId)),
 		)
-		callback(b)
+		this.lanes.scoped(() => callback(b))
+		assertBranchAddedSomething(b, name, this.currentGatewayId)
 
 		for (const el of b._elements) {
 			if (this.elementIds.has(el.id)) {
@@ -3751,6 +4254,7 @@ export class ProcessBuilder {
 		)
 		const element = makeFlowElement(id, "adHocSubProcess", {
 			name: resolved.options?.name,
+			lane: resolved.options?.lane,
 			documentation: resolved.options?.documentation,
 			executionListeners: resolved.options?.executionListeners,
 			extensionElements,
@@ -3833,11 +4337,7 @@ export class ProcessBuilder {
 
 	/** Declares a data object. Link it to an activity via a `dataObjectReference()`. */
 	dataObject(id: string, options?: DataElementOptions): this {
-		addDataElement(
-			this.flowElements,
-			this.elementIds,
-			makeDataElement(id, "dataObject", undefined, options),
-		)
+		addDataObject(this.flowElements, this.elementIds, id, options)
 		return this
 	}
 
@@ -3892,6 +4392,205 @@ export class ProcessBuilder {
 			unknownAttributes: {},
 		})
 		return this
+	}
+
+	// ---- Lanes and pool ----
+
+	/**
+	 * Declares a swimlane, or a child lane of `options.parent`.
+	 *
+	 * Once any lane is declared, a fresh build puts every top-level flow node in
+	 * exactly one leaf lane and refuses otherwise, listing every problem at once
+	 * (`Invalid lanes:` …): an unknown or sub-process ref, a node listed twice,
+	 * flow nodes on a lane with child lanes, an undeclared or looping parent, a
+	 * lane id already in use, an unassigned node. Boundary events follow their
+	 * host, and an inferred join gateway the lane of its first predecessor.
+	 * Parent lanes list the union of their descendants' refs. Lanes imply a
+	 * pool: without {@link participant} the build adds `Participant_<processId>`,
+	 * named after the process.
+	 *
+	 * Continuing a document ({@link ProcessBuilder.from}) instead names one of its
+	 * existing leaf lanes: the listed nodes move there, `name` renames it, and a
+	 * new lane or a `parent` is refused. Nodes added in continue mode join the lane
+	 * of their predecessor (see `laneForNewNode`) without any `lane()` call.
+	 *
+	 * @param id - The lane's element id, used verbatim.
+	 * @example
+	 * ```typescript
+	 * Bpmn.createProcess("order")
+	 *   .startEvent("start").userTask("review").serviceTask("ship", { taskType: "ship" }).endEvent("end")
+	 *   .lane("Lane_sales", { name: "Sales", flowNodes: ["start", "review"] })
+	 *   .lane("Lane_ops", { name: "Operations", flowNodes: ["ship", "end"] })
+	 * ```
+	 */
+	lane(id: string, options: DeclaredLaneOptions = {}): this {
+		this._lanes.push({ ...options, id })
+		return this
+	}
+
+	/**
+	 * Names the pool this process is drawn in: the build writes a collaboration
+	 * with one participant `id` referencing this process, named `options.name`,
+	 * else the process name, else the process id. Without this call a process
+	 * gets a pool only when it has lanes.
+	 *
+	 * Continuing a document, `id` must be the process's existing pool, which
+	 * `name` renames; adding or replacing a pool there is refused.
+	 *
+	 * @param id - The participant's element id, used verbatim.
+	 */
+	participant(id: string, options: Omit<ParticipantOptions, "processId"> = {}): this {
+		this._participant = { id, ...options }
+		return this
+	}
+
+	/**
+	 * Lanes and pool of a fresh build: `process` with its lane set, and the
+	 * collaboration `participant()` asked for. Both are returned untouched when
+	 * neither `lane()` nor `participant()` was called.
+	 *
+	 * @throws Error listing every lane and pool problem at once.
+	 */
+	private freshSwimlanes(
+		process: BpmnProcess,
+		inferredIds: readonly string[],
+	): {
+		process: BpmnProcess
+		collaborations: BpmnCollaboration[]
+	} {
+		const pool = this._participant
+		if (this._lanes.length === 0 && pool === undefined) return { process, collaborations: [] }
+
+		const used = processIds(process)
+		const problems: string[] = []
+		if (pool !== undefined) {
+			if (used.has(pool.id)) {
+				problems.push(`Participant id "${pool.id}" is already used in process "${process.id}"`)
+			}
+			used.add(pool.id)
+		}
+		let laned = process
+		if (this._lanes.length > 0) {
+			const plan = declaredLaneSet(process, this._lanes, used)
+			problems.push(...plan.problems)
+			laned = { ...process, laneSet: plan.laneSet }
+			// The caller never saw an inferred join gateway, so could not list it.
+			for (const id of inferredIds) {
+				const lane = laneForNewNode(laned, id)
+				if (lane !== undefined) laned = assignLane(laned, id, lane.id)
+			}
+			problems.push(...laneProblems(laned))
+		}
+		if (problems.length > 0) {
+			const what = this._lanes.length > 0 ? "lanes" : "pool"
+			throw new Error(`Invalid ${what}:\n  ${problems.join("\n  ")}`)
+		}
+		if (pool === undefined) return { process: laned, collaborations: [] }
+
+		const participant: BpmnParticipant = {
+			id: pool.id,
+			// A pool without a label is a lint finding; the process name is what a reader expects there.
+			name: pool.name ?? process.name ?? process.id,
+			processRef: process.id,
+			unknownAttributes: {},
+		}
+		// The caller's ids are theirs: the collaboration steps around every one, lane sets included.
+		const taken = new Set(used)
+		for (const set of [laned.laneSet, ...allLanes(laned.laneSet).map((l) => l.childLaneSet)]) {
+			if (set?.id !== undefined) taken.add(set.id)
+		}
+		for (const lane of allLanes(laned.laneSet)) taken.add(lane.id)
+		const collaboration: BpmnCollaboration = {
+			id: freshId("Collaboration_1", (n) => `Collaboration_${n}`, taken),
+			participants: [participant],
+			messageFlows: [],
+			textAnnotations: [],
+			associations: [],
+			groups: [],
+			extensionElements: [],
+			unknownAttributes: {},
+		}
+		return { process: laned, collaborations: [collaboration] }
+	}
+
+	/**
+	 * Continue mode: new nodes join the lane `laneForNewNode` picks, then each
+	 * `lane()` call moves its nodes into, and renames, an existing leaf lane.
+	 * Existing refs are kept as they are, even ones a fresh build would refuse:
+	 * the document is the caller's.
+	 *
+	 * @throws Error listing every `lane()` call that cannot be applied.
+	 */
+	private continueLanes(process: BpmnProcess, sourceIds: ReadonlySet<string>): void {
+		let next = process
+		for (const element of this.flowElements) {
+			if (sourceIds.has(element.id)) continue
+			const lane = laneForNewNode(next, element.id)
+			if (lane !== undefined) next = assignLane(next, element.id, lane.id)
+		}
+
+		const problems: string[] = []
+		for (const declaration of this._lanes) {
+			if (!allLanes(next.laneSet).some((lane) => lane.id === declaration.id)) {
+				problems.push(
+					`Lane "${declaration.id}" is not declared in process "${process.id}"; continuing a document moves nodes between its lanes but does not add lanes`,
+				)
+				continue
+			}
+			if (declaration.parent !== undefined) {
+				problems.push(
+					`Lane "${declaration.id}": its parent cannot be changed when continuing a document`,
+				)
+			}
+			for (const nodeId of declaration.flowNodes ?? []) {
+				if (!this.elementIds.has(nodeId)) {
+					problems.push(
+						`Lane "${declaration.id}" lists "${nodeId}", which is not a flow node of process "${process.id}"`,
+					)
+					continue
+				}
+				try {
+					next = assignLane(next, nodeId, declaration.id)
+				} catch (error) {
+					// Collected so one build reports every bad lane() call; the rest of this
+					// call's nodes would fail for the same reason.
+					problems.push((error as Error).message)
+					break
+				}
+			}
+		}
+		if (problems.length > 0) throw new Error(`Invalid lanes:\n  ${problems.join("\n  ")}`)
+
+		if (next.laneSet !== undefined) process.laneSet = next.laneSet
+		for (const declaration of this._lanes) {
+			const lane = allLanes(process.laneSet).find((candidate) => candidate.id === declaration.id)
+			if (lane !== undefined && declaration.name !== undefined) lane.name = declaration.name
+		}
+	}
+
+	/**
+	 * Continue mode: `participant()` renames the pool that already references this
+	 * process.
+	 *
+	 * @throws Error when the process has no pool, or one with another id.
+	 */
+	private continuePool(definitions: BpmnDefinitions): void {
+		const pool = this._participant
+		if (pool === undefined) return
+		const existing = definitions.collaborations
+			.flatMap((collaboration) => collaboration.participants)
+			.find((participant) => participant.processRef === this.processId)
+		if (existing === undefined) {
+			throw new Error(
+				`Process "${this.processId}" has no pool; continuing a document can rename a pool but not add one`,
+			)
+		}
+		if (existing.id !== pool.id) {
+			throw new Error(
+				`Process "${this.processId}" is drawn in pool "${existing.id}"; continuing a document can rename it with participant("${existing.id}", { name }) but not replace it`,
+			)
+		}
+		if (pool.name !== undefined) existing.name = pool.name
 	}
 
 	// ---- Build ----
@@ -3958,26 +4657,40 @@ export class ProcessBuilder {
 			)
 		}
 
+		const sourceFlowIds =
+			this._source === undefined ? undefined : new Set(this._sourceFlowTargets.keys())
+		const movedFlowIds = insertMergeGateways(elements, flows, sourceFlowIds)
+
 		assertElementIdsUnique(elements, this.processId)
 		this.validate(elements, flows)
-		this.assertSourceTopologyIntact(flows)
+		this.assertSourceTopologyIntact(flows, movedFlowIds)
 		// Flows the document already had keep their ids: continuing a model must
 		// not renumber the part the caller did not touch.
-		assignStableFlowIds(
-			elements,
-			flows,
-			this._source === undefined ? undefined : new Set(this._sourceFlowTargets.keys()),
-		)
+		assignStableFlowIds(elements, flows, sourceFlowIds)
 		assertExplicitFlowIdsUnique(elements, flows)
-		// A continued document keeps its untouched part byte-for-byte, ids included.
-		if (this._source === undefined) {
-			for (const el of elements) {
-				if ("eventDefinitions" in el) assignEventDefinitionIds(el.id, el.eventDefinitions)
-			}
+		// A continued document keeps its untouched part byte-for-byte, ids included,
+		// so only the elements this builder added get event definition ids there.
+		const sourceElementIds = new Set(this._source?.process.flowElements.map((el) => el.id))
+		for (const el of elements) {
+			if (sourceElementIds.has(el.id)) continue
+			if ("eventDefinitions" in el) assignEventDefinitionIds(el.id, el.eventDefinitions)
 		}
 		recomputeIncomingOutgoing(elements, flows)
 
-		if (this._source !== undefined) return this.buildOntoSource(this._source, elements, flows)
+		if (this._source !== undefined) {
+			if (this.lanes.names.size > 0) {
+				throw new Error(
+					"inLane() and { lane } build new lanes; they cannot be combined with ProcessBuilder.from(), which keeps the document's own lanes.",
+				)
+			}
+			return this.buildOntoSource(this._source, elements, flows)
+		}
+		const laneSet = this.lanes.toLaneSet(this.processId, elements, beforeCount)
+		if (laneSet && this._lanes.length > 0) {
+			throw new Error(
+				"inLane() and { lane } cannot be combined with lane(): use one way of declaring this process's lanes.",
+			)
+		}
 
 		const extensionElements: XmlElement[] = embeddedFormElements(elements)
 		if (this._versionTag) {
@@ -3988,18 +4701,25 @@ export class ProcessBuilder {
 			})
 		}
 
-		const process: BpmnProcess = {
-			id: this.processId,
-			name: this.processName,
-			isExecutable: this._isExecutable,
-			extensionElements,
-			flowElements: elements,
-			sequenceFlows: flows,
-			textAnnotations: structuredClone(this._textAnnotations),
-			associations: structuredClone(this._associations),
-			groups: [],
-			unknownAttributes: {},
-		}
+		const { process, collaborations } = this.freshSwimlanes(
+			{
+				...(laneSet ? { laneSet } : {}),
+				id: this.processId,
+				name: this.processName,
+				isExecutable: this._isExecutable,
+				extensionElements,
+				flowElements: elements,
+				sequenceFlows: flows,
+				textAnnotations: structuredClone(this._textAnnotations),
+				associations: structuredClone(this._associations),
+				groups: [],
+				unknownAttributes: {},
+			},
+			// What the join inference added: the caller never saw those ids.
+			elements
+				.slice(beforeCount)
+				.map((element) => element.id),
+		)
 
 		const defs: BpmnDefinitions = {
 			id: "Definitions_1",
@@ -4023,26 +4743,26 @@ export class ProcessBuilder {
 			escalations: structuredClone(this.rootEscalations),
 			messages: structuredClone(this.rootMessages),
 			signals: structuredClone(this.rootSignals),
-			collaborations: [],
+			collaborations,
 			processes: [process],
-			// Seed diagram stub so applyAutoLayout preserves process-specific IDs.
-			diagrams: this._autoLayout
-				? [
-						{
-							id: `${this.processId}_di`,
-							plane: {
-								id: `${this.processId}_di_plane`,
-								bpmnElement: this.processId,
-								shapes: [],
-								edges: [],
-							},
-						},
-					]
-				: [],
+			diagrams: [],
 		}
+		const pooled = poolLanedProcesses(defs)
+		if (!this._autoLayout) return finishDocument(pooled)
 
-		return hoistMessageSubscriptions(
-			this._autoLayout ? applyAutoLayout(defs, "semantic", this.rootLayoutHints) : defs,
+		// Seed diagram stub so applyAutoLayout preserves process-specific IDs. A
+		// pooled diagram's plane draws the collaboration, not the process.
+		const stub = {
+			id: `${this.processId}_di`,
+			plane: {
+				id: `${this.processId}_di_plane`,
+				bpmnElement: pooled.collaborations[0]?.id ?? this.processId,
+				shapes: [],
+				edges: [],
+			},
+		}
+		return finishDocument(
+			applyAutoLayout({ ...pooled, diagrams: [stub] }, "semantic", this.rootLayoutHints),
 		)
 	}
 
@@ -4050,13 +4770,16 @@ export class ProcessBuilder {
 	 * Writes this process's contents back into the document it came from.
 	 *
 	 * Everything not listed here is kept by identity — other processes, the
-	 * collaboration, diagram interchange, root elements, the process's own lanes,
-	 * documentation, extensions and unmodelled content. That is the whole point of
-	 * continuing rather than regenerating.
+	 * collaboration, diagram interchange, root elements, the process's existing
+	 * lane refs, documentation, extensions and unmodelled content. That is the
+	 * whole point of continuing rather than regenerating. The lanes change only
+	 * where nodes were added (each joins its predecessor's lane) or moved with
+	 * `lane()`; the pool only where `participant()` renames it.
 	 *
 	 * Diagram interchange is *not* regenerated: existing shapes keep their
-	 * positions, and elements added here have none until `withAutoLayout()` or a
-	 * later `applyAutoLayout()` gives them one.
+	 * positions, and elements added here have none until `placeNewShapes()` draws
+	 * just those (existing shapes never move), or `withAutoLayout()` /
+	 * `applyAutoLayout()` redraws everything.
 	 */
 	private buildOntoSource(
 		source: { definitions: BpmnDefinitions; process: BpmnProcess },
@@ -4067,15 +4790,16 @@ export class ProcessBuilder {
 		const process = definitions.processes[
 			source.definitions.processes.indexOf(source.process)
 		] as BpmnProcess
+		const sourceIds = new Set(process.flowElements.map((element) => element.id))
 
 		process.flowElements = elements
 		process.sequenceFlows = flows
 		process.textAnnotations = structuredClone(this._textAnnotations)
 		process.associations = structuredClone(this._associations)
 		if (this.processName !== undefined) process.name = this.processName
-		// Only when asked. BPMN reads an absent `isExecutable` as false, so writing
-		// the builder's `true` default onto a process that never carried it makes a
-		// non-executable process executable — a change nobody requested.
+		// Only when asked. Engines disagree on an absent `isExecutable` (Camunda:
+		// not executable, Flowable: executable), so writing the builder's `true`
+		// default onto a process that never carried it is a change nobody requested.
 		if (this._executableSet) process.isExecutable = this._isExecutable
 		if (this._versionTag !== undefined) {
 			// Set the attribute on the existing element rather than replacing the
@@ -4093,6 +4817,8 @@ export class ProcessBuilder {
 			if (at >= 0) process.extensionElements[at] = form
 			else process.extensionElements.push(form)
 		}
+		this.continueLanes(process, sourceIds)
+		this.continuePool(definitions)
 
 		definitions.errors = structuredClone(this.rootErrors)
 		definitions.messages = structuredClone(this.rootMessages)
@@ -4114,7 +4840,10 @@ export class ProcessBuilder {
 	 * document would come back with edges the caller never touched pointing
 	 * somewhere else. Continuing a model has to leave the model alone.
 	 */
-	private assertSourceTopologyIntact(flows: BpmnSequenceFlow[]): void {
+	private assertSourceTopologyIntact(
+		flows: BpmnSequenceFlow[],
+		mergedFlowIds: ReadonlySet<string>,
+	): void {
 		if (this._source === undefined) return
 		const rewired: string[] = []
 		const byId = new Map(flows.map((flow) => [flow.id, flow]))
@@ -4126,7 +4855,7 @@ export class ProcessBuilder {
 			}
 			// A spliced flow was moved on purpose, but only its source may move:
 			// `insertAfter` inserts into a path, it does not redirect one.
-			if (this._splicedFlowIds.has(id)) {
+			if (this._splicedFlowIds.has(id) || mergedFlowIds.has(id)) {
 				if (flow.targetRef !== target) {
 					rewired.push(`${id} (spliced flow now targets ${flow.targetRef}, not ${target})`)
 				}
@@ -4169,10 +4898,28 @@ export class ProcessBuilder {
 		}
 	}
 
+	/**
+	 * Puts the nodes that follow in lane `id`, declaring it on first use (top to
+	 * bottom in first-use order); a later call may name it. Inside a `branch()`
+	 * callback it changes the lane for that branch only. Once any lane is used,
+	 * every top-level flow node needs one, or `build()` throws.
+	 *
+	 * @example
+	 * ```ts
+	 * Bpmn.createProcess("p").inLane("sales", { name: "Sales" }).startEvent("s")
+	 *   .inLane("ops").serviceTask("t", { taskType: "x" }).endEvent("e").build()
+	 * ```
+	 */
+	inLane(id: string, options?: LaneOptions): this {
+		this.lanes.enter(id, options?.name)
+		return this
+	}
+
 	private addFlowElement(element: BpmnFlowElement): void {
 		if (this.elementIds.has(element.id)) {
 			throw new Error(`Duplicate element ID "${element.id}" in process "${this.processId}"`)
 		}
+		this.lanes.record(element)
 
 		this.flowElements.push(element)
 		this.elementIds.add(element.id)
@@ -4249,6 +4996,26 @@ function mergeRootDefinitions<T extends { id: string }>(into: T[], incoming: rea
 	}
 }
 
+function remapMessageRefs(
+	elements: readonly BpmnFlowElement[],
+	to: ReadonlyMap<string, string>,
+): void {
+	for (const el of elements) {
+		if ("messageRef" in el && typeof el.messageRef === "string") {
+			el.messageRef = to.get(el.messageRef) ?? el.messageRef
+		}
+		if ("eventDefinitions" in el) {
+			for (const d of el.eventDefinitions) {
+				if (d.type === "message" && d.messageRef !== undefined) {
+					d.messageRef = to.get(d.messageRef) ?? d.messageRef
+				}
+			}
+		}
+		if ("flowElements" in el && Array.isArray(el.flowElements))
+			remapMessageRefs(el.flowElements, to)
+	}
+}
+
 /**
  * A message two pools share keeps the correlation key a later pool hoisted onto
  * its copy when the first copy has none; dropping it would leave that pool's
@@ -4276,6 +5043,10 @@ export class DiagramBuilder {
 	private readonly _messages: BpmnMessage[] = []
 	private readonly _participants: BpmnParticipant[] = []
 	private readonly _messageFlows: BpmnMessageFlow[] = []
+	/** Pools the processes brought along: `participant()` on the process, or the one lanes imply. */
+	private readonly _processPools: BpmnParticipant[] = []
+	private readonly _layoutHints = emptyLayoutHints()
+	private _autoLayout = false
 	private _collaborationId = "Collaboration_1"
 	private _executionPlatformVersion = "8.10.0"
 
@@ -4289,16 +5060,54 @@ export class DiagramBuilder {
 		return this
 	}
 
+	/**
+	 * Adds a process built by `callback`.
+	 *
+	 * The process keeps its lanes, and its pool: the one `participant()` named on
+	 * the process builder, or the one its lanes imply. A `participant()` on this
+	 * diagram that references the same process replaces that pool.
+	 *
+	 * A process with no flow elements and no lanes, whose builder never called
+	 * `executable()`, is written `isExecutable: false`: it can only be the
+	 * process of a black-box partner pool, and Flowable would otherwise deploy
+	 * it, since it reads an absent attribute as executable. Every other process
+	 * keeps the builder's default, `true`; call `.executable(false)` on a partner
+	 * that has content.
+	 */
 	process(id: string, callback: (b: ProcessBuilder) => void): this {
 		const builder = new ProcessBuilder(id)
 		callback(builder)
 		// The document is gated as a whole in build(): a pool may only deploy next to the others.
 		const defs = builder.build({ validate: false })
+		const internals = processBuilderInternals(builder)
+		for (const process of defs.processes) {
+			const empty = process.flowElements.length === 0 && process.laneSet === undefined
+			if (empty && !internals.executableSet) process.isExecutable = false
+		}
 		this._processes.push(...defs.processes)
+		this._processPools.push(...(defs.collaborations[0]?.participants ?? []))
+		mergeLayoutHints(this._layoutHints, internals.layoutHints)
 		// Root definitions are named after the message or error code they carry, so
 		// two pools declaring the same one produce the same definition twice. The
 		// document needs it once.
 		mergeRootDefinitions(this._errors, defs.errors)
+		const remap = new Map<string, string>()
+		for (const incoming of defs.messages) {
+			const declared = this._messages.find(
+				(m) => m.id !== incoming.id && m.name !== undefined && m.name === incoming.name,
+			)
+			if (!declared) continue
+			remap.set(incoming.id, declared.id)
+			// message() ran first under another id: point this pool at that message.
+			const sub = incoming.extensionElements?.find((x) => x.name === "zeebe:subscription")
+			if (sub && !declared.extensionElements?.some((x) => x.name === "zeebe:subscription")) {
+				declared.extensionElements = [...(declared.extensionElements ?? []), sub]
+			}
+		}
+		if (remap.size > 0) {
+			for (const process of defs.processes) remapMessageRefs(process.flowElements, remap)
+			defs.messages = defs.messages.filter((m) => !remap.has(m.id))
+		}
 		mergeRootDefinitions(this._messages, defs.messages)
 		adoptMessageSubscriptions(this._messages, defs.messages)
 		return this
@@ -4338,13 +5147,36 @@ export class DiagramBuilder {
 	 * @param id - The message's element id, used verbatim.
 	 */
 	message(id: string, options: DiagramMessageOptions = {}): this {
-		const message: BpmnMessage = { id, unknownAttributes: {} }
-		if (options.name !== undefined) message.name = options.name
+		const keepOthers = (x: XmlElement) => x.name !== "zeebe:subscription"
 		const extensions = zeebeExtensionsToXmlElements(
 			options.correlationKey === undefined
 				? {}
 				: { subscription: { correlationKey: options.correlationKey } },
 		)
+		// A process that already named the message created it as Message_<name>; a
+		// second definition with that id or name would be a duplicate in the XML.
+		const existing =
+			this._messages.find((m) => m.id === id) ??
+			(options.name === undefined ? undefined : this._messages.find((m) => m.name === options.name))
+		if (existing) {
+			if (existing.id !== id) {
+				// The declared id wins, as it does when message() runs first: message
+				// flows name it, so the pools built so far are re-pointed at it.
+				const renamed = new Map([[existing.id, id]])
+				for (const process of this._processes) remapMessageRefs(process.flowElements, renamed)
+				existing.id = id
+			}
+			if (options.name !== undefined) existing.name = options.name
+			if (extensions.length > 0) {
+				existing.extensionElements = [
+					...(existing.extensionElements ?? []).filter(keepOthers),
+					...extensions,
+				]
+			}
+			return this
+		}
+		const message: BpmnMessage = { id, unknownAttributes: {} }
+		if (options.name !== undefined) message.name = options.name
 		if (extensions.length > 0) message.extensionElements = extensions
 		this._messages.push(message)
 		return this
@@ -4374,97 +5206,13 @@ export class DiagramBuilder {
 	}
 
 	/**
-	 * Reports every way the declared collaboration would not survive contact with
-	 * a modeler, so `build()` can refuse rather than emit a file that opens broken.
+	 * Enable auto-layout: `build()` lays out the whole diagram (pools, lanes,
+	 * message flows and every process) and writes its diagram interchange, using
+	 * the layout hints each process builder recorded.
 	 */
-	private collaborationProblems(): string[] {
-		const problems: string[] = []
-
-		const seen = new Set<string>()
-		for (const id of [
-			...this._participants.map((p) => p.id),
-			...this._messageFlows.map((f) => f.id),
-		]) {
-			if (seen.has(id)) problems.push(`Duplicate element ID "${id}"`)
-			seen.add(id)
-		}
-
-		const processIds = new Set(this._processes.map((process) => process.id))
-		const claimed = new Map<string, string>()
-		for (const participant of this._participants) {
-			const processId = participant.processRef
-			if (processId === undefined) continue
-			if (!processIds.has(processId)) {
-				problems.push(
-					`Participant "${participant.id}" references process "${processId}", which this diagram does not contain`,
-				)
-				continue
-			}
-			const owner = claimed.get(processId)
-			if (owner !== undefined) {
-				problems.push(
-					`Participants "${owner}" and "${participant.id}" both reference process "${processId}"; a process belongs to one pool`,
-				)
-			}
-			claimed.set(processId, participant.id)
-		}
-
-		const owningParticipant = this.participantIndex()
-		const messageIds = new Set(this._messages.map((message) => message.id))
-		for (const flow of this._messageFlows) {
-			for (const [role, ref] of [
-				["source", flow.sourceRef],
-				["target", flow.targetRef],
-			] as const) {
-				if (!owningParticipant.has(ref)) {
-					problems.push(
-						`Message flow "${flow.id}" names ${role} "${ref}", which is not a participant or a flow node in one`,
-					)
-				}
-			}
-
-			const from = owningParticipant.get(flow.sourceRef)
-			const to = owningParticipant.get(flow.targetRef)
-			if (from !== undefined && from === to) {
-				problems.push(
-					`Message flow "${flow.id}" starts and ends in participant "${from}"; a message flow crosses pools, a sequence flow stays inside one`,
-				)
-			}
-
-			if (flow.messageRef !== undefined && !messageIds.has(flow.messageRef)) {
-				problems.push(
-					`Message flow "${flow.id}" references message "${flow.messageRef}", which this diagram does not declare`,
-				)
-			}
-		}
-
-		return problems
-	}
-
-	/** Maps every participant id and every flow node id to its owning participant. */
-	private participantIndex(): Map<string, string> {
-		const index = new Map<string, string>()
-		const byProcess = new Map<string, string>()
-		for (const participant of this._participants) {
-			index.set(participant.id, participant.id)
-			if (participant.processRef !== undefined)
-				byProcess.set(participant.processRef, participant.id)
-		}
-
-		const walk = (elements: BpmnFlowElement[], owner: string): void => {
-			for (const element of elements) {
-				index.set(element.id, owner)
-				if ("flowElements" in element && Array.isArray(element.flowElements)) {
-					walk(element.flowElements, owner)
-				}
-			}
-		}
-
-		for (const process of this._processes) {
-			const owner = byProcess.get(process.id)
-			if (owner !== undefined) walk(process.flowElements, owner)
-		}
-		return index
+	withAutoLayout(): this {
+		this._autoLayout = true
+		return this
 	}
 
 	/**
@@ -4478,7 +5226,7 @@ export class DiagramBuilder {
 	}
 
 	private buildModel(): BpmnDefinitions {
-		return hoistMessageSubscriptions({
+		const defs: BpmnDefinitions = {
 			id: this._id,
 			targetNamespace: "http://bpmn.io/schema/bpmn",
 			exporter: "@bpmnkit/core",
@@ -4503,7 +5251,10 @@ export class DiagramBuilder {
 			collaborations: this.buildCollaborations(),
 			processes: this._processes,
 			diagrams: [],
-		})
+		}
+		return finishDocument(
+			this._autoLayout ? applyAutoLayout(defs, "semantic", this._layoutHints) : defs,
+		)
 	}
 
 	/**
@@ -4512,17 +5263,17 @@ export class DiagramBuilder {
 	 * pool-less participant in a modeler.
 	 */
 	private buildCollaborations(): BpmnCollaboration[] {
-		if (this._participants.length === 0 && this._messageFlows.length === 0) return []
+		const declared = new Set(this._participants.map((participant) => participant.processRef))
+		const participants = [
+			...this._processPools.filter((pool) => !declared.has(pool.processRef)),
+			...this._participants,
+		]
+		if (participants.length === 0 && this._messageFlows.length === 0) return []
 
-		const problems = this.collaborationProblems()
-		if (problems.length > 0) {
-			throw new Error(`Invalid collaboration:\n  ${problems.join("\n  ")}`)
-		}
-
-		return [
+		const collaborations: BpmnCollaboration[] = [
 			{
 				id: this._collaborationId,
-				participants: this._participants,
+				participants,
 				messageFlows: this._messageFlows,
 				textAnnotations: [],
 				associations: [],
@@ -4531,5 +5282,15 @@ export class DiagramBuilder {
 				unknownAttributes: {},
 			},
 		]
+		// Refuse rather than emit a file that opens broken in a modeler.
+		const problems = collaborationProblems({
+			collaborations,
+			processes: this._processes,
+			messages: this._messages,
+		})
+		if (problems.length > 0) {
+			throw new Error(`Invalid collaboration:\n  ${problems.join("\n  ")}`)
+		}
+		return collaborations
 	}
 }
