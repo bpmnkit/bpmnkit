@@ -16,7 +16,7 @@ cmd = ["pnpm", "run", "lint"]
 cmd = ["pnpm", "run", "typecheck"]
 
 [gates.test]
-cmd = ["pnpm", "turbo", "run", "test", "{packages}"]
+cmd = ["bash", "scripts/bosun-test-gate.sh", "{packages}"]
 each_package = ["--filter", "...{package}"]
 all = []
 when_no_package = "skip"
