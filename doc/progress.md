@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-01 — wasm: ed25519-dalek 3 (RUSTSEC-2026-0620)
+
+`wasm/crates/contract` moves to `ed25519-dalek` 3, which pulls `curve25519-dalek` 5.1 and clears RUSTSEC-2026-0620 (AVX-512 scalar multiplication bug in 4.x) that failed the Wasm workers audit step.
+
 ## 2026-12-01 — Fly appliance for Wasm workers (M1/T1–T3)
 
 The builder's `/healthz` returns `ok <version>` (#345). `wasm/examples/fly/` adds a multi-stage `Dockerfile` and `start.sh` that run reebe, builder and host and exit when one dies (#346), and `fly.toml` plus `deploy.sh` that create the app, volume and secrets (ed25519 key and builder token) and deploy (#347). Not yet run against Fly; the smoke run is #348.
