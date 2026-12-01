@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-01 — Fly appliance for Wasm workers (M1/T1–T3)
+
+The builder's `/healthz` returns `ok <version>` (#345). `wasm/examples/fly/` adds a multi-stage `Dockerfile` and `start.sh` that run reebe, builder and host and exit when one dies (#346), and `fly.toml` plus `deploy.sh` that create the app, volume and secrets (ed25519 key and builder token) and deploy (#347). Not yet run against Fly; the smoke run is #348.
+
 ## 2026-12-01 — engine: inclusive gateway join
 
 A converging inclusive gateway in `@bpmnkit/engine` now waits until no other token in its scope can still reach one of its untaken incoming flows, then fires once per wave (BPMN 2.0.2 Table 13.3, same check as reebe's `join.rs`). A waiting join keeps the instance active. Before, each token passed through and downstream ran once per token (#340).
