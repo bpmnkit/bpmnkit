@@ -352,7 +352,10 @@ fn new_id() -> String {
 
 pub fn router(b: Arc<Builder>) -> Router {
     Router::new()
-        .route("/healthz", get(|| async { "ok" }))
+        .route(
+            "/healthz",
+            get(|| async { concat!("ok ", env!("CARGO_PKG_VERSION")) }),
+        )
         .route("/check", post(check))
         .route("/builds", post(submit))
         .route("/builds/{id}", get(status))
