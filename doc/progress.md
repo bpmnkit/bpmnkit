@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-01 — engine: inclusive gateway join
+
+A converging inclusive gateway in `@bpmnkit/engine` now waits until no other token in its scope can still reach one of its untaken incoming flows, then fires once per wave (BPMN 2.0.2 Table 13.3, same check as reebe's `join.rs`). A waiting join keeps the instance active. Before, each token passed through and downstream ran once per token (#340).
+
 ## 2026-12-01 — check that workspace imports are declared or built first
 
 `scripts/check-test-deps.mjs` fails when a package's `tests/` or `src/` import a `@bpmnkit/*` workspace package that it neither declares nor builds first via `test.dependsOn: ["<pkg>#build"]` in its `turbo.json`. Runs in `pnpm lint` (bosun's lint gate), `pnpm check` and CI; it would have caught #350 in under a second (#352).
