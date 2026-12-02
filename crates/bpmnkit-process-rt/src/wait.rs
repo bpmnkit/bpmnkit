@@ -55,7 +55,6 @@ impl Clock {
     }
 
     /// Wall-clock millis since the epoch for a deadline (snapshots).
-    #[allow(dead_code)] // part B's snapshot
     pub fn millis_of(&self, at: Instant) -> u64 {
         let sys = if at >= self.instant {
             self.system + (at - self.instant)

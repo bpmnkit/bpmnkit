@@ -10,6 +10,13 @@ use crate::job::Job;
 
 pub type Vars = serde_json::Map<String, Value>;
 
+/// Evaluates FEEL against plain variables, for the runtime's own expressions (multi-instance
+/// output and completion) that run outside any step.
+pub(crate) fn eval_in(expr: &Expr, vars: &Vars) -> Value {
+    let ctx = Context::from_json(&Value::Object(vars.clone())).unwrap_or_default();
+    expr.evaluate(&ctx).to_json().unwrap_or(Value::Null)
+}
+
 /// A variable write recorded by a step; the scheduler applies it after the step returns.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Write {

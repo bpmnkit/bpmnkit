@@ -206,3 +206,9 @@ depend on them; phase 3 emits against `api.rs`):
 - Interrupting boundaries abort the running step task (handler future dropped); the handler may have had
   side effects (at-least-once, as documented for crashes).
 - Feature `http` (axum) is added in phase 4 with `http.rs`; phase 1 ships no feature flags.
+- Implemented deltas: `Arg`/`Timer`/`Wait`/`MultiSpec` compare FEEL expressions by pointer (needed for
+  `Step: PartialEq`). An `Enter`/`Multi` token stays alive as owner of its child scope instance(s).
+  `Snapshot` is non-generic (nodes as JSON); a multi-instance activity in flight restarts from its node on
+  restore. Retry re-runs appear again in the trace. Output collections hold `null` for cancelled
+  instances. Known gap: a scope with partial parallel-join arrivals and no live tokens completes instead
+  of being reported stuck.

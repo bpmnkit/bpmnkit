@@ -1,4 +1,4 @@
-//! Scope instances: one per entered sub-process (and, in part B, per multi-instance item).
+//! Scope instances: one per entered sub-process and per multi-instance item.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,16 +9,15 @@ use crate::vars::Vars;
 pub(crate) const ROOT: u64 = 0;
 
 pub(crate) struct ScopeInst<N> {
-    /// Static scope this is an instance of (part B: multi-instance bodies, snapshots).
-    #[allow(dead_code)]
+    /// Static scope this is an instance of.
     pub def: ScopeId,
     pub parent: Option<u64>,
-    /// The activity in the parent scope that entered this instance. A token that entered a child
-    /// scope is consumed, so this is also where that token "is" for boundary and join checks.
+    /// The activity in the parent scope that entered this instance.
     pub owner: Option<N>,
+    /// The token of that activity. It stays alive (owning) while the instance runs, so the
+    /// activity's boundaries keep their arms and the continuation is kept with it.
+    pub owner_token: Option<u64>,
     pub vars: Vars,
-    /// Where the parent continues once this instance has no tokens left.
-    pub cont: Option<N>,
     pub tokens: BTreeSet<u64>,
     pub children: BTreeSet<u64>,
 }
@@ -34,8 +33,8 @@ impl<N: Copy> Scopes<N> {
             def: ScopeId::ROOT,
             parent: None,
             owner: None,
+            owner_token: None,
             vars,
-            cont: None,
             tokens: BTreeSet::new(),
             children: BTreeSet::new(),
         };
@@ -43,6 +42,44 @@ impl<N: Copy> Scopes<N> {
             map: BTreeMap::from([(ROOT, root)]),
             next: ROOT + 1,
         }
+    }
+
+    /// Rebuilds the tree from a snapshot; `tokens` and `children` are filled by the caller.
+    pub fn from_parts(instances: Vec<(u64, ScopeInst<N>)>, next: u64) -> Self {
+        let mut map: BTreeMap<u64, ScopeInst<N>> = instances.into_iter().collect();
+        let links: Vec<(u64, u64)> = map
+            .iter()
+            .filter_map(|(id, s)| s.parent.map(|p| (p, *id)))
+            .collect();
+        for (p, c) in links {
+            if let Some(p) = map.get_mut(&p) {
+                p.children.insert(c);
+            }
+        }
+        Scopes { map, next }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&u64, &ScopeInst<N>)> {
+        self.map.iter()
+    }
+
+    pub fn next_id(&self) -> u64 {
+        self.next
+    }
+
+    /// The child instances entered by `token` (several for a parallel multi-instance).
+    pub fn owned_by(&self, parent: u64, token: u64) -> Vec<u64> {
+        self.map.get(&parent).map_or_else(Vec::new, |p| {
+            p.children
+                .iter()
+                .copied()
+                .filter(|c| {
+                    self.map
+                        .get(c)
+                        .is_some_and(|c| c.owner_token == Some(token))
+                })
+                .collect()
+        })
     }
 
     pub fn get(&self, id: u64) -> Option<&ScopeInst<N>> {
@@ -53,7 +90,7 @@ impl<N: Copy> Scopes<N> {
         self.map.get_mut(&id)
     }
 
-    pub fn spawn_child(&mut self, parent: u64, def: ScopeId, owner: N, cont: Option<N>) -> u64 {
+    pub fn spawn_child(&mut self, parent: u64, def: ScopeId, owner: N, owner_token: u64) -> u64 {
         let id = self.next;
         self.next += 1;
         self.map.insert(
@@ -62,8 +99,8 @@ impl<N: Copy> Scopes<N> {
                 def,
                 parent: Some(parent),
                 owner: Some(owner),
+                owner_token: Some(owner_token),
                 vars: Vars::new(),
-                cont,
                 tokens: BTreeSet::new(),
                 children: BTreeSet::new(),
             },
