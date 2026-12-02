@@ -1,0 +1,10 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"diag-unsupported\")"
+---
+unsupported: cg: complexGateway
+unsupported: adhoc: adHocSubProcess
+unsupported: evsub: event sub-process
+unsupported: sig: signal event
+unsupported: cron: cron timer cycle
+unsupported: lst: execution/task listeners

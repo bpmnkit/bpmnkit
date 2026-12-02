@@ -1,0 +1,16 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"timer-catch\")"
+---
+process p name=Some("P") messages=[] decisions=[]
+  scope 0 parent=None owner=None start=[0]
+  start n0 None
+  n0 s scope=0 Pass
+    -> n1 cond=None default=false
+  n1 wait scope=0 CatchTimer(Duration(ExprId(0)))
+    -> n2 cond=None default=false
+  n2 until scope=0 CatchTimer(Date(ExprId(1)))
+    -> n3 cond=None default=false
+  n3 e scope=0 End
+  e0 lit "PT5S"
+  e1 feel "deadline"

@@ -1,0 +1,18 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"call-activity\")"
+---
+process main name=None messages=[] decisions=[]
+  scope 0 parent=None owner=None start=[0]
+  start n0 None
+  n0 s scope=0 Pass
+    -> n1 cond=None default=false
+  n1 call scope=0 Call { process_id: "child", propagate_all_child: false, propagate_all_parent: true }
+    -> n2 cond=None default=false
+  n2 e scope=0 End
+process child name=None messages=[] decisions=[]
+  scope 0 parent=None owner=None start=[0]
+  start n0 None
+  n0 cs scope=0 Pass
+    -> n1 cond=None default=false
+  n1 ce scope=0 End

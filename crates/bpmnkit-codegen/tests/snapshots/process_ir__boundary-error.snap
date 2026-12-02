@@ -1,0 +1,20 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"boundary-error\")"
+---
+process p name=Some("P") messages=[] decisions=[]
+  scope 0 parent=None owner=None start=[0]
+  start n0 None
+  n0 s scope=0 Pass
+    -> n1 cond=None default=false
+  n1 t scope=0 Job { ty: "risky", retries: None, headers: [] }
+    -> n4 cond=None default=false
+    boundary n2 Error { code: Some("E1") } interrupting=true
+    boundary n3 Error { code: None } interrupting=true
+  n2 be scope=0 Pass
+    -> n5 cond=None default=false
+  n3 ball scope=0 Pass
+    -> n6 cond=None default=false
+  n4 ok scope=0 End
+  n5 handled scope=0 End
+  n6 fail scope=0 ErrorEnd { code: "E1" }

@@ -1,0 +1,10 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"diag-invalid\")"
+---
+invalid: notype: missing zeebe:taskDefinition type
+invalid: rule: decision "missing" not found in the DMN files
+invalid: f2: invalid FEEL expression "((": FEEL parse error
+invalid: f3: flow out of a gateway with several outgoing flows needs a condition or must be the default flow
+invalid: f6: flow refers to unknown element "ghost"
+invalid: call: called process "nope" is not among the input files

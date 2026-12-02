@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="p" name="P" isExecutable="true">
+    <bpmn:startEvent id="s"/>
+    <bpmn:complexGateway id="cg"/>
+    <bpmn:adHocSubProcess id="adhoc"><bpmn:task id="at"/></bpmn:adHocSubProcess>
+    <bpmn:subProcess id="evsub" triggeredByEvent="true"><bpmn:startEvent id="es"><bpmn:signalEventDefinition/></bpmn:startEvent></bpmn:subProcess>
+    <bpmn:intermediateCatchEvent id="sig"><bpmn:signalEventDefinition/></bpmn:intermediateCatchEvent>
+    <bpmn:intermediateCatchEvent id="cron"><bpmn:timerEventDefinition><bpmn:timeCycle>0 9 * * *</bpmn:timeCycle></bpmn:timerEventDefinition></bpmn:intermediateCatchEvent>
+    <bpmn:serviceTask id="lst"><bpmn:extensionElements><zeebe:taskDefinition type="x"/><zeebe:executionListeners><zeebe:executionListener eventType="start" type="l"/></zeebe:executionListeners></bpmn:extensionElements></bpmn:serviceTask>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="cg"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="cg" targetRef="sig"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="sig" targetRef="cron"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="cron" targetRef="lst"/>
+    <bpmn:sequenceFlow id="f5" sourceRef="lst" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>

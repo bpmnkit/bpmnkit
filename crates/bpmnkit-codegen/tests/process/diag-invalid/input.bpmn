@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="p" name="P" isExecutable="true">
+    <bpmn:startEvent id="s"/>
+    <bpmn:exclusiveGateway id="x"/>
+    <bpmn:serviceTask id="notype"/>
+    <bpmn:task id="a"/>
+    <bpmn:callActivity id="call"><bpmn:extensionElements><zeebe:calledElement processId="nope"/></bpmn:extensionElements></bpmn:callActivity>
+    <bpmn:businessRuleTask id="rule"><bpmn:extensionElements><zeebe:calledDecision decisionId="missing" resultVariable="r"/></bpmn:extensionElements></bpmn:businessRuleTask>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="x"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="x" targetRef="a"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=((</bpmn:conditionExpression></bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f3" sourceRef="x" targetRef="notype"/>
+    <bpmn:sequenceFlow id="f4" sourceRef="notype" targetRef="call"/>
+    <bpmn:sequenceFlow id="f5" sourceRef="call" targetRef="rule"/>
+    <bpmn:sequenceFlow id="f6" sourceRef="rule" targetRef="ghost"/>
+    <bpmn:sequenceFlow id="f7" sourceRef="a" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>
