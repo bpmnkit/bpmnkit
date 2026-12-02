@@ -1,0 +1,17 @@
+//! Runtime for BPMN processes compiled to Rust by `bpmnkit compile`. Generated code implements
+//! [`Process`]; [`Instance`] drives its tokens. Not an engine: there is no process model here.
+
+pub mod api;
+mod boundary;
+mod job;
+mod join;
+mod multi;
+mod sched;
+mod scope;
+mod store;
+mod vars;
+mod wait;
+
+pub use api::*;
+pub use sched::{Instance, Status, UserTask};
+pub use store::{JsonFileStore, MemoryStore, Snapshot, Store};

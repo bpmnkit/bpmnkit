@@ -175,3 +175,34 @@ a second implementation would drift. Phase 4 adds a fast path through the public
 - A runtime crate is acceptable under "no engine": it holds scheduling primitives only, no process model.
 - New crate `bpmnkit-process-rt` follows `doc/rust-crates-release.md`; `tokio`/`axum` are the only new deps.
 - Multi-process files: every executable process is compiled; `--process <id>` picks the entry point.
+
+## 5. Phase 1 runtime: decisions (2026-12-02)
+
+Contract: `crates/bpmnkit-process-rt/src/api.rs`. Changes against plan.md's sketch (phase 2 does not
+depend on them; phase 3 emits against `api.rs`):
+
+- `Tables<N>` = `{ element_id: fn(N) -> &str, scopes: &[ScopeDef{start}], boundaries: &[Boundary], joins: &[JoinDef] }`.
+- `Wait` is const-constructible so `Race(&'static [(Wait, N)])` stays static: timer values, message names
+  and correlation keys are `Arg::Lit(&str) | Arg::Expr(&'static Expr)`, evaluated by the rt in the
+  token's scope when the wait starts. `Expr = LazyLock<bpmnkit_feel::Expression>`.
+- `Enter(scope, next)`/`Multi{body, next, ..}`: `next` is the continuation in the parent scope after the
+  child scope instance(s) complete. A multi-instance *task* is lowered to a body scope whose node returns
+  `End` (the rt has one MI mechanism, over scopes).
+- `Fault = Job(JobError) | Incident(String)`; `JobError = Fail{message, backoff} | Bpmn{code, message}`.
+  `Fail` re-runs the step (writes discarded) until `attempt == retries` (given by `cx.job(ty, retries)`),
+  default backoff 1 s doubling, capped 60 s. `Bpmn` behaves as `Step::Throw` from the node.
+- `Vars = serde_json::Map<String, Value>` (serialisable); FEEL contexts are built per evaluation.
+- Variable writes: `cx.set`/`cx.merge` propagate like Zeebe (nearest scope instance that defines the name,
+  else the root); `cx.set_local` writes the token's scope instance. Applied after the step returns.
+- Instance API (`sched.rs`): `Instance::new(Arc<P>, Vars)`, `run().await -> Status` runs until nothing is
+  runnable and no timer is pending (timers are awaited on tokio time, so `time::pause` tests are instant);
+  `Status = Completed | Terminated | Waiting | Failed(Fault)`. External input between runs:
+  `correlate(name, key, vars) -> bool` (no buffering: an unmatched message is dropped and returns false),
+  `complete_task(id, vars)`, `tasks()`. `snapshot()`/`Instance::restore(Arc<P>, Snapshot)`; timer deadlines
+  are stored as wall-clock millis derived from a (tokio `Instant`, `SystemTime`) base pair.
+- Trace: element id recorded when a token enters a node (`trace()`; `--trace` prints one per line).
+- Parallel join counts arrivals per (scope instance, join), not per incoming flow; two tokens on one flow in
+  a loop could fire a join early (same simplification as many engines; noted, not handled).
+- Interrupting boundaries abort the running step task (handler future dropped); the handler may have had
+  side effects (at-least-once, as documented for crashes).
+- Feature `http` (axum) is added in phase 4 with `http.rs`; phase 1 ships no feature flags.
