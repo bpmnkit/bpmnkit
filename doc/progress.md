@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-02 — pin-project-lite 0.2.19
+
+`pin-project-lite` 0.2.17 was yanked, which fails `cargo audit --deny warnings` in Conformance (Rust). Both lockfiles move to 0.2.19.
+
 ## 2026-12-01 — wasm: ed25519-dalek 3 (RUSTSEC-2026-0620)
 
 `wasm/crates/contract` moves to `ed25519-dalek` 3, which pulls `curve25519-dalek` 5.1 and clears RUSTSEC-2026-0620 (AVX-512 scalar multiplication bug in 4.x) that failed the Wasm workers audit step.

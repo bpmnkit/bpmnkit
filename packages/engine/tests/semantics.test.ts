@@ -1424,7 +1424,7 @@ describe("inclusive gateway join", () => {
 	it("fires when the last token that could reach it leaves by another path", async () => {
 		// b's token may still reach the join via `route`; once it ends at bEnd instead, the
 		// waiting join has nothing left to wait for and must fire on that token's removal.
-		const escape = `<bpmn:process id="p" isExecutable="true">
+		const leaves = `<bpmn:process id="p" isExecutable="true">
   <bpmn:startEvent id="start"/>
   <bpmn:inclusiveGateway id="fork"/>
   ${job("a", "a")}
@@ -1443,7 +1443,7 @@ describe("inclusive gateway join", () => {
   ${flow("f2", "join", "end")}
 </bpmn:process>`
 		let jobs: Job[] = []
-		const { instance, events } = run(escape, "p", {}, (engine) => {
+		const { instance, events } = run(leaves, "p", {}, (engine) => {
 			engine.registerJobWorker("a", (j) => j.complete())
 			jobs = holdJobs(engine, "b")
 		})
