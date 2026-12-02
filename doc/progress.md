@@ -6,7 +6,7 @@
 
 ## 2026-12-01 — Fly appliance for Wasm workers (M1/T1–T3)
 
-The builder's `/healthz` returns `ok <version>` (#345). `wasm/examples/fly/` adds a multi-stage `Dockerfile` and `start.sh` that run reebe, builder and host and exit when one dies (#346), and `fly.toml` plus `deploy.sh` that create the app, volume and secrets (ed25519 key and builder token) and deploy (#347). Not yet run against Fly; the smoke run is #348.
+The builder's `/healthz` returns `ok <version>` (#345). `wasm/examples/fly/` adds a multi-stage `Dockerfile` and `start.sh` that run reebe, builder and host and exit when one dies (#346), and `fly.toml` plus `deploy.sh` that create the app, volume and secrets (ed25519 key and builder token) and deploy (#347). Only the builder is public: reebe has no auth, so it stays private (the host uses 127.0.0.1; reach it with `fly proxy 8080`). Not yet run against Fly; the smoke run is #348.
 
 ## 2026-12-01 — engine: inclusive gateway join
 

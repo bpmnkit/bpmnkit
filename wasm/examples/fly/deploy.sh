@@ -14,12 +14,16 @@ VOLUME=$(sed -n 's/^ *source *= *"\(.*\)"/\1/p' "$CFG")
 command -v fly >/dev/null || { echo "install flyctl first: https://fly.io/docs/flyctl/install/" >&2; exit 1; }
 command -v openssl >/dev/null || { echo "openssl is needed to generate the signing key" >&2; exit 1; }
 
-fly apps list --json | grep -q "\"Name\": *\"$APP\"" || fly apps create "$APP"
+# Capture first: under pipefail, `fly … | grep -q` can fail with SIGPIPE when grep exits early.
+apps=$(fly apps list --json)
+grep -q "\"Name\": *\"$APP\"" <<<"$apps" || fly apps create "$APP"
 
-fly volumes list -a "$APP" --json | grep -q "\"name\": *\"$VOLUME\"" \
+volumes=$(fly volumes list -a "$APP" --json)
+grep -q "\"name\": *\"$VOLUME\"" <<<"$volumes" \
   || fly volumes create "$VOLUME" -a "$APP" -r "$REGION" -n 1 --size 10 --yes
 
-if ! fly secrets list -a "$APP" --json | grep -q BPMNKIT_BUILDER_TOKEN; then
+secrets=$(fly secrets list -a "$APP" --json)
+if ! grep -q BPMNKIT_BUILDER_TOKEN <<<"$secrets"; then
   # ed25519 as the builder expects it: 32-byte seed / public key as hex (last 32 bytes of the DER).
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
   openssl genpkey -algorithm ed25519 -outform DER -out "$tmp/k.der"

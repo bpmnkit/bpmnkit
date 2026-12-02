@@ -10,7 +10,7 @@ set -euo pipefail
 : "${BPMNKIT_TRUSTED_KEY:?set the BPMNKIT_TRUSTED_KEY secret (64 hex chars)}"
 
 DATA=${DATA_DIR:-/data}
-mkdir -p "$DATA/registry" "$DATA/target" "$DATA/work" "$DATA/reebe"
+mkdir -p "$DATA/registry" "$DATA/target" "$DATA/work"
 
 # Key files live on tmpfs-ish /run so the secrets never touch the volume.
 KEYS=$(mktemp -d /run/keys.XXXXXX)

@@ -1421,6 +1421,43 @@ describe("inclusive gateway join", () => {
 		expect(count(events, "end")).toBe(1)
 	})
 
+	it("fires when the last token that could reach it leaves by another path", async () => {
+		// b's token may still reach the join via `route`; once it ends at bEnd instead, the
+		// waiting join has nothing left to wait for and must fire on that token's removal.
+		const escape = `<bpmn:process id="p" isExecutable="true">
+  <bpmn:startEvent id="start"/>
+  <bpmn:inclusiveGateway id="fork"/>
+  ${job("a", "a")}
+  ${job("b", "b")}
+  <bpmn:exclusiveGateway id="route" default="rj"/>
+  <bpmn:inclusiveGateway id="join"/>
+  <bpmn:endEvent id="bEnd"/>
+  <bpmn:endEvent id="end"/>
+  ${flow("f1", "start", "fork")}
+  ${flow("fa", "fork", "a")}
+  ${flow("fb", "fork", "b")}
+  ${flow("ja", "a", "join")}
+  ${flow("br", "b", "route")}
+  ${flow("rj", "route", "join")}
+  ${flow("re", "route", "bEnd", "= escape")}
+  ${flow("f2", "join", "end")}
+</bpmn:process>`
+		let jobs: Job[] = []
+		const { instance, events } = run(escape, "p", {}, (engine) => {
+			engine.registerJobWorker("a", (j) => j.complete())
+			jobs = holdJobs(engine, "b")
+		})
+		await flush()
+		expect(instance.waitingJoins).toEqual(["join"])
+		jobs[0]?.complete({ escape: true })
+		await flush()
+		expect(entered(events)).toContain("bEnd")
+		expect(instance.waitingJoins).toEqual([])
+		expect(count(events, "join")).toBe(1)
+		expect(count(events, "end")).toBe(1)
+		expect(instance.state).toBe("completed")
+	})
+
 	it("joins inside a sub-process", async () => {
 		const nested = `<bpmn:process id="p" isExecutable="true">
   <bpmn:startEvent id="start"/>
