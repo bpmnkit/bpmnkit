@@ -83,8 +83,19 @@ pub enum Arg {
     Expr(&'static Expr),
 }
 
+/// Expressions compare by identity: they are `static`s and `Expression` has no equality.
+impl PartialEq for Arg {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Arg::Lit(a), Arg::Lit(b)) => a == b,
+            (Arg::Expr(a), Arg::Expr(b)) => std::ptr::eq(*a, *b),
+            _ => false,
+        }
+    }
+}
+
 /// Timer definitions. Values are ISO 8601 strings or FEEL temporal values.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Timer {
     /// `PT5M` or a FEEL duration.
     Duration(Arg),
@@ -95,16 +106,21 @@ pub enum Timer {
 }
 
 /// Something a token waits for.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Wait {
     Timer(Timer),
     /// Message subscription; `key: None` matches any correlation key.
-    Message { name: Arg, key: Option<Arg> },
+    Message {
+        name: Arg,
+        key: Option<Arg>,
+    },
     /// A user (or manual) task; completed through the instance API with result variables.
-    UserTask { name: &'static str },
+    UserTask {
+        name: &'static str,
+    },
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct MultiSpec<N: 'static> {
     /// Scope run once per item; its tokens start at its [`ScopeDef::start`].
     pub body: ScopeId,
@@ -118,6 +134,18 @@ pub struct MultiSpec<N: 'static> {
     pub completion: Option<&'static Expr>,
     /// Continuation once all (or enough) body instances completed.
     pub next: N,
+}
+
+impl<N: PartialEq> PartialEq for MultiSpec<N> {
+    fn eq(&self, other: &Self) -> bool {
+        self.body == other.body
+            && self.items == other.items
+            && self.sequential == other.sequential
+            && self.element == other.element
+            && self.output == other.output
+            && self.completion.map(std::ptr::from_ref) == other.completion.map(std::ptr::from_ref)
+            && self.next == other.next
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -163,7 +191,10 @@ pub struct Boundary<N: 'static> {
 #[derive(Debug, Clone, Copy)]
 pub enum Trigger {
     Timer(Timer),
-    Message { name: Arg, key: Option<Arg> },
+    Message {
+        name: Arg,
+        key: Option<Arg>,
+    },
     /// Error code; `None` catches every error. Always interrupting.
     Error(Option<&'static str>),
 }

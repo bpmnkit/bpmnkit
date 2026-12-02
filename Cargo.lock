@@ -608,6 +608,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bpmnkit-process-rt"
+version = "0.9.0"
+dependencies = [
+ "bpmnkit-feel",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "bpmnkit-profiles"
 version = "0.9.0"
 dependencies = [
