@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-03 — Studio: deploy to cloud, operate (bpmn-to-rust phase 15)
+
+`stores/cloud.ts` + `api/cloud.ts` (control-plane client, SSE build logs with `Last-Event-ID` resume, mock worker),
+Settings → Cloud, ModelDetail cloud panel (diagnostics, Deploy to cloud, build drawer, deployment row with
+rollback/stop/start, Start instance → InstanceDetail, mock-worker toggle), profile `cloud:<env>` in `api/client.ts`
+and `stores/cluster.ts`. Tests stub `fetch`.
+
 ## 2026-12-03 — BPMN → Rust: cloud flow design (browser → build → deploy → operate)
 
 New `doc/bpmn-to-rust/cloud.md`: decision (Cloudflare Worker control plane with D1/R2/Durable Objects, Fly Machine builder with a baked warm `target/`, native musl binary as one Fly app per process version behind `bpmnkit-gateway`, scale to zero with a timer wake alarm; Workers + Durable Objects runtime only as a spike), trade-offs, control-plane API, cost/latency estimates, open decisions. `plan.md` gains phases 9–17 with file ownership, test commands (local emulation only) and models. Design only: no code, no cloud resources; account inventory not done live.

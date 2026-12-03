@@ -1,8 +1,22 @@
+import { useCloudStore } from "../stores/cloud.js"
 import { useClusterStore } from "../stores/cluster.js"
+import { parseCloudProfile } from "./cloud.js"
 import { wasmRoute } from "./wasm-adapter.js"
 
+/** Profile `cloud:<env>` talks to the control plane (gateway at `/api/*`) with a bearer token. */
 export function getProxyUrl(): string {
+	const { activeProfile } = useClusterStore.getState()
+	if (parseCloudProfile(activeProfile) !== null) {
+		const { endpoint } = useCloudStore.getState()
+		if (endpoint) return endpoint.replace(/\/+$/, "")
+	}
 	return useClusterStore.getState().proxyUrl
+}
+
+function cloudAuth(): Record<string, string> {
+	if (parseCloudProfile(getActiveProfile()) === null) return {}
+	const { token } = useCloudStore.getState()
+	return token ? { authorization: `Bearer ${token}` } : {}
 }
 
 export function getActiveProfile(): string | null {
@@ -20,6 +34,7 @@ function buildHeaders(extra?: HeadersInit): Record<string, string> {
 	}
 	const profile = getActiveProfile()
 	if (profile) headers["x-profile"] = profile
+	Object.assign(headers, cloudAuth())
 
 	if (extra) {
 		const init = new Headers(extra)
@@ -64,6 +79,7 @@ export async function proxyPostMultipart<T = unknown>(path: string, form: FormDa
 	const headers: Record<string, string> = { accept: "application/json" }
 	const profile = getActiveProfile()
 	if (profile) headers["x-profile"] = profile
+	Object.assign(headers, cloudAuth())
 
 	const res = await fetch(url, { method: "POST", headers, body: form })
 	if (!res.ok) {

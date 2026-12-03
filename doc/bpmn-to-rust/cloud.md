@@ -217,3 +217,12 @@ InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes job
 4. **Secrets:** a Fly deploy token scoped to that org as a Worker secret (created by the user, never in the repo).
 5. **Tenancy:** single tenant is assumed. A public multi-user service changes the builder isolation and auth design.
 6. **Phase 17 spike** (Workers + Durable Objects runtime): run it or drop it.
+
+## Phase 15 notes (studio)
+
+- SSE uses `fetch` streaming, not `EventSource` (which cannot send the bearer header); resumes with `Last-Event-ID`.
+- Mock worker calls `/c8/:env/v2/jobs/activation` + `/jobs/:key/completion` directly: `@bpmnkit/worker-client` reads
+  `process.env` (Node only). Job types come from the last build's `jobTypes`.
+- `@bpmnkit/compile-wasm` is imported dynamically by computed specifier; expected export `diagnostics(xml) -> {severity, message, elementId?}[]`.
+- Start instance posts `/api/process-instances {bpmnProcessId, variables}` under `x-profile: cloud:<env>`.
+- Environment had unbuilt workspace packages, so full `turbo typecheck` could not run; new files typecheck clean, `tests/cloud.test.ts` passes.

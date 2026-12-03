@@ -41,6 +41,7 @@ import { Link, useLocation, useParams } from "wouter"
 import { useCreateProcessInstance, useDefinitions, useDeployProcess } from "../api/queries.js"
 import { queryClient } from "../api/queryClient.js"
 import { runScenarioWasm } from "../api/run-scenario-wasm.js"
+import { CloudDeploy } from "../components/cloud/CloudDeploy.js"
 import { Button } from "../components/ui/button.js"
 import {
 	DropdownMenu,
@@ -340,6 +341,18 @@ function StudioDeployPane({ modelId, getXml }: { modelId: string; getXml: () => 
 					)}
 				</div>
 			)}
+
+			<CloudDeploy
+				getXml={getXml}
+				dmns={
+					model
+						? getCompanionDmns(getXml() ?? "", models).map((d) => ({
+								name: d.fileName.replace(/\.dmn$/, ""),
+								xml: d.xml,
+							}))
+						: []
+				}
+			/>
 		</div>
 	)
 }
