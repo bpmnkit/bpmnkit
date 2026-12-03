@@ -240,3 +240,14 @@ InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes job
 - Search bodies: `{filter, page: {from, limit, after, before}, sort: [{field, order}]}`; cursors are base-10 offsets;
   `limit` default 100, max 10000. Results: `{items, page: {totalItems, startCursor, endCursor}}`
   (`bpmnkit_c8_types::search`), for the gateway's fan-out (phase 10).
+## Phase 10 notes (gateway)
+
+- The gateway HTTP client has no TLS. `BPMNKIT_BACKENDS_URL` must be `http://` (validated). The Worker is `https://`
+  public, so phase 13 must expose `/internal/backends` over plain http on a private path (Flycast/6PN) or a TLS client
+  must be added to the gateway later. Contract change for phase 13/16.
+- `BPMNKIT_BACKENDS_TOKEN`: bearer sent when pulling the list (not in the plan; the Worker needs auth on internal routes).
+  `BPMNKIT_REFRESH_SECS` sets the poll/refresh interval (cloud uses 2).
+- A pulled backend that disappears from the list is disabled, not removed (indices stay valid); `partitionId` in the
+  list is informational, routing uses each backend's `/_bpmnkit/meta`.
+- Idle short-circuit: all candidate backends idle → `200 {"jobs":[]}` without contacting any.
+- Search routes merge `items` and sum `page.totalItems`; no sorting/paging across backends.

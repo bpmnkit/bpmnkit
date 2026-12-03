@@ -10,6 +10,12 @@ pub struct Config {
     pub backends: Vec<String>,
     pub port: u16,
     pub refresh_secs: u64,
+    /// Bearer token required on every request except `GET /actuator/health`.
+    pub token: Option<String>,
+    /// Control-plane backend list, polled with ETag (`http://` only).
+    pub backends_url: Option<String>,
+    /// Bearer token sent to `backends_url`.
+    pub backends_token: Option<String>,
 }
 
 impl Default for Config {
@@ -18,6 +24,9 @@ impl Default for Config {
             backends: vec![],
             port: 8080,
             refresh_secs: 10,
+            token: None,
+            backends_url: None,
+            backends_token: None,
         }
     }
 }
@@ -44,6 +53,21 @@ impl Config {
         if let Some(list) = get("BPMNKIT_BACKENDS") {
             c.backends = list.split(',').map(str::to_string).collect();
         }
+        let nonempty = |k: &str| get(k).filter(|v| !v.is_empty());
+        if let Some(t) = nonempty("BPMNKIT_GATEWAY_TOKEN") {
+            c.token = Some(t);
+        }
+        if let Some(u) = nonempty("BPMNKIT_BACKENDS_URL") {
+            c.backends_url = Some(u);
+        }
+        if let Some(t) = nonempty("BPMNKIT_BACKENDS_TOKEN") {
+            c.backends_token = Some(t);
+        }
+        if let Some(s) = get("BPMNKIT_REFRESH_SECS") {
+            c.refresh_secs = s
+                .parse()
+                .map_err(|_| format!("bad BPMNKIT_REFRESH_SECS {s:?}"))?;
+        }
         if let Some(p) = get("PORT") {
             c.port = p.parse().map_err(|_| format!("bad PORT {p:?}"))?;
         }
@@ -59,8 +83,18 @@ impl Config {
     }
 
     fn validate(self) -> Result<Self, String> {
-        if self.backends.is_empty() {
-            return Err("no backends: set BPMNKIT_BACKENDS or backends in the TOML file".into());
+        if self.backends.is_empty() && self.backends_url.is_none() {
+            return Err(
+                "no backends: set BPMNKIT_BACKENDS, BPMNKIT_BACKENDS_URL or backends in the TOML file"
+                    .into(),
+            );
+        }
+        if let Some(u) = self
+            .backends_url
+            .as_ref()
+            .filter(|u| !u.starts_with("http://"))
+        {
+            return Err(format!("backends_url {u:?} must start with http://"));
         }
         if let Some(b) = self.backends.iter().find(|b| !b.starts_with("http://")) {
             return Err(format!("backend {b:?} must start with http://"));
@@ -89,5 +123,20 @@ mod tests {
         assert_eq!(c.port, 9000);
         assert!(Config::from_toml("port=1").is_err());
         assert!(Config::from_toml("backends=['https://a']").is_err());
+    }
+
+    #[test]
+    fn token_and_pull_url() {
+        let c = Config::from_env(|k| match k {
+            "BPMNKIT_BACKENDS_URL" => Some("http://cp/internal/backends".into()),
+            "BPMNKIT_GATEWAY_TOKEN" => Some("s3".into()),
+            "BPMNKIT_REFRESH_SECS" => Some("2".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert!(c.backends.is_empty());
+        assert_eq!(c.token.as_deref(), Some("s3"));
+        assert_eq!(c.refresh_secs, 2);
+        assert!(Config::from_toml("backends_url='https://x'").is_err());
     }
 }
