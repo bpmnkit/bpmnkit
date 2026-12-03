@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="p" name="P" isExecutable="true">
+    <bpmn:startEvent id="s"/>
+    <bpmn:serviceTask id="work" name="Work">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="do-work" retries="3"/>
+        <zeebe:taskHeaders><zeebe:header key="k" value="v"/></zeebe:taskHeaders>
+        <zeebe:ioMapping><zeebe:input source="=order.id" target="id"/><zeebe:input source="static" target="mode"/><zeebe:output source="=result" target="out"/></zeebe:ioMapping>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:manualTask id="manual"/>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="work"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="work" targetRef="manual"/>
+    <bpmn:sequenceFlow id="f3" sourceRef="manual" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>

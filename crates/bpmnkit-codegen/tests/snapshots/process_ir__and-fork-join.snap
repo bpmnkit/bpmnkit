@@ -1,0 +1,19 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"and-fork-join\")"
+---
+process p name=Some("P") messages=[] decisions=[]
+  scope 0 parent=None owner=None start=[0]
+  start n0 None
+  n0 s scope=0 Pass
+    -> n1 cond=None default=false
+  n1 fork scope=0 AndFork
+    -> n2 cond=None default=false
+    -> n3 cond=None default=false
+  n2 a scope=0 Pass
+    -> n4 cond=None default=false
+  n3 b scope=0 Pass
+    -> n4 cond=None default=false
+  n4 join scope=0 AndJoin { arity: 2 }
+    -> n5 cond=None default=false
+  n5 e scope=0 End

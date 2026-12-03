@@ -212,3 +212,14 @@ depend on them; phase 3 emits against `api.rs`):
   restore. Retry re-runs appear again in the trace. Output collections hold `null` for cancelled
   instances. Known gap: a scope with partial parallel-join arrivals and no live tokens completes instead
   of being reported stuck.
+## 6. Phase 2 lowering decisions (as built)
+
+- IR: `Start{node, kind: None|Timer|Message}`; boundary events get their own `Pass` node that `Boundary.node` points to; `Throw{ty,retries,headers}` covers send tasks and message throw/end events; `Timer` values live in the shared expression table; `Call` carries propagate flags. IR derives `Debug, Clone, PartialEq` only (no `Serialize`).
+- Exclusive gateway with several incoming flows is one `Xor` (implicit merge). Parallel/inclusive mixed gateways split into a join and a `<id>#fork` node. A single-flow gateway is `Pass`.
+- Conditions only on flows leaving exclusive/inclusive gateways, FEEL only (`=` prefix); a gateway with >1 outgoing needs a condition or the default flow. Other expressions (ioMapping sources, timers, correlation keys) may be literals; script/MI/condition must be FEEL.
+- `OrJoin.upstream` = nodes backward-reachable from the join's incoming flows within the scope; a boundary node counts its host as predecessor.
+- Timer cycle literal must start with `R`, else Unsupported (cron). Dynamic (`=expr`) message names and job types: Unsupported. Message catch/receive/boundary need a correlation key.
+- Error codes are recorded, not resolved against boundaries (runtime fault if unhandled); error boundary without code is catch-all.
+- Business rule: `calledDecision` → `Decision` (checked by `id="…"` substring when DMN given), else `taskDefinition` → `Job`. Script task needs `zeebe:script` (or `taskDefinition` → `Job`).
+- Unsupported: compensation, transaction, ad-hoc/event sub-process, complex gateway, conditional/signal/escalation/link events, multiple event definitions, listeners. Flows touching unsupported elements are dropped so one problem is one diagnostic.
+- Multi-instance needs `zeebe:loopCharacteristics inputCollection`; `loopCardinality` and non-MI loops are ignored/unsupported.

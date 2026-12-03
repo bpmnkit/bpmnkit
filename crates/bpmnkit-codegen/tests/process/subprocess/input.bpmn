@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="p" name="P" isExecutable="true">
+    <bpmn:startEvent id="s"/>
+    <bpmn:subProcess id="sub">
+      <bpmn:startEvent id="ss"/><bpmn:task id="inner"/><bpmn:endEvent id="se"/>
+    <bpmn:sequenceFlow id="g1" sourceRef="ss" targetRef="inner"/>
+    <bpmn:sequenceFlow id="g2" sourceRef="inner" targetRef="se"/>
+    </bpmn:subProcess>
+    <bpmn:endEvent id="e"/>
+    <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="sub"/>
+    <bpmn:sequenceFlow id="f2" sourceRef="sub" targetRef="e"/>
+  </bpmn:process>
+</bpmn:definitions>
