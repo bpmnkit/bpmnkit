@@ -1,14 +1,9 @@
 {
-  "status": "completed",
-  "trace": [
-    "s",
-    "pay",
-    "recv",
-    "e"
-  ],
-  "vars": {
-    "orderId": "7",
-    "paid": true,
-    "received": true
-  }
+	"status": "completed",
+	"trace": ["s", "pay", "recv", "e"],
+	"vars": {
+		"orderId": "7",
+		"paid": true,
+		"received": true
+	}
 }

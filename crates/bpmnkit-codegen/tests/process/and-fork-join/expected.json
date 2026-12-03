@@ -1,13 +1,5 @@
 {
-  "status": "completed",
-  "trace": [
-    "s",
-    "fork",
-    "a",
-    "b",
-    "join",
-    "join",
-    "e"
-  ],
-  "vars": {}
+	"status": "completed",
+	"trace": ["s", "fork", "a", "b", "join", "join", "e"],
+	"vars": {}
 }

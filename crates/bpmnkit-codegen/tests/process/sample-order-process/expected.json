@@ -1,19 +1,11 @@
 {
-  "status": "completed",
-  "trace": [
-    "start",
-    "validate",
-    "gw-check",
-    "process",
-    "gw-merge",
-    "notify",
-    "end"
-  ],
-  "vars": {
-    "notified": "processed",
-    "orderId": 1,
-    "outcome": "processed",
-    "valid": true,
-    "validated": true
-  }
+	"status": "completed",
+	"trace": ["start", "validate", "gw-check", "process", "gw-merge", "notify", "end"],
+	"vars": {
+		"notified": "processed",
+		"orderId": 1,
+		"outcome": "processed",
+		"valid": true,
+		"validated": true
+	}
 }

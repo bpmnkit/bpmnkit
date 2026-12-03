@@ -1,11 +1,7 @@
 {
-  "status": "completed",
-  "trace": [
-    "s",
-    "ut",
-    "e"
-  ],
-  "vars": {
-    "doubled": 42
-  }
+	"status": "completed",
+	"trace": ["s", "ut", "e"],
+	"vars": {
+		"doubled": 42
+	}
 }

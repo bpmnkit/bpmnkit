@@ -1,12 +1,8 @@
 {
-  "status": "completed",
-  "trace": [
-    "s",
-    "pay",
-    "e"
-  ],
-  "vars": {
-    "isPaid": true,
-    "orderId": "7"
-  }
+	"status": "completed",
+	"trace": ["s", "pay", "e"],
+	"vars": {
+		"isPaid": true,
+		"orderId": "7"
+	}
 }

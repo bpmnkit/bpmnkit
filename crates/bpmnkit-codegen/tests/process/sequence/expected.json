@@ -1,15 +1,10 @@
 {
-  "status": "completed",
-  "trace": [
-    "s",
-    "work",
-    "manual",
-    "e"
-  ],
-  "vars": {
-    "order": {
-      "id": 7
-    },
-    "out": "7-\"static\"-1"
-  }
+	"status": "completed",
+	"trace": ["s", "work", "manual", "e"],
+	"vars": {
+		"order": {
+			"id": 7
+		},
+		"out": "7-\"static\"-1"
+	}
 }

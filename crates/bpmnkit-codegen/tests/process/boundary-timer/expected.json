@@ -1,11 +1,7 @@
 {
-  "status": "completed",
-  "trace": [
-    "s",
-    "u",
-    "e"
-  ],
-  "vars": {
-    "ok": true
-  }
+	"status": "completed",
+	"trace": ["s", "u", "e"],
+	"vars": {
+		"ok": true
+	}
 }

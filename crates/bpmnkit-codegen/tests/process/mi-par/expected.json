@@ -1,26 +1,8 @@
 {
-  "status": "completed",
-  "trace": [
-    "s",
-    "sub",
-    "ss",
-    "ss",
-    "ss",
-    "se",
-    "se",
-    "se",
-    "e"
-  ],
-  "vars": {
-    "items": [
-      1,
-      2,
-      3
-    ],
-    "results": [
-      null,
-      null,
-      null
-    ]
-  }
+	"status": "completed",
+	"trace": ["s", "sub", "ss", "ss", "ss", "se", "se", "se", "e"],
+	"vars": {
+		"items": [1, 2, 3],
+		"results": [null, null, null]
+	}
 }

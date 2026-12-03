@@ -1,16 +1,9 @@
 {
-  "status": "completed",
-  "trace": [
-    "s",
-    "sub",
-    "ss",
-    "calc",
-    "se",
-    "e"
-  ],
-  "vars": {
-    "inner": 8,
-    "result": 9,
-    "x": 4
-  }
+	"status": "completed",
+	"trace": ["s", "sub", "ss", "calc", "se", "e"],
+	"vars": {
+		"inner": 8,
+		"result": 9,
+		"x": 4
+	}
 }
