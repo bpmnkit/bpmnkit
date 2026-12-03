@@ -1,0 +1,43 @@
+//! `bpmnkit-gateway`: one Camunda 8 REST v2 endpoint in front of several compiled BPMN apps.
+//! See `doc/bpmn-to-rust/speed-and-deploy.md` §3.3.
+
+mod backend;
+pub mod config;
+mod key;
+mod problem;
+mod routes;
+
+pub use backend::{Backends, Meta};
+pub use config::Config;
+pub use routes::{router, State};
+
+use std::sync::Arc;
+
+/// Build the shared state and fetch every backend's meta once.
+pub async fn init(cfg: &Config) -> State {
+    let backends = Arc::new(Backends::new(&cfg.backends));
+    backends.refresh().await;
+    backends
+}
+
+/// Keep metadata fresh; new backends or process versions appear without a gateway restart.
+pub fn spawn_refresh(state: State, every: std::time::Duration) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(every).await;
+            state.refresh().await;
+        }
+    });
+}
+
+pub async fn serve(cfg: Config) -> std::io::Result<()> {
+    let state = init(&cfg).await;
+    spawn_refresh(state.clone(), cfg.refresh());
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
+    eprintln!(
+        "bpmnkit-gateway on :{} -> {} backends",
+        cfg.port,
+        cfg.backends.len()
+    );
+    axum::serve(listener, router(state)).await
+}

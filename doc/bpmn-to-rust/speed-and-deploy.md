@@ -140,3 +140,15 @@ Runtime changes this needs:
 
 Assumptions: Linux x86_64 first; C8 client compatibility means `packages/worker-client`,
 `crates/bpmnkit-worker` (REST), `@bpmnkit/api` and the generated CLI commands; gRPC is out of scope.
+
+## 4. Phase 6 gateway: implementation notes (2026-12-03)
+
+`crates/bpmnkit-gateway` (`publish = false`). Env: `BPMNKIT_BACKENDS` (comma list, `http://` only), or `BPMNKIT_GATEWAY_CONFIG` TOML (`backends`, `port`, `refresh_secs`); `PORT` (8080). Assumptions:
+
+- Backend meta is `GET /_bpmnkit/meta` → `{"processIds":[],"jobTypes":[],"messageNames":[],"partitionId":1}` (camelCase; phase 5 must serve exactly this). Refreshed every `refresh_secs` (10) and once on a routing miss; a backend that stops answering drops out of routing.
+- Instance creation: `processDefinitionId` or `bpmnProcessId`, round-robin over backends advertising it. Deployments: process ids are byte-scanned from the multipart body (`process … id="x"`), sent to every matching backend, first 2xx wins.
+- `/v2/{process-instances,jobs,user-tasks}/{key}/…`: partition = `key >> 51` (own decode in `key.rs`). Non-numeric key → 400, unknown partition → 404.
+- Job activation: concurrent to every backend advertising the type, each asked for the full `maxJobsToActivate`; merged and truncated. Surplus jobs are not returned and become activatable again at their job timeout (no per-backend splitting; keeps latency of the slowest long poll only).
+- Messages: fan-out to backends advertising the name, first 2xx wins. `POST /v2/user-tasks/search` and `/v2/process-instances/search`: fan-out, `items` concatenated, `totalItems` summed (client paging/sorting is not re-applied across backends).
+- `/v2/topology`: brokers concatenated from reachable backends. `/actuator/health`: 200 `UP` if any backend answers meta, else 503. Unknown route/process/partition: 404 `ProblemDetail`; unreachable backend: 503.
+- Only `content-type`, `authorization`, `accept` are forwarded; bodies are buffered (32 MB cap). Plain HTTP to backends, no TLS, no auth of its own.

@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — BPMN → Rust, phase 6: `bpmnkit-gateway`
+
+New crate `crates/bpmnkit-gateway` (axum + hyper-util client): one Camunda 8 REST v2 endpoint in front of several compiled apps. Config by `BPMNKIT_BACKENDS` or TOML; meta discovery from `GET /_bpmnkit/meta` with periodic refresh; routing by process id (instance creation round-robin, deployments), by key partition (`key >> 51`), fan-out for job activation, messages and user-task/process-instance search; aggregate `/v2/topology`, `/actuator/health`; `ProblemDetail` errors. Tested against stub backends on ephemeral ports. Assumptions in `speed-and-deploy.md` §4.
+
 ## 2026-12-03 — BPMN → Rust: speed measurements and deployment design
 
 `doc/bpmn-to-rust/speed-and-deploy.md`: measurements on generated crates (`compile` 7 ms; cold debug build 19.8 s with `--http`, 3.5 s with a shared target dir, incremental 0.6 s; release 32.8 s, 6.3 MB stripped), speed decisions (shared `CARGO_TARGET_DIR`, emitted `Cargo.lock` + profiles, `compile --run/--build/--release/--watch`) with targets, and the deployment architecture: static musl binary / scratch image per process definition serving a Camunda 8 REST v2 subset (replacing the bespoke `http` API; DTOs shared with reebe via `bpmnkit-c8-types`), external jobs through `/v2/jobs/activation`, `bpmnkit-gateway` routing by process id and key partition, scaling by partitions. `plan.md` gains phases 5–8 with file ownership. Docs only, no code.
