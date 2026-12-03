@@ -84,8 +84,9 @@ function main() {
 		results.compile = Math.min(...Array.from({ length: 5 }, () => run(bin, [...base(files.a), "--out", join(work, "gen")], { env }).secs))
 		results.first = run(bin, [...base(files.a), "--build"], { env, cwd: work }).secs
 		results.second = run(bin, [...base(files.b), "--build"], { env, cwd: work }).secs
-		// Edit → running: change a service task type, then run the (fast-exiting) binary.
-		writeFileSync(files.a, xml.replace(/type="([^"]+)"/, 'type="$1-edited"'))
+		// Edit → running: change a gateway condition (regenerates process.rs; the kept handlers.rs
+		// still matches), then run the fast-exiting binary.
+		writeFileSync(files.a, xml.replace(">=valid<", ">=valid = true<"))
 		results.edit = run(bin, [...base(files.a), "--run"], { env, cwd: work, allowFail: true }).secs
 		results.noop = Math.min(...Array.from({ length: 3 }, () => run(bin, [...base(files.a), "--run"], { env, cwd: work, allowFail: true }).secs))
 		if (!process.argv.includes("--skip-musl")) {
