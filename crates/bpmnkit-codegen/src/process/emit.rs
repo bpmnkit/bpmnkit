@@ -53,6 +53,11 @@ pub fn emit(
     );
     let mut files = vec![
         GenFile::generated("Cargo.toml", manifest(p, &g, opts)),
+        // Once-only: cargo prunes and rewrites it on build, so it must not count as drift.
+        GenFile::once(
+            "Cargo.lock",
+            LOCK_TEMPLATE.replace("{{NAME}}", &crate_name(&p.id)),
+        ),
         GenFile::generated(
             "src/main.rs",
             pretty(
@@ -138,6 +143,10 @@ fn crate_name(id: &str) -> String {
     upper_snake(id).to_ascii_lowercase().replace('_', "-")
 }
 
+/// Pinned third-party versions, so the first build is offline-capable and every generated project
+/// resolves the same dependencies (which lets them share one target dir).
+const LOCK_TEMPLATE: &str = include_str!("templates/Cargo.lock");
+
 fn manifest(p: &ProcessIr, g: &Gen<'_>, opts: &ProcessOptions) -> String {
     let dep = |name: &str, extra: &str| match &opts.rt_path {
         Some(root) => format!(
@@ -167,6 +176,9 @@ fn manifest(p: &ProcessIr, g: &Gen<'_>, opts: &ProcessOptions) -> String {
         s.push_str(&dep("bpmnkit-dmn", ""));
     }
     s.push_str("tokio = { version = \"1\", features = [\"macros\", \"rt\"] }\n");
+    // Line tables keep backtraces useful at a quarter of the debug binary; thin LTO avoids fat-LTO time.
+    s.push_str("\n[profile.dev]\ndebug = \"line-tables-only\"\n");
+    s.push_str("\n[profile.release]\nstrip = true\nlto = \"thin\"\n");
     // Standalone: never part of a parent workspace.
     s.push_str("\n[workspace]\n");
     s
