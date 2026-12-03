@@ -11,16 +11,11 @@ Where: `[laptop]` your shell at the repo root unless noted; `[CF dash]` Cloudfla
   `bkb_` token as Bearer to `POST /build`; the builder (`crates/bpmnkit-build-agent/src/lib.rs`) accepts only its static
   `BPMNKIT_BUILD_TOKEN`, uploads with that value, ignores `upload_token`, and never checks `BUILDER_TOKEN`. Expect
   `builder returned HTTP 401`. Needs a code fix; not in this runbook.
-- **B2 Reachability (open, needs your decision).** Flycast addresses (`<app>.flycast`) are private, so the Worker cannot
-  reach runners (deploy health, Waker, `url`). The gateway's backend pull must be `http://` (validated in
-  `crates/bpmnkit-gateway/src/config.rs`), but the Worker is HTTPS only.
-  - **Option 1 (recommended):** one small public Fly app `bk-relay` with a bearer check. Fly's edge gives TLS.
-    `https://bk-relay.fly.dev/r/<app>/…` forwards Worker→runner to `http://<app>.flycast:8080`. Over 6PN,
-    `http://bk-relay.internal:8080/internal/backends` forwards the gateway pull to the Worker. Runners and the gateway
-    stay private. Cost: one more app. Needs: a proxy written (not in repo) and the `deploy/ops.ts` URL mapping changed.
-  - **Option 2:** give `bpmnkit-gateway` a TLS client so it pulls `https://<worker>/internal/backends` directly, and route
-    runner calls through the gateway (new admin route). No extra app, but two Rust changes and a new contract.
-  - Status: **UNRESOLVED. Needs your choice.** Option 1 is recommended. Until chosen, deploys will fail at health.
+- **B2 Reachability (resolved).** The per-env gateway `bk-<env>-gateway` is the only public Fly app: Fly TLS
+  (`https://bk-<env>-gateway.fly.dev`), and every request except `GET /actuator/health` needs `Authorization: Bearer <GATEWAY_TOKEN>`.
+  Process apps stay private (Flycast). The Worker never contacts Flycast: deploy health checks and Waker polls use the gateway
+  pass-through `ANY <gateway_url>/_bpmnkit/backends/<app>/<path>`. The gateway pulls `/internal/backends` over https. No relay app.
+  Set the env's `gatewayUrl` before the first deploy (§6).
 - **B3 Gateway image.** `tools/cloud/fly.gateway.toml` names `registry.fly.io/bk-gateway:latest`, but nothing in
   `tools/cloud` builds it. Use the `gateway` target of `tools/compiled-showcase/Dockerfile` (§4.5).
 - **B4 Access vs. machine callers.** If Access covers the whole host, builder, runner and gateway callers of
@@ -115,11 +110,12 @@ Run the `docker` steps from the repo root.
 6. `[fly]` Gateway secrets. `GATEWAY_TOKEN` is the value from §1.6:
    ```
    fly secrets set --app bk-default-gateway BPMNKIT_GATEWAY_TOKEN=$GATEWAY_TOKEN BPMNKIT_BACKENDS_TOKEN=$GATEWAY_TOKEN
-   fly secrets set --app bk-default-gateway BPMNKIT_BACKENDS_URL='http://bk-relay.internal:8080/internal/backends?env=default'
+   fly secrets set --app bk-default-gateway BPMNKIT_BACKENDS_URL='https://<worker-host>/internal/backends?env=default'
    ```
-   The `BPMNKIT_BACKENDS_URL` value is the Option 1 placeholder from B2. Change it after the decision.
+   `<worker-host>` is the Worker's public origin (`$WORKER`, §2).
 7. `[fly]` `fly deploy --app bk-default-gateway --config ~/bk-cloud/fly.gateway.toml --image registry.fly.io/bk-gateway:v1`
-8. `[curl]` `curl -s https://bk-default-gateway.fly.dev/actuator/health` (open route, no token).
+8. `[curl]` `curl -s https://bk-default-gateway.fly.dev/actuator/health` (open route, no token). Then set the env's
+   gateway in §6 before any deploy.
 
 ## 5. First token bootstrap
 
@@ -137,7 +133,8 @@ Store the returned secrets as `BK_ADMIN`, `BK_BUILD`, `BK_DEPLOY`, `BK_C8`. Then
 
 ## 6. Environment
 
-`[curl]` Set the gateway for env `default`:
+`[curl]` Set the gateway for env `default`. Required before the first deploy: without `gatewayUrl` a deploy fails with
+`environment default has no gateway`.
 
 ```
 curl -s -X PUT $WORKER/envs/default -H "authorization: Bearer $BK_ADMIN" -H 'content-type: application/json' \
@@ -150,7 +147,7 @@ curl -s -X PUT $WORKER/envs/default -H "authorization: Bearer $BK_ADMIN" -H 'con
    `curl -s -X POST $WORKER/builds -H "authorization: Bearer $BK_BUILD" -F bpmn=@tools/compiled-showcase/order.bpmn -F profile=cloud`
    Poll `[curl]` `curl -s -H "authorization: Bearer $BK_BUILD" $WORKER/builds/<id>` until `succeeded` or `failed`. Logs:
    `curl -N -H "authorization: Bearer $BK_BUILD" "$WORKER/builds/<id>/logs"`.
-2. `[curl]` Deploy (expected to fail at the health check until B2 is fixed):
+2. `[curl]` Deploy (needs the §6 gateway set first):
    `curl -s -X POST $WORKER/deployments -H "authorization: Bearer $BK_DEPLOY" -H 'content-type: application/json' -d '{"buildId":"<id>","env":"default"}'`
    Poll `GET /deployments/<did>` until `active`.
 3. `[curl]` Gateway through the Worker: `curl -s -H "authorization: Bearer $BK_C8" -H "x-profile: cloud:default" $WORKER/api/topology`.
@@ -171,10 +168,9 @@ curl -s -X PUT $WORKER/envs/default -H "authorization: Bearer $BK_ADMIN" -H 'con
 
 - Cloudflare: Workers Paid about $5/month; Access free up to 50 users. Fly: builder stopped about $0.30/month
   (under $0.01 per build); gateway about $2/month if always on; each process app about $2/month always on
-  (or $0.20–0.50 when mostly stopped); relay (B2 Option 1) about $2/month. Set spend alerts on both accounts.
+  (or $0.20–0.50 when mostly stopped). Set spend alerts on both accounts.
 
 ## 10. Decisions needed from you
 
-- B2 relay option (1 or 2). Blocks deploys.
 - Domain, Access emails, Fly org and region, spend approval (cloud.md §8.1–8.3). Phase 17 spike: run or drop (§8.6).
 - B1 code fix landed before §7.

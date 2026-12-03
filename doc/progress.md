@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — Cloud: gateway is the only public Fly app
+
+Gateway is the only public Fly app per env; the Worker reaches process apps via gateway pass-through `/_bpmnkit/backends/<app>/…`; gateway pulls `/internal/backends` over https (rustls); `BACKENDS` binding removed; e2e routes the fake Flycast relay behind the gateway.
+
 ## 2026-12-03 — cloud e2e: wasm step runs; flaky artifact test
 
 `tools/cloud/e2e-steps.mjs` hands the compile-wasm module bytes to `loadCompiler` (Node's `fetch` cannot read `file://`); the step was skipped where the package was not built. `bpmnkit-cli` `artifact` test server reads the whole request before replying (closing with unread bytes reset the connection).

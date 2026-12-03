@@ -1,4 +1,6 @@
-# Template, not applied: one gateway per environment (bk-<env>-gateway), reached only by the control plane.
+# Template, not applied: one gateway per environment (bk-<env>-gateway), the only public Fly app of an env.
+# Fly terminates TLS; every request except GET /actuator/health needs Authorization: Bearer <BPMNKIT_GATEWAY_TOKEN>.
+# Process apps stay private and are reached over Flycast.
 app = "bk-ENV-gateway"
 primary_region = "fra"
 
@@ -7,8 +9,9 @@ primary_region = "fra"
 
 [env]
   PORT = "8080"
-  # Pulled with ETag; the control plane serves the backend list.
+  # Pulled with ETag over https (rustls); the control plane serves the backend list.
   BPMNKIT_BACKENDS_URL = "https://<control-plane>/internal/backends?env=ENV"
+  # BPMNKIT_FLYCAST_TEMPLATE defaults to "http://{app}.flycast:8080"; no need to set it.
   # BPMNKIT_GATEWAY_TOKEN (the service token the Worker sends) is a Fly secret.
 
 [http_service]

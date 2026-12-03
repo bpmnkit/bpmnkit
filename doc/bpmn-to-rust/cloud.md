@@ -244,7 +244,7 @@ InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes job
 
 - The gateway HTTP client has no TLS. `BPMNKIT_BACKENDS_URL` must be `http://` (validated). The Worker is `https://`
   public, so phase 13 must expose `/internal/backends` over plain http on a private path (Flycast/6PN) or a TLS client
-  must be added to the gateway later. Contract change for phase 13/16.
+  must be added to the gateway later. Contract change for phase 13/16. Now https via rustls (phase 16 follow-up).
 - `BPMNKIT_BACKENDS_TOKEN`: bearer sent when pulling the list (not in the plan; the Worker needs auth on internal routes).
   `BPMNKIT_REFRESH_SECS` sets the poll/refresh interval (cloud uses 2).
 - A pulled backend that disappears from the list is disabled, not removed (indices stay valid); `partitionId` in the
@@ -337,10 +337,11 @@ Decisions taken without asking, per the phase rules:
   success; `deleteApp`/cleanup treat 404 as gone. `vmGuest` sizes: shared-1x 256 MB, shared-2x 512 MB, performance
   1x/2x/4x 2/4/8 GB. `FakeFly` (in `src`, usable for local dev) backs every test. `Deps.fly` overrides the client;
   without it and without `FLY_API_TOKEN` deploy routes answer 503; `FLY_ORG` defaults to `personal`.
-- **Reachability (open for phase 16):** the Worker reaches a deployment's `url` (`http://<app>.flycast:8080`) and the
-  gateway's `gateway_url` through `env.BACKENDS` / `env.GATEWAY` (Fetchers, stubbed in tests) or global `fetch`.
-  Flycast is private to Fly and the gateway pulls `/internal/backends` over plain http (phase 10), so production
-  needs a public TLS path or a relay; not solved here.
+- **Reachability (resolved in phase 16):** the gateway is the only public Fly app per env (Fly TLS, bearer
+  `GATEWAY_TOKEN` except `/actuator/health`); process apps stay on Flycast. The Worker never contacts Flycast:
+  deploy health and Waker `/_bpmnkit/meta` go through the gateway pass-through
+  `ANY <gateway_url>/_bpmnkit/backends/<app>/<path>` (forwarded to `BPMNKIT_FLYCAST_TEMPLATE`). `BACKENDS` binding removed.
+  The gateway pulls `/internal/backends` over https. No relay app.
 - **C8 proxy:** `/api/<rest>` (`x-profile: cloud:<env>`, `[a-z0-9-]{1,32}`) and `/c8/:env/v2/<rest>` → `<gateway_url>/v2/<rest>`;
   scope `c8:<env>`; incoming auth/cookies/Access headers dropped, `GATEWAY_TOKEN` sent as bearer; bodies streamed both
   ways, no redirects followed; upstream CORS headers dropped. Unknown env 404, no gateway 503, fetch failure 502.
@@ -368,8 +369,9 @@ Decisions taken without asking, per the phase rules:
 Decisions taken without asking:
 
 - **Emulation boundary:** only Fly is faked (`tools/cloud/fake-fly.mjs`: Machines REST v1 + GraphQL `allocateIpAddress`; machine create/start spawns the real `bpmnkit-runner` with the machine's env; `/_flycast/<app>/*` is a reverse proxy that autostarts a stopped machine). Worker (`wrangler dev --local`), build agent, native CLI, runner and gateway are real. The build uses the host target, not musl (`BPMNKIT_BUILD_TARGET=host`).
-- **New env knobs (defaults unchanged):** `FLY_API_URL`, `FLY_GRAPHQL_URL`, `FLYCAST_URL_TEMPLATE` (Worker); `BPMNKIT_BUILD_TARGET` (agent); `BPMNKIT_RT_PATH` (CLI).
+- **New env knobs (defaults unchanged):** `FLY_API_URL`, `FLY_GRAPHQL_URL`, `FLYCAST_URL_TEMPLATE` (Worker; now only shapes the stored deployment `url` that the gateway dials); `BPMNKIT_FLYCAST_TEMPLATE` (gateway pass-through target, default `http://{app}.flycast:8080`); `BPMNKIT_BUILD_TARGET` (agent); `BPMNKIT_RT_PATH` (CLI).
 - **Run:** `tools/cloud/e2e.sh` (steps in `e2e-steps.mjs`). Cold runs also compile the generated crate's deps. CI: `cloud-e2e.yml`.
 - **Integration bugs** found and fixed with regression tests: `phase16-bugs.md`.
-- **Not verifiable locally, left open:** Flycast reachability from the Worker and the plain-http `/internal/backends` pull (needs a public TLS relay, user decision, runbook §0/§10); Fly autostop timing; musl; Access JWTs; the wasm check (skipped when `compile-wasm` is unbuilt); the real limits/costs of §6 (confirm in the real account). Gateway may route a new instance to a draining backend for up to one refresh interval.
+- **Reachability (resolved):** the gateway `bk-<env>-gateway` is the one public Fly app per env (Fly TLS, bearer token, health exempt). Process apps are private (Flycast). The Worker reaches runners only through the gateway pass-through `/_bpmnkit/backends/<app>/…` and the gateway pulls `/internal/backends` over https (rustls). No relay app; `BACKENDS` binding removed. Deploys need the env's `gatewayUrl` set first (runbook §6).
+- **Not verifiable locally, left open:** Fly autostop timing; musl; Access JWTs; the real limits/costs of §6 (confirm in the real account). Gateway may route a new instance to a draining backend for up to one refresh interval.
 - **Runbook:** `cloud-runbook.md` lists the commands the user runs (Fly org/apps, images, `wrangler deploy`, secrets, Access). Nothing was applied.
