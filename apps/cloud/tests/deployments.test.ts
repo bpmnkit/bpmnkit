@@ -279,6 +279,29 @@ describe("POST /deployments: in-place swap", () => {
 		expect((await call("/deployments?env=default")).status).toBe(200)
 	})
 
+	it("points ARTIFACT_URL at the new artifact and lets the token fetch it while the machine restarts", async () => {
+		// Regression (phase 16): the swap changed ARTIFACT_SHA only, so the restarted runner fetched the old
+		// URL (sha mismatch), and the token was refused the new artifact until the row was updated afterwards.
+		await seedBuild(env, { id: "b1", definitionHash: "same" })
+		const b2 = await seedBuild(env, { id: "b2", definitionHash: "same" })
+		await deploy("b1")
+		const token = machineEnv().ARTIFACT_TOKEN as string
+		const original = fly.updateMachine.bind(fly)
+		let status = 0
+		fly.updateMachine = async (a, id, config) => {
+			const dl = await call(
+				`/internal/artifacts/${b2.sha}`,
+				{},
+				{ authorization: `Bearer ${token}` },
+			)
+			status = dl.status
+			return original(a, id, config)
+		}
+		await deploy("b2")
+		expect(status).toBe(200)
+		expect(machineEnv().ARTIFACT_URL).toBe(`http://cloud.test/internal/artifacts/${b2.sha}`)
+	})
+
 	it("keeps the old artifact and records an error when the swap fails its health check", async () => {
 		const b1 = await seedBuild(env, { id: "b1", definitionHash: "same" })
 		await seedBuild(env, { id: "b2", definitionHash: "same" })
@@ -289,6 +312,13 @@ describe("POST /deployments: in-place swap", () => {
 		expect(d).toMatchObject({ status: "active", buildId: "b1", version: 1 })
 		expect(d.error).toContain("swap to build b2 failed")
 		expect(machineEnv().ARTIFACT_SHA).toBe(b1.sha)
+		expect(machineEnv().ARTIFACT_URL).toContain(b1.sha)
+		const dl = await call(
+			`/internal/artifacts/${b1.sha}`,
+			{},
+			{ authorization: `Bearer ${machineEnv().ARTIFACT_TOKEN}` },
+		)
+		expect(dl.status).toBe(200)
 	})
 
 	it("is a no-op for the artifact that is already active", async () => {

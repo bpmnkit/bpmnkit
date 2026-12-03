@@ -359,3 +359,21 @@ chmod +x "$CARGO_TARGET_DIR/$sub/p"
         assert_eq!((first, second), (1, 2));
     }
 }
+
+#[test]
+fn bpmnkit_rt_path_env_and_build_dir_select_path_deps_and_http() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("p.bpmn"), OK).unwrap();
+    let rt = d.path().join("crates");
+    fs::create_dir(&rt).unwrap();
+    // BPMNKIT_BUILD_DIR alone (no --build) writes the crate with the http feature and no artifact.
+    compile(d.path(), "p.bpmn")
+        .env("BPMNKIT_RT_PATH", &rt)
+        .env("BPMNKIT_BUILD_DIR", d.path())
+        .assert()
+        .success();
+    let t = fs::read_to_string(d.path().join("out/Cargo.toml")).unwrap();
+    assert!(t.contains("bpmnkit-process-rt = { path = "), "{t}");
+    assert!(t.contains("features = [\"http\"]"), "{t}");
+    assert!(!d.path().join("artifact.json").exists());
+}

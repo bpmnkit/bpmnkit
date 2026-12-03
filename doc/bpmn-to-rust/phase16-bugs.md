@@ -1,0 +1,15 @@
+# Phase 16 — integration bugs found by `tools/cloud/e2e.sh`
+
+Each fixed with a regression test. Symptom → fix.
+
+1. First build 401 (agent ↔ Worker): the Worker sends a per-build `bkb_` bearer plus `x-bpmnkit-builder-token`; the agent only accepted a static `BPMNKIT_BUILD_TOKEN` bearer and uploaded with it → agent accepts the shared secret from the header (or bearer) and uploads the artifact with the request's `upload_token` (`crates/bpmnkit-build-agent`, test `accepts_the_workers_shared_secret_header_and_uploads_with_upload_token`).
+2. Build "succeeds" but the agent fails on `artifact.json: No such file`: the CLI never wrote the file the agent contract requires → `bpmnkit compile` writes `$BPMNKIT_BUILD_DIR/artifact.json` after `--build`, with `definitionHash`/`processIds`/`jobTypes` read from the fresh binary's `/_bpmnkit/meta` (`crates/bpmnkit-cli/src/artifact.rs`, unit tests).
+3. Built binary has no `serve` (runner `exec`s `<bin> serve`): the agent never passes `--http` → the CLI forces `--http` when `BPMNKIT_BUILD_DIR` is set (test `bpmnkit_rt_path_env_and_build_dir_select_path_deps_and_http`).
+4. Generated crate resolves `bpmnkit-*` from crates.io (unpublished version) in the builder: the agent passes no `--rt-path`, though the builder image carries the crates → CLI reads `BPMNKIT_RT_PATH` (set in `tools/cloud/builder.Dockerfile`; same test).
+5. Agent hard-coded `--target x86_64-unknown-linux-musl`, so it cannot run where musl is not installed → `BPMNKIT_BUILD_TARGET` (`host` or empty = no `--target`; default unchanged) in `Config.target`.
+6. In-place swap leaves the runner broken: the swap changed `ARTIFACT_SHA` but not `ARTIFACT_URL` (old sha in the URL → runner "sha256 mismatch" loop), and the runner token was only allowed the old sha until the row was updated after the health check → swap sets `ARTIFACT_URL` too and moves `deployments.artifact` before the machine update (restored on failure) (`apps/cloud/src/deploy/ops.ts`, test "points ARTIFACT_URL at the new artifact…").
+7. Studio "Start instance" got 400 from the compiled apps: it posted `{bpmnProcessId}`; the runtime and gateway route on `processDefinitionId` → studio sends `startInstanceBody()` (`apps/studio/src/api/cloud.ts`, test in `tests/cloud.test.ts`).
+8. Not a bug: the Worker could only talk to the real Fly (hard-coded URLs, `*.flycast` hosts) → made configurable: `FLY_API_URL`, `FLY_GRAPHQL_URL`, `FLYCAST_URL_TEMPLATE` (tests `apps/cloud/tests/local-config.test.ts`).
+
+Observed, not changed: after a new partition deploys, the gateway keeps routing new instances to the previous (now draining) backend until its next backends pull (≤ `BPMNKIT_REFRESH_SECS`, 1 s here, 2 s in the cloud config); the e2e waits 3 s before starting the first instance on the new version.
+Not covered locally: Fly proxy autostop, real Flycast/6PN reachability from the Worker (public TLS path still open, phase 13 note), musl builds, `bpmnkit-compile-wasm` (skipped when `packages/compile-wasm` is not built), Cloudflare Access JWTs.

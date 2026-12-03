@@ -6,6 +6,7 @@ import {
 	cloudProfileName,
 	compileDiagnostics,
 	hasBlockingDiagnostic,
+	startInstanceBody,
 } from "../../api/cloud.js"
 import { useCloudStore } from "../../stores/cloud.js"
 import { useClusterStore } from "../../stores/cluster.js"
@@ -78,12 +79,13 @@ export function CloudDeploy({ getXml, dmns }: Props) {
 			toast.error("Variables must be valid JSON")
 			return
 		}
+		if (!pid) return
 		setActiveProfile(cloudProfileName(env))
 		try {
-			const r = await proxyPost<{ processInstanceKey: string }>("/api/process-instances", {
-				bpmnProcessId: pid,
-				variables,
-			})
+			const r = await proxyPost<{ processInstanceKey: string }>(
+				"/api/process-instances",
+				startInstanceBody(pid, variables),
+			)
 			navigate(`/instances/${r.processInstanceKey}`)
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : String(e))

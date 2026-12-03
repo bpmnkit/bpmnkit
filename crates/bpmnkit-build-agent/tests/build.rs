@@ -1,4 +1,4 @@
-use axum::{body::Bytes, routing::put, Router};
+use axum::{body::Bytes, http::HeaderMap, routing::put, Router};
 use bpmnkit_build_agent::{app, Config};
 use std::{
     os::unix::fs::PermissionsExt,
@@ -73,6 +73,7 @@ async fn builds_streams_and_uploads() {
         token: "t".into(),
         cmd: fake_cmd(tmp.path(), OK),
         idle_secs: 60,
+        target: Some("x86_64-unknown-linux-musl".into()),
     };
     let base = serve(app(cfg).0).await;
     let (ct, body) = multipart(&up, "cloud");
@@ -104,6 +105,7 @@ async fn failing_compile_reports_failed() {
         token: "t".into(),
         cmd: fake_cmd(tmp.path(), "echo boom >&2; exit 3"),
         idle_secs: 60,
+        target: Some("x86_64-unknown-linux-musl".into()),
     };
     let base = serve(app(cfg).0).await;
     let (ct, body) = multipart(&up, "cloud");
@@ -121,6 +123,7 @@ async fn rejects_bad_token_and_concurrent_build() {
         token: "t".into(),
         cmd: fake_cmd(tmp.path(), &format!("sleep 1\n{OK}")),
         idle_secs: 60,
+        target: Some("x86_64-unknown-linux-musl".into()),
     };
     let base = serve(app(cfg).0).await;
     let (ct, body) = multipart(&up, "cloud");
@@ -149,6 +152,7 @@ async fn rejects_missing_fields_and_bad_profile() {
         token: "t".into(),
         cmd: fake_cmd(tmp.path(), OK),
         idle_secs: 60,
+        target: Some("x86_64-unknown-linux-musl".into()),
     };
     let base = serve(app(cfg).0).await;
     let (ct, body) = multipart("http://x/up", "debug");
@@ -168,6 +172,7 @@ async fn idle_clock_resets_after_build() {
         token: "t".into(),
         cmd: fake_cmd(tmp.path(), OK),
         idle_secs: 60,
+        target: Some("x86_64-unknown-linux-musl".into()),
     };
     let (router, st) = app(cfg);
     let base = serve(router).await;
@@ -188,6 +193,7 @@ async fn real_toolchain() {
         token: "t".into(),
         cmd: "bpmnkit".into(),
         idle_secs: 60,
+        target: Some("x86_64-unknown-linux-musl".into()),
     };
     let base = serve(app(cfg).0).await;
     let bpmn = std::fs::read_to_string("../../tools/compiled-showcase/order.bpmn").unwrap();
@@ -207,4 +213,55 @@ async fn real_toolchain() {
     .unwrap();
     assert!(text.lines().last().unwrap().contains("succeeded"), "{text}");
     assert!(!got.lock().unwrap().is_empty());
+}
+
+/// What the Worker really sends: a per-build bearer, the shared secret in `x-bpmnkit-builder-token`
+/// and the upload credential as the `upload_token` field.
+#[tokio::test]
+async fn accepts_the_workers_shared_secret_header_and_uploads_with_upload_token() {
+    let tmp = tempfile::tempdir().unwrap();
+    let auth = Arc::new(Mutex::new(vec![]));
+    let a = auth.clone();
+    let up = format!(
+        "{}/up",
+        serve(Router::new().route(
+            "/up",
+            put(move |h: HeaderMap| async move {
+                a.lock()
+                    .unwrap()
+                    .push(h["authorization"].to_str().unwrap().to_string());
+            }),
+        ))
+        .await
+    );
+    let cfg = Config {
+        token: "shared".into(),
+        cmd: fake_cmd(tmp.path(), OK),
+        idle_secs: 60,
+        target: None,
+    };
+    let base = serve(app(cfg).0).await;
+    let (ct, mut body) = multipart(&up, "cloud");
+    let tail = b"--XBOUND--\r\n".len();
+    body.truncate(body.len() - tail);
+    body.extend_from_slice(
+        b"--XBOUND\r\nContent-Disposition: form-data; name=\"upload_token\"\r\n\r\nbkb_one\r\n--XBOUND--\r\n",
+    );
+    let send = |bearer: &str, secret: Option<&str>| {
+        let mut r = reqwest::Client::new()
+            .post(format!("{base}/build"))
+            .bearer_auth(bearer)
+            .header("content-type", ct.clone())
+            .body(body.clone());
+        if let Some(s) = secret {
+            r = r.header("x-bpmnkit-builder-token", s);
+        }
+        r.send()
+    };
+    assert_eq!(send("bkb_one", Some("wrong")).await.unwrap().status(), 401);
+    assert_eq!(send("bkb_one", None).await.unwrap().status(), 401);
+    let r = send("bkb_one", Some("shared")).await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.text().await.unwrap().contains("succeeded"));
+    assert_eq!(auth.lock().unwrap().as_slice(), ["Bearer bkb_one"]);
 }

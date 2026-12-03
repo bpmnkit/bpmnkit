@@ -92,11 +92,19 @@ impl CompileArgs {
     }
     /// The image's entrypoint is `serve`.
     fn http(&self) -> bool {
-        self.http || self.image
+        // The cloud runner always execs `<binary> serve`, and the artifact probe needs it too.
+        self.http || self.image || build_dir().is_some()
     }
     fn running(&self) -> bool {
         self.run || (self.watch && !self.build)
     }
+}
+
+/// Set by the cloud builder agent: where `artifact.json` goes.
+fn build_dir() -> Option<PathBuf> {
+    std::env::var_os("BPMNKIT_BUILD_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -144,6 +152,9 @@ fn after(a: &CompileArgs, g: Generated) -> Result<i32, String> {
                 return Ok(0);
             }
             let exe = build(a, &out, &bin)?;
+            if let Some(dir) = build_dir() {
+                crate::artifact::write(&dir, &exe)?;
+            }
             if a.image {
                 return image(&out, &exe, &bin);
             }
@@ -295,7 +306,17 @@ fn compile(a: &CompileArgs) -> Result<Generated, String> {
     let opts = ProcessOptions {
         process: a.process.clone(),
         // Cargo resolves path deps from the generated crate, not the cwd, so a relative path breaks.
-        rt_path: a.rt_path.as_deref().map(absolute),
+        // `BPMNKIT_RT_PATH` lets the builder image point every compile at its vendored crates.
+        rt_path: a
+            .rt_path
+            .clone()
+            .or_else(|| {
+                std::env::var("BPMNKIT_RT_PATH")
+                    .ok()
+                    .filter(|v| !v.is_empty())
+            })
+            .as_deref()
+            .map(absolute),
         http: a.http(),
         bpmn: Some(xml),
     };

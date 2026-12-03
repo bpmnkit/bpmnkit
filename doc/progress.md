@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — cloud phase 16: local end-to-end (`tools/cloud/e2e.sh`)
+
+Whole flow on one machine, ~30 s warm: real Worker (`wrangler dev --local`: D1, R2, DOs), real `bpmnkit-build-agent` + `bpmnkit compile`, real `bpmnkit-runner` and `bpmnkit-gateway`, fake Fly (`tools/cloud/fake-fly.mjs`: Machines REST, GraphQL, Flycast relay with autostart; machines are runner processes). Covers build, dedupe, deploy, C8 via `/c8/default/v2` and `/api` + `x-profile`, job/message/user task, COMPLETED, in-place swap, new partition + draining, rollback, stop/start, delete. Env-driven `FLY_API_URL`, `FLY_GRAPHQL_URL`, `FLYCAST_URL_TEMPLATE`; agent `BPMNKIT_BUILD_TARGET`; CLI `BPMNKIT_RT_PATH` and `artifact.json`. Seven integration bugs fixed: `doc/bpmn-to-rust/phase16-bugs.md`. CI: `.github/workflows/cloud-e2e.yml`.
+
 ## 2026-12-03 — BPMN → Rust cloud, phase 13: deployments, Fly client, C8 proxy, waker
 
 `apps/cloud`: `FlyApi` (Machines REST + GraphQL Flycast IP, `fetch`-injected) with `FakeFly`; `POST/GET /deployments`, `/events` SSE, rollback, stop/start, `DELETE` with the `activeInstances` guard; new partition vs in-place swap on the same definition hash, health wait, previous → `draining`, failure cleanup; `/internal/backends` with ETag; `/api/*` (`x-profile: cloud:<env>`) and `/c8/:env/v2/*` streaming proxy with the gateway token; `Waker` DO (deploy job, meta poll, alarm at `nextTimerAt`, reap drained). 130 tests, no network. Notes: `cloud.md` "Phase 13".

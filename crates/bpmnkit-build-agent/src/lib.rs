@@ -30,13 +30,15 @@ use tokio::{
 };
 use tokio_stream::wrappers::ReceiverStream;
 
-const TARGET: &str = "x86_64-unknown-linux-musl";
+const DEFAULT_TARGET: &str = "x86_64-unknown-linux-musl";
 
 #[derive(Clone)]
 pub struct Config {
     pub token: String,
     pub cmd: String,
     pub idle_secs: u64,
+    /// Cargo target triple; `None` builds for the host (local end-to-end).
+    pub target: Option<String>,
 }
 
 impl Config {
@@ -48,6 +50,12 @@ impl Config {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(120),
+            // `BPMNKIT_BUILD_TARGET=host` (or empty) builds for the host instead of musl.
+            target: match std::env::var("BPMNKIT_BUILD_TARGET") {
+                Ok(t) if t.is_empty() || t == "host" => None,
+                Ok(t) => Some(t),
+                Err(_) => Some(DEFAULT_TARGET.into()),
+            },
         }
     }
 }
@@ -102,6 +110,7 @@ struct Form {
     dmn: Vec<Vec<u8>>,
     profile: Option<String>,
     upload_url: Option<String>,
+    upload_token: Option<String>,
 }
 
 /// Minimal multipart/form-data reader (buffered; sources are small). Avoids a multer dependency.
@@ -136,6 +145,7 @@ fn parse_multipart(content_type: &str, body: &[u8]) -> Option<Form> {
             "dmn" => form.dmn.push(data.to_vec()),
             "profile" => form.profile = Some(String::from_utf8_lossy(data).trim().into()),
             "upload_url" => form.upload_url = Some(String::from_utf8_lossy(data).trim().into()),
+            "upload_token" => form.upload_token = Some(String::from_utf8_lossy(data).trim().into()),
             _ => {}
         }
         rest = &rest_after[data_start + next..];
@@ -148,11 +158,20 @@ fn find(h: &[u8], n: &[u8]) -> Option<usize> {
 }
 
 async fn build(State(st): State<Arc<State_>>, headers: HeaderMap, body: Bytes) -> Response {
-    let authed = headers
+    // The control plane sends a per-build bearer plus the shared secret in `x-bpmnkit-builder-token`;
+    // a caller holding the shared secret as the bearer is accepted too.
+    let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|t| !st.cfg.token.is_empty() && t == st.cfg.token);
+        .and_then(|v| v.strip_prefix("Bearer "));
+    let secret = headers
+        .get("x-bpmnkit-builder-token")
+        .and_then(|v| v.to_str().ok());
+    let authed = !st.cfg.token.is_empty()
+        && [bearer, secret]
+            .into_iter()
+            .flatten()
+            .any(|t| t == st.cfg.token);
     if !authed {
         return problem(StatusCode::UNAUTHORIZED, "invalid build token");
     }
@@ -176,7 +195,17 @@ async fn build(State(st): State<Arc<State_>>, headers: HeaderMap, body: Bytes) -
     let (tx, rx) = mpsc::channel::<String>(256);
     let st2 = st.clone();
     tokio::spawn(async move {
-        let result = run_build(&st2, &tx, bpmn, form.dmn, &profile, &upload_url).await;
+        let upload_token = form.upload_token.unwrap_or_else(|| st2.cfg.token.clone());
+        let result = run_build(
+            &st2,
+            &tx,
+            bpmn,
+            form.dmn,
+            &profile,
+            &upload_url,
+            &upload_token,
+        )
+        .await;
         let fin = match result {
             Ok(v) => v,
             Err(e) => {
@@ -218,6 +247,7 @@ async fn run_build(
     dmn: Vec<Vec<u8>>,
     profile: &str,
     upload_url: &str,
+    upload_token: &str,
 ) -> Result<Value, String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let root = dir.path();
@@ -235,9 +265,10 @@ async fn run_build(
         "--build".into(),
         "--profile".into(),
         profile.into(),
-        "--target".into(),
-        TARGET.into(),
     ]);
+    if let Some(t) = &st.cfg.target {
+        args.extend(["--target".into(), t.clone()]);
+    }
     let mut child = tokio::process::Command::new(&st.cfg.cmd)
         .args(&args)
         .env("BPMNKIT_BUILD_DIR", root)
@@ -286,7 +317,7 @@ async fn run_build(
     let resp = st
         .http
         .put(upload_url)
-        .bearer_auth(&st.cfg.token)
+        .bearer_auth(upload_token)
         .header("content-type", "application/octet-stream")
         .body(bytes)
         .send()

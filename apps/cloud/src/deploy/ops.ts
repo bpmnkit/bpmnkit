@@ -40,7 +40,13 @@ export const sleepOf = (deps: Deps) => deps.sleep ?? realSleep
 export function flyOf(deps: Deps, env: Env): FlyApi {
 	if (deps.fly) return deps.fly(env)
 	if (!env.FLY_API_TOKEN) throw new HttpError(503, "Fly is not configured (FLY_API_TOKEN missing)")
-	return createFlyApi({ token: env.FLY_API_TOKEN, org: env.FLY_ORG ?? "personal" })
+	return createFlyApi({
+		token: env.FLY_API_TOKEN,
+		org: env.FLY_ORG ?? "personal",
+		// Unset in production; the local end-to-end points both at a fake Fly.
+		...(env.FLY_API_URL ? { baseUrl: env.FLY_API_URL } : {}),
+		...(env.FLY_GRAPHQL_URL ? { graphqlUrl: env.FLY_GRAPHQL_URL } : {}),
+	})
 }
 
 export const opsOf = (deps: Deps, env: Env): Ops => ({ env, deps, fly: flyOf(deps, env) })
@@ -85,7 +91,11 @@ export function appName(env: string, processId: string, partition: number): stri
 	return `${head}${slug}${tail}`
 }
 
-export const flycastUrl = (app: string) => `http://${app}.flycast:${RUNNER_PORT}`
+/** `template` (env `FLYCAST_URL_TEMPLATE`, contains `{app}`) lets a local relay stand in for Flycast. */
+export const flycastUrl = (app: string, template?: string) =>
+	template
+		? template.replaceAll("{app}", app).replace(/\/+$/, "")
+		: `http://${app}.flycast:${RUNNER_PORT}`
 
 function runnerConfig(
 	ops: Ops,
@@ -203,7 +213,7 @@ export async function deployNew(ops: Ops, id: string): Promise<void> {
 		})
 		await patch({ fly_machine_id: machine.id, machine_state: machine.state })
 		await ops.fly.waitMachine(app, machine.id, "started", { timeoutSec: 60 })
-		url = flycastUrl(app)
+		url = flycastUrl(app, ops.env.FLYCAST_URL_TEMPLATE)
 		await waitHealthy(ops, url)
 	} catch (err) {
 		const current = (await getDeployment(db, id)) ?? row
@@ -234,9 +244,17 @@ export async function deploySwap(ops: Ops, id: string, buildId: string): Promise
 	let original: FlyMachineConfig | undefined
 	try {
 		original = (await ops.fly.getMachine(app, machineId)).config
+		// The runner's token only fetches the artifact on the deployment row, so the row moves first
+		// (and goes back on failure); `build_id` and `version` wait for the health check.
+		await updateDeployment(db, id, { artifact: build.artifact }, ops.deps.now())
 		const updated = await ops.fly.updateMachine(app, machineId, {
 			...original,
-			env: { ...original.env, ARTIFACT_SHA: build.artifact },
+			env: {
+				...original.env,
+				ARTIFACT_SHA: build.artifact,
+				// The URL carries the sha; leaving the old one made the restarted runner fetch the old binary.
+				ARTIFACT_URL: `${ops.env.PUBLIC_URL}/internal/artifacts/${build.artifact}`,
+			},
 		})
 		if (updated.state !== "started") await ops.fly.startMachine(app, machineId)
 		await ops.fly.waitMachine(app, machineId, "started", { timeoutSec: 60 })
@@ -256,6 +274,7 @@ export async function deploySwap(ops: Ops, id: string, buildId: string): Promise
 	} catch (err) {
 		// Put the old artifact back so a restart does not pick up a binary that failed its health check.
 		if (original) await ops.fly.updateMachine(app, machineId, original).catch(() => {})
+		await updateDeployment(db, id, { artifact: row.artifact }, ops.deps.now())
 		await updateDeployment(
 			db,
 			id,

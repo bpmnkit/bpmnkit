@@ -1,6 +1,7 @@
 //! `bpmnkit` (alias `casen`): a few native commands, `bpmnkit-<name>` subprocess plugins, and a
 //! fallback to the legacy Node CLI for everything not ported yet.
 
+mod artifact;
 mod compile;
 mod connector;
 mod legacy;

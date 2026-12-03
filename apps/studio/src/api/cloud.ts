@@ -69,6 +69,11 @@ export class CloudApiError extends Error {
 	}
 }
 
+/** Body of `POST /v2/process-instances` on a compiled app: it reads `processDefinitionId`, not the v1 `bpmnProcessId`. */
+export const startInstanceBody = (processId: string, variables: Record<string, unknown>) => ({
+	processDefinitionId: processId,
+	variables,
+})
 export const cloudProfileName = (env: string): string => `cloud:${env}`
 export const parseCloudProfile = (name: string | null): string | null =>
 	name?.startsWith("cloud:") ? name.slice(6) || "default" : null

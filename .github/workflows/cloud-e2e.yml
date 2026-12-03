@@ -1,0 +1,62 @@
+name: Cloud e2e
+
+# The whole cloud flow on one runner (tools/cloud/e2e.sh): real Worker (wrangler dev --local), build agent,
+# CLI, runner and gateway; Fly is faked. No Cloudflare or Fly API is called and no secrets are needed.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: &paths
+      - "apps/cloud/**"
+      - "tools/cloud/**"
+      - "crates/bpmnkit-gateway/**"
+      - "crates/bpmnkit-runner/**"
+      - "crates/bpmnkit-build-agent/**"
+      - "crates/bpmnkit-process-rt/**"
+      - "crates/bpmnkit-codegen/**"
+      - "crates/bpmnkit-cli/**"
+      - ".github/workflows/cloud-e2e.yml"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  e2e:
+    name: tools/cloud/e2e.sh
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Rust
+        run: rustup show active-toolchain
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Run the cloud flow
+        run: tools/cloud/e2e.sh

@@ -5,6 +5,7 @@ import {
 	createCloudApi,
 	hasBlockingDiagnostic,
 	parseCloudProfile,
+	startInstanceBody,
 	startMockWorker,
 } from "../src/api/cloud.js"
 import { cloudDeps, useCloudStore } from "../src/stores/cloud.js"
@@ -127,5 +128,14 @@ describe("cloud store", () => {
 		expect(useCloudStore.getState().mockWorker).toBe(true)
 		useCloudStore.getState().setMockWorker(false)
 		expect(stop).toHaveBeenCalled()
+	})
+})
+
+describe("startInstanceBody", () => {
+	it("uses processDefinitionId, which the compiled apps require (regression: bpmnProcessId was sent)", () => {
+		expect(startInstanceBody("order", { a: 1 })).toEqual({
+			processDefinitionId: "order",
+			variables: { a: 1 },
+		})
 	})
 })

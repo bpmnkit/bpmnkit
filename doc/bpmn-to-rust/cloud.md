@@ -363,3 +363,13 @@ Decisions taken without asking, per the phase rules:
 - **Waker:** alarm fetches `/_bpmnkit/meta`; next alarm at `nextTimerAt` (≥ now+1 s), else +60 s while instances are
   active, else none; meta failures back off 5 s → 300 s. Draining with 0 instances for 30 s → machine stopped (kept
   for rollback), row `stopped`. `/events` SSE polls D1 every 1 s (max 900) and emits on change.
+## Phase 16 notes (local end-to-end, runbook)
+
+Decisions taken without asking:
+
+- **Emulation boundary:** only Fly is faked (`tools/cloud/fake-fly.mjs`: Machines REST v1 + GraphQL `allocateIpAddress`; machine create/start spawns the real `bpmnkit-runner` with the machine's env; `/_flycast/<app>/*` is a reverse proxy that autostarts a stopped machine). Worker (`wrangler dev --local`), build agent, native CLI, runner and gateway are real. The build uses the host target, not musl (`BPMNKIT_BUILD_TARGET=host`).
+- **New env knobs (defaults unchanged):** `FLY_API_URL`, `FLY_GRAPHQL_URL`, `FLYCAST_URL_TEMPLATE` (Worker); `BPMNKIT_BUILD_TARGET` (agent); `BPMNKIT_RT_PATH` (CLI).
+- **Run:** `tools/cloud/e2e.sh` (steps in `e2e-steps.mjs`). Cold runs also compile the generated crate's deps. CI: `cloud-e2e.yml`.
+- **Integration bugs** found and fixed with regression tests: `phase16-bugs.md`.
+- **Not verifiable locally, left open:** Flycast reachability from the Worker and the plain-http `/internal/backends` pull (needs a public TLS relay, user decision, runbook §0/§10); Fly autostop timing; musl; Access JWTs; the wasm check (skipped when `compile-wasm` is unbuilt); the real limits/costs of §6 (confirm in the real account). Gateway may route a new instance to a draining backend for up to one refresh interval.
+- **Runbook:** `cloud-runbook.md` lists the commands the user runs (Fly org/apps, images, `wrangler deploy`, secrets, Access). Nothing was applied.

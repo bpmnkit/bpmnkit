@@ -32,5 +32,11 @@ export interface Env {
 	RUNNER_IMAGE: string
 	FLY_API_TOKEN?: string
 	FLY_ORG?: string
+	/** Machines REST base (default `https://api.machines.dev/v1`); set only by the local end-to-end. */
+	FLY_API_URL?: string
+	/** Fly GraphQL endpoint (default `https://api.fly.io/graphql`); set only by the local end-to-end. */
+	FLY_GRAPHQL_URL?: string
+	/** Replaces `http://{app}.flycast:8080` when it contains `{app}` (local relay). */
+	FLYCAST_URL_TEMPLATE?: string
 	GATEWAY_TOKEN?: string
 }

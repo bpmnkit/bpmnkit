@@ -26,7 +26,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends musl-tools ca-c
 COPY --from=build /out/bpmnkit /out/bpmnkit-build-agent /usr/local/bin/
 COPY --from=build /src/crates /opt/bpmnkit/crates
 COPY --from=build /cache /cache
-ENV CARGO_TARGET_DIR=/cache/target CARGO_HOME=/cache/cargo PORT=8080 BPMNKIT_IDLE_SECS=120
+ENV CARGO_TARGET_DIR=/cache/target CARGO_HOME=/cache/cargo PORT=8080 BPMNKIT_IDLE_SECS=120 \
+    BPMNKIT_RT_PATH=/opt/bpmnkit/crates
 # Label with the lock hash (pass --build-arg LOCK_HASH=$(cat lock-hash) in CI; informational).
 ARG LOCK_HASH=unknown
 LABEL bpmnkit.lock-hash=$LOCK_HASH
