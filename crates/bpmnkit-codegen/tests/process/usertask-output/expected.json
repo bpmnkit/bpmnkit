@@ -1,0 +1,11 @@
+{
+  "status": "completed",
+  "trace": [
+    "s",
+    "ut",
+    "e"
+  ],
+  "vars": {
+    "doubled": 42
+  }
+}

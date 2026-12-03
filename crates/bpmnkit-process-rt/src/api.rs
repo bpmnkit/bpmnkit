@@ -46,6 +46,17 @@ pub trait Process: Send + Sync + 'static {
         node: Self::Node,
         cx: &mut Cx<'_>,
     ) -> impl Future<Output = Result<Step<Self::Node>, Fault>> + Send;
+    /// Output mapping of a node the runtime completes itself: a waiting node (user task, catch
+    /// event) maps the completion variables, a sub-process or call activity maps its scope's
+    /// variables into the parent. `None`: completion variables are merged as they are.
+    fn output_map(&self, _node: Self::Node) -> Option<crate::io::Mapping> {
+        None
+    }
+    /// A call activity that does not propagate child variables: variables first written inside
+    /// it stay in its scope instead of reaching the root.
+    fn isolated(&self, _node: Self::Node) -> bool {
+        false
+    }
 }
 
 /// What a token does after its node ran.

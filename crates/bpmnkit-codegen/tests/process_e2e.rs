@@ -92,6 +92,26 @@ const CASES: &[Case] = &[
         &[],
     ),
     (
+        "usertask-output",
+        "crates/bpmnkit-codegen/tests/process/usertask-output/input.bpmn",
+        &[],
+    ),
+    (
+        "message-output",
+        "crates/bpmnkit-codegen/tests/process/message-output/input.bpmn",
+        &[],
+    ),
+    (
+        "subprocess-output",
+        "crates/bpmnkit-codegen/tests/process/subprocess-output/input.bpmn",
+        &[],
+    ),
+    (
+        "call-activity",
+        "crates/bpmnkit-codegen/tests/process/call-activity/input.bpmn",
+        &[],
+    ),
+    (
         "script-rule-dmn",
         "crates/bpmnkit-codegen/tests/process/script-rule/input.bpmn",
         &["crates/bpmnkit-codegen/tests/process/script-rule-dmn/approve.dmn"],
@@ -147,7 +167,8 @@ fn emit_case(root: &Path, ws: &Path, (name, bpmn, dmns): &Case) {
         .collect();
     let ir = lower(&defs, &dmn).unwrap_or_else(|d| panic!("{name}: {d:?}"));
     let opts = ProcessOptions {
-        process: None,
+        // The call-activity input holds a caller and its callee.
+        process: (*name == "call-activity").then(|| "main".to_owned()),
         rt_path: Some(root.join("crates").to_string_lossy().into_owned()),
     };
     let files = emit(&ir, &dmn, &opts).unwrap_or_else(|d| panic!("{name}: {d:?}"));

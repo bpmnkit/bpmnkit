@@ -3,6 +3,7 @@
 mod analyze;
 mod diag;
 mod emit;
+mod inline;
 mod ir;
 mod lower;
 

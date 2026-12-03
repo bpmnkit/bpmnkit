@@ -36,8 +36,10 @@ pub fn emit(
     dmn: &[(String, String)],
     opts: &ProcessOptions,
 ) -> Result<Vec<GenFile>, Vec<Diag>> {
-    let p = select(ir, opts)?;
+    let (inlined, isolated) = super::inline::inline(ir, select(ir, opts)?)?;
+    let p = &inlined;
     let mut g = Gen::new(p, dmn);
+    g.isolated = isolated;
     let process_rs = g.process_rs();
     let handlers_rs = g.handlers_rs();
     if !g.diags.is_empty() {
@@ -160,6 +162,8 @@ struct Gen<'a> {
     /// Used decision files, in first-use order.
     dmn_files: Vec<(String, String)>,
     dmn: &'a [(String, String)],
+    /// Inlined call activities that keep new variables to themselves.
+    isolated: BTreeSet<NodeId>,
     diags: Vec<Diag>,
 }
 
@@ -181,6 +185,7 @@ impl<'a> Gen<'a> {
             jobs: Vec::new(),
             dmn_files: Vec::new(),
             dmn,
+            isolated: BTreeSet::new(),
             diags: Vec::new(),
         };
         for (i, n) in p.nodes.iter().enumerate() {
@@ -476,8 +481,54 @@ impl<'a> Gen<'a> {
             s,
             "async fn step(&self, node: Node, cx: &mut Cx<'_>) -> Result<Step<Node>, Fault> {{"
         );
-        ln!(s, "match node {{\n{arms}}}\n}}\n}}");
+        ln!(s, "match node {{\n{arms}}}\n}}");
+        self.scope_hooks(&mut s);
+        ln!(s, "}}");
         s
+    }
+
+    /// `output_map` / `isolated` of the `Process` impl: output mappings of nodes the runtime
+    /// completes (waits, sub-processes), and the call activities that keep variables local.
+    fn scope_hooks(&self, s: &mut String) {
+        let variants = |i: usize| -> String {
+            let n = &self.names[i];
+            [Some(&n.main), n.body.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(|v| format!("Node::{v}"))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        };
+        let mapped: Vec<String> = self
+            .p
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| {
+                !n.output.is_empty()
+                    && (is_wait(&n.kind) || matches!(n.kind, NodeKind::SubProcess { .. }))
+            })
+            .map(|(i, _)| format!("{} => Some(&OUT_{i}),", variants(i)))
+            .collect();
+        if !mapped.is_empty() {
+            ln!(
+                s,
+                "fn output_map(&self, node: Node) -> Option<bpmnkit_process_rt::io::Mapping> {{ match node {{ {} _ => None }} }}",
+                mapped.join(" ")
+            );
+        }
+        if !self.isolated.is_empty() {
+            let vs: Vec<String> = self
+                .isolated
+                .iter()
+                .map(|n| variants(n.0 as usize))
+                .collect();
+            ln!(
+                s,
+                "fn isolated(&self, node: Node) -> bool {{ matches!(node, {}) }}",
+                vs.join(" | ")
+            );
+        }
     }
 
     /// None start events; with none of those, every start event (a timer or message start event
@@ -826,13 +877,7 @@ impl<'a> Gen<'a> {
                     self.cont(i)
                 )
             }
-            NodeKind::Call { process_id, .. } => {
-                self.diags.push(Diag::unsupported(
-                    &n.bpmn_id,
-                    format!("call activity of {process_id:?}: the runtime has no cross-process call yet"),
-                ));
-                "Ok(Step::End)".to_owned()
-            }
+            NodeKind::Call { .. } => unreachable!("inlined before emission"),
             NodeKind::End => "Ok(Step::End)".to_owned(),
             NodeKind::Terminate => "Ok(Step::Terminate)".to_owned(),
             NodeKind::ErrorEnd { code } => format!("Ok(Step::Throw({code:?}.to_owned()))"),

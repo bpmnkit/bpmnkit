@@ -153,6 +153,31 @@ impl<N: Copy> Scopes<N> {
         }
     }
 
+    /// Like [`Scopes::set`], but a new name stops at the nearest instance `isolated` accepts
+    /// (by its owner activity) instead of reaching the root.
+    pub fn set_isolated(
+        &mut self,
+        from: u64,
+        name: &str,
+        value: serde_json::Value,
+        isolated: impl Fn(N) -> bool,
+    ) where
+        N: Copy,
+    {
+        let mut cur = Some(from);
+        let mut target = ROOT;
+        while let Some(c) = cur.and_then(|c| self.map.get(&c)) {
+            if c.vars.contains_key(name) || c.owner.is_some_and(&isolated) {
+                target = cur.unwrap_or(ROOT);
+                break;
+            }
+            cur = c.parent;
+        }
+        if let Some(s) = self.map.get_mut(&target) {
+            s.vars.insert(name.to_owned(), value);
+        }
+    }
+
     pub fn set_local(&mut self, id: u64, name: &str, value: serde_json::Value) {
         if let Some(s) = self.map.get_mut(&id) {
             s.vars.insert(name.to_owned(), value);

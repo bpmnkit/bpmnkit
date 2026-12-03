@@ -1,0 +1,16 @@
+{
+  "status": "completed",
+  "trace": [
+    "s",
+    "call",
+    "call#in",
+    "cs",
+    "calc",
+    "ce",
+    "e"
+  ],
+  "vars": {
+    "n": 5,
+    "result": 10
+  }
+}

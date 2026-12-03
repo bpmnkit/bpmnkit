@@ -70,11 +70,17 @@ pub fn outputs(cx: &mut Cx<'_>, map: Mapping, result: Vars) {
         cx.merge(result);
         return;
     }
-    let mut vars = cx.vars();
-    vars.extend(result);
-    for (name, arg) in map {
-        cx.set(name, eval_arg_in(*arg, &vars));
+    for (name, value) in mapped(map, cx.vars(), result) {
+        cx.set(&name, value);
     }
+}
+
+/// Output mappings evaluated against `vars` plus `result`, in document order.
+pub fn mapped(map: Mapping, mut vars: Vars, result: Vars) -> Vec<(String, Value)> {
+    vars.extend(result);
+    map.iter()
+        .map(|(name, arg)| ((*name).to_owned(), eval_arg_in(*arg, &vars)))
+        .collect()
 }
 
 /// A single result variable, as a script or decision hands it to [`outputs`].
@@ -155,6 +161,12 @@ mod tests {
         assert_eq!(cx.get("out"), Some(&json!(8)));
         // Unmapped result variables are not written.
         assert_eq!(cx.get("r"), None);
+    }
+
+    #[test]
+    fn mapped_keeps_document_order() {
+        let got = mapped(&OUT, Vars::new(), vars(json!({"r": 2})));
+        assert_eq!(got, vec![("out".to_owned(), json!(4))]);
     }
 
     #[test]
