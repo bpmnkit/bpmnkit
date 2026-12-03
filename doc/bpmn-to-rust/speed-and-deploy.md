@@ -27,6 +27,20 @@ Proxy-crate experiments (hand-written crate, no axum; relative effects only): `l
 is slower (21.6 s). Slowest units: proc-macro2, quote, syn, serde_derive, chrono-tz, regex-automata,
 regex-syntax, `bpmnkit-feel`.
 
+<!-- bench-compile:start -->
+Measured by `pnpm bench:compile` (4 CPUs, rustc 1.97.0, linux):
+
+| Step | Target | Measured | |
+|---|---|---|---|
+| `bpmnkit compile` (≤ 100 nodes), wall | < 50 ms | **4 ms** | ok |
+| First build on a machine (debug, with C8 server) | < 25.0 s | **15.2 s** | ok |
+| New project, shared cache warm | < 3.0 s | **1.7 s** | ok |
+| Edit BPMN → running again (`--run`) | < 1.5 s | **540 ms** | ok |
+| No-op `--run` | < 200 ms | **89 ms** | ok |
+| `--release --target x86_64-unknown-linux-musl`, cache warm | < 45.0 s | **13.3 s** | ok |
+| Release binary, stripped | < 10.0 MB | **6.4 MB** | ok |
+<!-- bench-compile:end -->
+
 Bottlenecks, ranked:
 
 1. Cold dependency compilation (16–20 s debug, 33 s release): the proc-macro chain and the `bpmnkit-feel`
@@ -140,3 +154,18 @@ Runtime changes this needs:
 
 Assumptions: Linux x86_64 first; C8 client compatibility means `packages/worker-client`,
 `crates/bpmnkit-worker` (REST), `@bpmnkit/api` and the generated CLI commands; gRPC is out of scope.
+
+## Phase 7 notes (implemented 2026-12-03)
+
+All §2 targets met (table in §1, written by `pnpm bench:compile`); the rejected options stayed rejected.
+Decisions taken without asking:
+
+- `Cargo.lock` is a once-only file (cargo rewrites it, so it must not count as `--check` drift). The template is the
+  `--http` superset with the crate name as `{{NAME}}`; with version (non-path) runtime deps cargo rewrites the
+  `bpmnkit-*` entries. `tests/process_lock.rs` checks every registry package in it exists in the workspace lock.
+- `CARGO_TARGET_DIR` is `$CARGO_TARGET_DIR` if set, else `$BPMNKIT_HOME/target`, else `~/.cache/bpmnkit/target`.
+- `--run` builds with cargo, then execs the binary itself (no `cargo run`, so `--watch` can kill it cleanly).
+  `--watch` polls mtimes of the BPMN and `--dmn` files every 50 ms; no watcher dependency.
+- `--build`/`--release`/`--target`/`--run`/`--watch` print or run; `--check` cannot be combined with them.
+- Default `--out` is `./<process-id>` (the id when the file has one process or `--process` is given, else `./app`).
+- The musl row installs the target with `rustup target add` when missing.

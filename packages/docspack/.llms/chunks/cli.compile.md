@@ -5,23 +5,12 @@ executes the process. The process graph is Rust code: there is no engine, and no
 happens at runtime.
 
 ```sh
-bpmnkit compile order.bpmn --out order-app/
-cd order-app
-cargo run -- run --vars '{"amount":10}' --trace
+bpmnkit compile order.bpmn --run -- run --vars '{"amount":10}' --trace
 ```
 
-
-## What it writes
-
-| File | Owner | Contents |
-|------|-------|----------|
-| `Cargo.toml` | generated | An empty `[workspace]`, so the crate builds on its own. Depends on `bpmnkit-process-rt` (and `bpmnkit-dmn` when a decision is called). |
-| `src/main.rs` | generated | Calls `bpmnkit_process_rt::cli::main(Process::new(handlers::App))`. |
-| `src/process.rs` | generated | One `Node` enum variant per flow node, the FEEL expressions, the tables, the `Handlers` trait and `impl Process`. |
-| `src/handlers.rs` | yours | Written once: a `pub struct App` and an `impl Handlers` with stubs that return `Ok(Vars::new())`, so a fresh crate runs. Edit it freely; `--check` does not overwrite it. |
-| `resources/<file>.dmn` | generated | Copies of the decision files, embedded with `include_str!`. |
-
-Files marked generated are rewritten on each compile. Keep your logic in `handlers.rs`.
+One command: it generates `./<process-id>/`, builds it and runs the binary (arguments after `--` go to
+the binary). Generating alone takes a few milliseconds; builds share one dependency cache, so only the
+first project on a machine pays for compiling dependencies.
 
 ---
 Source: https://bpmnkit.com/docs/cli/compile

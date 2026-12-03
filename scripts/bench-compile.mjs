@@ -39,8 +39,18 @@ export function evaluate(results) {
 }
 
 export function table(rows, meta) {
-	const fmt = (v, unit) => (v === undefined ? "skipped" : unit === "MB" ? `${v.toFixed(1)} MB` : v < 1 ? `${Math.round(v * 1000)} ms` : `${v.toFixed(1)} s`)
-	const lines = rows.map((r) => `| ${r.label} | < ${fmt(r.max, r.unit)} | **${fmt(r.value, r.unit)}** | ${r.value === undefined ? "–" : r.ok ? "ok" : "MISS"} |`)
+	const fmt = (v, unit) =>
+		v === undefined
+			? "skipped"
+			: unit === "MB"
+				? `${v.toFixed(1)} MB`
+				: v < 1
+					? `${Math.round(v * 1000)} ms`
+					: `${v.toFixed(1)} s`
+	const lines = rows.map(
+		(r) =>
+			`| ${r.label} | < ${fmt(r.max, r.unit)} | **${fmt(r.value, r.unit)}** | ${r.value === undefined ? "–" : r.ok ? "ok" : "MISS"} |`,
+	)
 	return [
 		`Measured by \`pnpm bench:compile\` (${meta}):`,
 		"",
@@ -64,7 +74,10 @@ function main() {
 	const write = !process.argv.includes("--no-write")
 	let bin = process.env.BPMNKIT_BIN
 	if (!bin) {
-		execFileSync("cargo", ["build", "--release", "-p", "bpmnkit-cli", "--locked"], { cwd: ROOT, stdio: "inherit" })
+		execFileSync("cargo", ["build", "--release", "-p", "bpmnkit-cli", "--locked"], {
+			cwd: ROOT,
+			stdio: "inherit",
+		})
 		bin = join(ROOT, "target/release/bpmnkit")
 	}
 	const work = mkdtempSync(join(tmpdir(), "bench-compile-"))
@@ -81,20 +94,35 @@ function main() {
 	const results = {}
 	try {
 		// Best of 5: codegen is milliseconds, so scheduler noise would otherwise dominate.
-		results.compile = Math.min(...Array.from({ length: 5 }, () => run(bin, [...base(files.a), "--out", join(work, "gen")], { env }).secs))
+		results.compile = Math.min(
+			...Array.from(
+				{ length: 5 },
+				() => run(bin, [...base(files.a), "--out", join(work, "gen")], { env }).secs,
+			),
+		)
 		results.first = run(bin, [...base(files.a), "--build"], { env, cwd: work }).secs
 		results.second = run(bin, [...base(files.b), "--build"], { env, cwd: work }).secs
 		// Edit → running: change a gateway condition (regenerates process.rs; the kept handlers.rs
 		// still matches), then run the fast-exiting binary.
 		writeFileSync(files.a, xml.replace(">=valid<", ">=valid = true<"))
 		results.edit = run(bin, [...base(files.a), "--run"], { env, cwd: work, allowFail: true }).secs
-		results.noop = Math.min(...Array.from({ length: 3 }, () => run(bin, [...base(files.a), "--run"], { env, cwd: work, allowFail: true }).secs))
+		results.noop = Math.min(
+			...Array.from(
+				{ length: 3 },
+				() => run(bin, [...base(files.a), "--run"], { env, cwd: work, allowFail: true }).secs,
+			),
+		)
 		if (!process.argv.includes("--skip-musl")) {
-			const installed = spawnSync("rustup", ["target", "list", "--installed"], { encoding: "utf8" }).stdout ?? ""
-			if (!installed.includes(MUSL)) execFileSync("rustup", ["target", "add", MUSL], { stdio: "inherit" })
+			const installed =
+				spawnSync("rustup", ["target", "list", "--installed"], { encoding: "utf8" }).stdout ?? ""
+			if (!installed.includes(MUSL))
+				execFileSync("rustup", ["target", "add", MUSL], { stdio: "inherit" })
 			// Warm the musl dependency cache with project one; time project two.
 			run(bin, [...base(files.a), "--release", "--target", MUSL], { env, cwd: work })
-			results.musl = run(bin, [...base(files.b), "--release", "--target", MUSL], { env, cwd: work }).secs
+			results.musl = run(bin, [...base(files.b), "--release", "--target", MUSL], {
+				env,
+				cwd: work,
+			}).secs
 			const exe = join(home, "target", MUSL, "release", `${idOf}-two`)
 			results.size = statSync(exe).size / 1e6
 		}
@@ -110,12 +138,16 @@ function main() {
 		const doc = readFileSync(DOC, "utf8")
 		const [s, e] = MARK
 		const block = `${s}\n${out}\n${e}`
-		const next = doc.includes(s) ? doc.replace(new RegExp(`${s}[\\s\\S]*?${e}`), () => block) : doc.replace("\nBottlenecks, ranked:", `\n${block}\n\nBottlenecks, ranked:`)
+		const next = doc.includes(s)
+			? doc.replace(new RegExp(`${s}[\\s\\S]*?${e}`), () => block)
+			: doc.replace("\nBottlenecks, ranked:", `\n${block}\n\nBottlenecks, ranked:`)
 		writeFileSync(DOC, next)
 	}
 	const missed = rows.filter((r) => r.value !== undefined && !r.ok)
 	if (missed.length) {
-		console.error(`bench:compile: ${missed.length} target(s) missed: ${missed.map((r) => r.key).join(", ")}`)
+		console.error(
+			`bench:compile: ${missed.length} target(s) missed: ${missed.map((r) => r.key).join(", ")}`,
+		)
 		process.exit(1)
 	}
 }

@@ -607,13 +607,38 @@
 		{
 			"id": "cli.compile",
 			"file": "chunks/cli.compile.md",
-			"tokens": 305,
+			"tokens": 142,
+			"tags": [
+				"cli",
+				"compile"
+			],
+			"entities": []
+		},
+		{
+			"id": "cli.compile.build-and-run",
+			"file": "chunks/cli.compile.build-and-run.md",
+			"tokens": 265,
+			"tags": [
+				"cli",
+				"compile",
+				"build",
+				"run"
+			],
+			"entities": [
+				"Cargo.lock"
+			]
+		},
+		{
+			"id": "cli.compile.what-it-writes",
+			"file": "chunks/cli.compile.what-it-writes.md",
+			"tokens": 249,
 			"tags": [
 				"cli",
 				"compile",
 				"writes"
 			],
 			"entities": [
+				"Cargo.lock",
 				"Cargo.toml",
 				"src/main.rs",
 				"src/process.rs",
@@ -624,7 +649,7 @@
 		{
 			"id": "cli.compile.options",
 			"file": "chunks/cli.compile.options.md",
-			"tokens": 161,
+			"tokens": 164,
 			"tags": [
 				"cli",
 				"compile",
