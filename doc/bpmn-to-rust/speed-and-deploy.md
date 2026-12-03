@@ -229,3 +229,19 @@ Decisions taken without asking:
   binary to `<out>/app`, runs `docker build -t <crate-name>:latest <out>`; without docker it prints the command and exits 0
   (`BPMNKIT_DOCKER` overrides the executable).
 - Partition decoding of a key path segment lives in `bpmnkit_c8_types::key::partition_of_str`; the gateway uses it.
+
+### Showcase (`tools/compiled-showcase`)
+
+- `run.sh` uses the native CLI for `compile` and the legacy Node CLI (via `BPMNKIT_LEGACY_CLI`) for `build`, `deploy` and
+  `process-instance`; it builds `apps/cli` and `packages/worker-client` when `dist` is missing. A temp `XDG_CONFIG_HOME`
+  holds a `none`-auth profile (`--base-url <app>/v2`), so the user's profiles are untouched.
+- The legacy CLI's `-d` body flag is lost through the native launcher (body `{}`); scripts use `--data`. Not fixed.
+- The BPMN comes from `bpmnkit build` text specs (`order.txt`, `payment.txt`); the `.bpmn` files are committed so the Docker build needs no Node.
+  `bpmnkit build` also writes `order-review.form` (a user task without a form fails the lint); the compiled app ignores it.
+- Compose: order = partition 1, payment = partition 2 (two apps, not two partitions of one service: the gateway routes
+  by the key's partition bits, so each replica needs its own id). Images are built by Docker from the repo
+  (`rust:1-alpine`, static by default, `FROM scratch`); the `check` service is plain `fetch`. The gateway refreshes meta
+  every 10 s, so `check` retries instance creation. The Dockerfile accepts an optional build secret `ca` for TLS-intercepting proxies.
+- `fly.toml` is not exercised; `auto_stop_machines = "off"` because instances wait in memory.
+- Gap found by compose: message names of catch events (not boundaries) were missing from `/_bpmnkit/meta`, so the gateway
+  answered 404 to publications. `Process::message_names()` (default empty) is now emitted for `CatchMessage` nodes and merged into the meta.

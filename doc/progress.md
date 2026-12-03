@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — BPMN → Rust, phase 8 (showcase): `tools/compiled-showcase`
+
+Order (service task, message catch, user task) and payment processes, built with `bpmnkit build` from text specs; `worker.mjs` (`@bpmnkit/worker-client`); `run.sh` (build CLI, `compile --http --build`, start, `deploy`, `process-instance create`, worker, message, user task, assert `COMPLETED`; exits 0); `docker-compose.yml` + `Dockerfile` (order and payment as partitions 1 and 2, `bpmnkit-gateway`, worker, `check`); `fly.toml` (documented only); `.github/workflows/compiled-showcase.yml`. New docs page "Deploy a compiled process". Compose found that catch-event message names were missing from `/_bpmnkit/meta` (the gateway answered 404): `Process::message_names()` is now emitted (snapshots updated). Notes in `speed-and-deploy.md` §7.
+
 ## 2026-12-03 — BPMN → Rust, phase 8 (Rust part): external-job stubs, `compile --image`
 
 Generated `handlers.rs` stubs now return `job.external().await`, so a compiled `serve` app works with zero Rust and C8 workers complete its jobs (e2e: create instance, activate, complete, `COMPLETED`). `Process::job_types()` (emitted) feeds `/_bpmnkit/meta`. `--http` also emits a `FROM scratch` `Dockerfile`; `bpmnkit compile --image` builds a static musl release binary and runs `docker build` when docker exists (note and exit 0 otherwise). Gateway key decoding moved to `bpmnkit_c8_types::key::partition_of_str`. BPMN content-hash check on deployments not done; notes in `speed-and-deploy.md` §7.

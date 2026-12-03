@@ -3177,6 +3177,55 @@
 			]
 		},
 		{
+			"id": "guides.deploy-compiled-process",
+			"file": "chunks/guides.deploy-compiled-process.md",
+			"tokens": 183,
+			"tags": [
+				"guides",
+				"deploy-compiled-process",
+				"create",
+				"bpmn",
+				"generate",
+				"rust",
+				"project"
+			],
+			"entities": [
+				"tools/compiled-showcase",
+				"order.txt",
+				"handlers.rs"
+			]
+		},
+		{
+			"id": "guides.deploy-compiled-process.3.-bundle-and-deploy",
+			"file": "chunks/guides.deploy-compiled-process.3.-bundle-and-deploy.md",
+			"tokens": 214,
+			"tags": [
+				"guides",
+				"deploy-compiled-process",
+				"bundle",
+				"deploy"
+			],
+			"entities": [
+				"tools/compiled-showcase/docker-compose.yml",
+				"tools/compiled-showcase/fly.toml"
+			]
+		},
+		{
+			"id": "guides.deploy-compiled-process.4.-start-instances",
+			"file": "chunks/guides.deploy-compiled-process.4.-start-instances.md",
+			"tokens": 171,
+			"tags": [
+				"guides",
+				"deploy-compiled-process",
+				"start",
+				"instances",
+				"limits"
+			],
+			"entities": [
+				"@bpmnkit/worker-client"
+			]
+		},
+		{
 			"id": "guides.deploy-gate",
 			"file": "chunks/guides.deploy-gate.md",
 			"tokens": 416,

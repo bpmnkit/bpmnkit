@@ -1096,3 +1096,9 @@ not code.
 - [x] M3-lite: ed25519 signing, directory registry, host hot-loads `CURRENT`
 - [ ] OCI distribution; KMS or Sigstore signing keys
 - [ ] M4: Slack agent tool (generate, fix loop, manifest approval, deploy)
+
+## BPMN → Rust (`doc/bpmn-to-rust/plan.md`)
+
+- [x] Phase 8: external-job stubs, `compile --image`, `bpmnkit-c8-types::key`
+- [x] Phase 8: `tools/compiled-showcase` (`run.sh`, compose with gateway, `fly.toml`), CI workflow, "Deploy a compiled process" guide
+- [ ] BPMN content-hash check on `POST /v2/deployments`

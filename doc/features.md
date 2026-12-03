@@ -4,6 +4,8 @@
 
 `bpmnkit compile <bpmn> --out DIR [--process ID] [--dmn FILE]... [--rt-path DIR] [--check]` turns an executable Zeebe process into a Cargo crate: `src/process.rs` (generated, one `Node` enum and a `Handlers` trait), `src/handlers.rs` (yours, written once: one `async fn` per job type) and the DMN files its business rule tasks call. The binary runs the process with `bpmnkit-process-rt` (`run [--vars json|@file] [--trace] [--state-dir D]`, one JSON result line; user tasks and messages come in as JSON lines on stdin). Gateways, boundaries, sub-processes, multi-instance, timers, messages, errors, scripts and decisions are covered; anything else is a diagnostic (`element_id: kind: msg`, exit 2). `--check` exits 1 when the crate drifted. Call activities, output mappings, `resume <id>` (refused when the process changed) and `--http` (`serve`: a Camunda 8 REST v2 subset — instances, external jobs for C8 workers via `/v2/jobs/activation` and `Job::external()`, messages, user tasks, topology — DTOs from `bpmnkit-c8-types`) are covered too. Design: `doc/bpmn-to-rust/design.md`.
 
+`tools/compiled-showcase` runs the flow end to end: `bpmnkit build` → `compile --http --build` → `deploy` (verify) → `process-instance create` → a `@bpmnkit/worker-client` worker → message and user task over REST → `COMPLETED` (`run.sh`), plus a compose setup with two apps, `bpmnkit-gateway`, a worker and a `check` service, and a documented `fly.toml`. Guide: "Deploy a compiled process".
+
 ## FEEL iteration limit (2026-11-26)
 
 `@bpmnkit/feel` and `bpmnkit-feel` cap ranges and `for` / `some` / `every` at 1,000,000 items (`MAX_ITERATIONS`); past it the expression is null (Rust adds an `ITERATION_LIMIT_EXCEEDED` warning). Camunda runs such loops to the end.

@@ -57,6 +57,11 @@ pub trait Process: Send + Sync + 'static {
     fn job_types(&self) -> &'static [&'static str] {
         &[]
     }
+    /// Literal message names of the process's message catch events and receive tasks, for the
+    /// same routing reason as [`Process::job_types`]. Default: none.
+    fn message_names(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// Output mapping of a node the runtime completes itself: a waiting node (user task, catch
     /// event) maps the completion variables, a sub-process or call activity maps its scope's
     /// variables into the parent. `None`: completion variables are merged as they are.

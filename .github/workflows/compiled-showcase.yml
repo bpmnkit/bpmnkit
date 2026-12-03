@@ -1,0 +1,93 @@
+name: Compiled showcase
+
+# BPMN -> Rust app -> C8 clients and workers, end to end (run.sh), and the compose variant
+# (two apps + gateway). Path-filtered like rust-golden.yml; Fly is documented, never deployed here.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "tools/compiled-showcase/**"
+      - "crates/bpmnkit-process-rt/**"
+      - "crates/bpmnkit-codegen/**"
+      - "crates/bpmnkit-gateway/**"
+      - "crates/bpmnkit-c8-types/**"
+      - "crates/bpmnkit-cli/**"
+      - ".github/workflows/compiled-showcase.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tools/compiled-showcase/**"
+      - "crates/bpmnkit-process-rt/**"
+      - "crates/bpmnkit-codegen/**"
+      - "crates/bpmnkit-gateway/**"
+      - "crates/bpmnkit-c8-types/**"
+      - "crates/bpmnkit-cli/**"
+      - ".github/workflows/compiled-showcase.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  run-sh:
+    name: run.sh
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Rust
+        run: rustup show active-toolchain
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # run.sh builds the legacy CLI and worker-client itself when missing; building the
+      # workspace first lets turbo's cache serve them.
+      - name: Build the Node CLI and worker client
+        run: pnpm turbo build --filter=@bpmnkit/cli-legacy --filter=@bpmnkit/worker-client
+
+      - name: Run the showcase
+        run: tools/compiled-showcase/run.sh
+
+  compose:
+    name: docker compose
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Compose up
+        run: docker compose -f tools/compiled-showcase/docker-compose.yml up --build --exit-code-from check
+
+      - name: Logs
+        if: failure()
+        run: docker compose -f tools/compiled-showcase/docker-compose.yml logs --no-color
+
+      - name: Down
+        if: always()
+        run: docker compose -f tools/compiled-showcase/docker-compose.yml down -v

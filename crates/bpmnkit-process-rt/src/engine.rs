@@ -819,7 +819,7 @@ impl<P: Process> Engine<P> {
         all.into_iter().collect()
     }
 
-    /// Literal message names of the process's boundary events. Names a catch event computes at
+    /// Literal message names of the process's boundary and catch events. Names a catch event computes at
     /// run time are not static and are missing.
     pub fn message_names(&self) -> Vec<String> {
         let tables: &Tables<P::Node> = self.process.tables();
@@ -834,6 +834,8 @@ impl<P: Process> Engine<P> {
                 _ => None,
             })
             .collect();
+        let mut names = names;
+        names.extend(self.process.message_names().iter().copied());
         names.into_iter().map(str::to_owned).collect()
     }
 }

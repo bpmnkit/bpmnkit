@@ -552,6 +552,24 @@ impl<'a> Gen<'a> {
                 "fn job_types(&self) -> &'static [&'static str] {{ &{types:?} }}"
             );
         }
+        // Catch events are not in `Tables::boundaries`; a gateway needs their names to route
+        // message publication before any instance waits.
+        let mut names: Vec<&str> = p
+            .nodes
+            .iter()
+            .filter_map(|n| match &n.kind {
+                NodeKind::CatchMessage { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        if !names.is_empty() {
+            ln!(
+                s,
+                "fn message_names(&self) -> &'static [&'static str] {{ &{names:?} }}"
+            );
+        }
         ln!(
             s,
             "async fn step(&self, node: Node, cx: &mut Cx<'_>) -> Result<Step<Node>, Fault> {{"

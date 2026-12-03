@@ -1,0 +1,6 @@
+**
+!Cargo.toml
+!Cargo.lock
+!crates
+!tools/compiled-showcase/*.bpmn
+!tools/compiled-showcase/*.mjs
