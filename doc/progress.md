@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — cloud wave A merged (phases 9–12, 14, 15)
+
+`bpmnkit-codegen-wasm` passes the BPMN source as `ProcessOptions.bpmn` (added in phase 9), so browser output equals the CLI's; its golden test compares against the same options. `packages/compile-wasm/turbo.json`: `test` and `typecheck` depend on `build:wasm` (needs `wasm-bindgen-cli` 0.2.130).
+
 ## 2026-12-03 — BPMN → Rust, cloud phase 9: operate read API, meta, embedded BPMN
 
 `bpmnkit-process-rt` (`http`): `/_bpmnkit/meta` adds `activeInstances`, `nextTimerAt` (epoch ms or null) and `definitionHash`; terminal instances are kept up to `BPMNKIT_RETAIN_TERMINAL` (1000), oldest evicted with their snapshot; element-instance history from the trace. New C8 search routes (`process-definitions` search/`{key}`/`{key}/xml`, `process-instances`, `element-instances`, `variables`, `incidents`, `jobs`) with `$eq/$neq/$in/$exists/$like/$gt…` filters, sort and `from`/`limit`/cursor paging in memory; DTOs in `bpmnkit-c8-types::search`. `POST /v2/deployments` compares against the embedded BPMN. `Process::bpmn_xml()`; codegen emits `resources/process.bpmn` (`ProcessOptions::bpmn`) and `[profile.cloud]`; `bpmnkit compile --profile <name>`. Assumptions: `doc/bpmn-to-rust/cloud.md` §9.

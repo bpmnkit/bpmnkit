@@ -48,9 +48,14 @@ fn parse_dmn(dmn_json: &str) -> Result<Vec<(String, String)>, Vec<Diag>> {
         .collect()
 }
 
-fn parse_opts(opts_json: &str) -> Result<ProcessOptions, Vec<Diag>> {
+fn parse_opts(opts_json: &str, bpmn: &str) -> Result<ProcessOptions, Vec<Diag>> {
+    // Embedded like the CLI does, so the browser preview matches what the builder compiles.
+    let bpmn = Some(bpmn.to_owned());
     if opts_json.trim().is_empty() {
-        return Ok(ProcessOptions::default());
+        return Ok(ProcessOptions {
+            bpmn,
+            ..ProcessOptions::default()
+        });
     }
     let v: Value =
         serde_json::from_str(opts_json).map_err(|e| input_error(format!("opts: {e}")))?;
@@ -58,6 +63,7 @@ fn parse_opts(opts_json: &str) -> Result<ProcessOptions, Vec<Diag>> {
         process: v.get("process").and_then(Value::as_str).map(str::to_owned),
         rt_path: None,
         http: v.get("http").and_then(Value::as_bool).unwrap_or(false),
+        bpmn,
     })
 }
 
@@ -73,7 +79,7 @@ fn lowered(bpmn: &str, dmn_json: &str) -> Result<Lowered, Vec<Diag>> {
 /// Diagnostics for the model; `[]` when it compiles (emitter-level problems included).
 pub fn check_json(bpmn: &str, dmn_json: &str, opts_json: &str) -> String {
     let result = lowered(bpmn, dmn_json).and_then(|(irs, dmn)| {
-        let opts = parse_opts(opts_json)?;
+        let opts = parse_opts(opts_json, bpmn)?;
         emit(&irs, &dmn, &opts).map(|_| ())
     });
     diags_json(&result.err().unwrap_or_default()).to_string()
@@ -82,7 +88,7 @@ pub fn check_json(bpmn: &str, dmn_json: &str, opts_json: &str) -> String {
 /// `{"ok": true, "files": [...]}` or `{"ok": false, "diagnostics": [...]}`.
 pub fn generate_json(bpmn: &str, dmn_json: &str, opts_json: &str) -> String {
     let result = lowered(bpmn, dmn_json).and_then(|(irs, dmn)| {
-        let opts = parse_opts(opts_json)?;
+        let opts = parse_opts(opts_json, bpmn)?;
         emit(&irs, &dmn, &opts)
     });
     match result {

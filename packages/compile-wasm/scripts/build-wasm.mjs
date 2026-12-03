@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Builds crates/bpmnkit-codegen-wasm to wasm32 and runs wasm-bindgen (`--target web`) into ./wasm.
+ * Builds crates/bpmnkit-codegen-wasm to wasm32 and runs wasm-bindgen (`--target web`) into src/generated.
  * Not wasm-pack: the repo's other wasm build (scripts/build-wasm.mjs) shows it adds nothing here,
- * and wasm-bindgen-cli at the crate's pinned version is enough. Skips when ./wasm is newer than
+ * and wasm-bindgen-cli at the crate's pinned version is enough. Skips when src/generated is newer than
  * every Rust source of the crate and its dependencies.
  *
  * Needs: `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --locked`

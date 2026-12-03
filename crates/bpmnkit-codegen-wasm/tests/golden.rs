@@ -40,7 +40,10 @@ fn generate_equals_native_emit() {
         let native = emit(
             &lower(&defs, &dmn).unwrap(),
             &dmn,
-            &ProcessOptions::default(),
+            &ProcessOptions {
+                bpmn: Some(bpmn.clone()),
+                ..ProcessOptions::default()
+            },
         )
         .unwrap();
         let out: Value = serde_json::from_str(&bpmnkit_codegen_wasm::generate_json(
