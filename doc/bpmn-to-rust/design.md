@@ -282,3 +282,7 @@ or path deps under `--rt-path <dir with the crates>`; `tokio` with `rt-multi-thr
 - Endpoints: `POST /instances` (409 on a duplicate id, ids default to `<process>-<n>`), `GET /instances/{id}`, `GET /tasks`, `POST /tasks/{id}/complete` (`{instance, vars}`; task ids are per instance, so the instance is part of the body; 404 for an unknown instance or task), `POST /messages` (`{matched}` = instances that took the message; each takes it at most once). Added `Instance::status()`.
 - `compile --http` (`ProcessOptions::http`): the manifest depends on the rt with `features = ["http"]` and `main.rs` dispatches `serve` to `http::main`, else `cli::main`. Without the flag the output is byte-identical. Cut: restoring saved instances at `serve` start-up (use `resume`), auth/TLS, graceful shutdown, a generated-crate e2e test of `serve`.
 
+
+**Generated `main` runs a current-thread tokio runtime.** Token steps complete in poll order, so traces of
+parallel branches are reproducible (the e2e expected traces depend on it). Handlers stay async; CPU-heavy
+work belongs in `tokio::task::spawn_blocking`.

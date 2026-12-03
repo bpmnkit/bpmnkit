@@ -104,7 +104,7 @@ fn select<'a>(ir: &'a [ProcessIr], opts: &ProcessOptions) -> Result<&'a ProcessI
 const MAIN_RS: &str = "mod handlers;
 mod process;
 
-#[tokio::main]
+#[tokio::main(flavor = \"current_thread\")]
 async fn main() -> std::process::ExitCode {
     bpmnkit_process_rt::cli::main(process::Process::new(handlers::App)).await
 }
@@ -113,7 +113,7 @@ async fn main() -> std::process::ExitCode {
 const MAIN_HTTP_RS: &str = "mod handlers;
 mod process;
 
-#[tokio::main]
+#[tokio::main(flavor = \"current_thread\")]
 async fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let p = process::Process::new(handlers::App);
@@ -166,7 +166,7 @@ fn manifest(p: &ProcessIr, g: &Gen<'_>, opts: &ProcessOptions) -> String {
     if !g.dmn_files.is_empty() {
         s.push_str(&dep("bpmnkit-dmn", ""));
     }
-    s.push_str("tokio = { version = \"1\", features = [\"macros\", \"rt-multi-thread\"] }\n");
+    s.push_str("tokio = { version = \"1\", features = [\"macros\", \"rt\"] }\n");
     // Standalone: never part of a parent workspace.
     s.push_str("\n[workspace]\n");
     s

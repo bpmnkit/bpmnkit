@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — BPMN → Rust: deterministic traces in generated apps
+
+Generated `main.rs` uses `#[tokio::main(flavor = "current_thread")]` (tokio feature `rt`, not `rt-multi-thread`). On a multi-thread runtime the trace order of parallel branches varied, and `process_e2e` (`mixed-gateway`) failed about 1 run in 6 under load.
+
 ## 2026-12-03 — BPMN → Rust, phase 4: call activities, output mappings, resume, HTTP
 
 `compile --rt-path` is now made absolute (a relative path broke the generated Cargo.toml). Call activities are inlined as sub-scopes (`process/inline.rs`); user-task, catch-event and sub-process output mappings are applied (`Process::output_map`). Snapshots carry a definition hash (FNV-1a over process id, node ids and tables); `resume` refuses a changed process (exit 2). The CLI now reads stdin while timers are pending (`run_until_idle`), so `boundary-timer` and `event-gw` run in e2e; a kill-and-resume e2e test covers `JsonFileStore`. Feature `http` of `bpmnkit-process-rt` (axum: `POST /instances`, `GET /instances/{id}`, `GET /tasks`, `POST /tasks/{id}/complete`, `POST /messages`) and `bpmnkit compile --http` (`serve [--addr] [--state-dir]`), tested with `tower::oneshot`. Cut: event sub-process, escalation, signal, link events and the FEEL fast path. Decisions: design.md §8.
