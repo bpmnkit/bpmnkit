@@ -83,7 +83,7 @@ function main() {
 	const work = mkdtempSync(join(tmpdir(), "bench-compile-"))
 	const home = join(work, "home")
 	const env = { ...process.env, BPMNKIT_HOME: home, BPMNKIT_NO_LEGACY: "1" }
-	delete env.CARGO_TARGET_DIR
+	env.CARGO_TARGET_DIR = undefined
 	const rt = ["--rt-path", join(ROOT, "crates"), "--http"]
 	const xml = readFileSync(SAMPLE, "utf8")
 	const idOf = /<bpmn:process [^>]*id="([^"]+)"/.exec(xml)?.[1] ?? "order-process"
