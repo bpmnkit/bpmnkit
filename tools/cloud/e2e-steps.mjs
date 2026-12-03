@@ -1,9 +1,9 @@
 // The browser-equivalent half of tools/cloud/e2e.sh: every call is one the studio or a job worker makes
-// against the Worker's public API. Env: WORKER GATEWAY FLY CP_TOKEN GATEWAY_URL BPMN BPMN_V2 ROOT.
+// against the Worker's public API. Env: WORKER GATEWAY FLY CP_TOKEN GATEWAY_URL GATEWAY_TOKEN BPMN BPMN_V2 ROOT.
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
-const { WORKER, FLY, CP_TOKEN, GATEWAY_URL, BPMN, BPMN_V2, ROOT } = process.env
+const { WORKER, FLY, CP_TOKEN, GATEWAY_URL, GATEWAY_TOKEN, BPMN, BPMN_V2, ROOT } = process.env
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const t0 = Date.now()
 const step = (s) => console.log(`\n-- [${Math.round((Date.now() - t0) / 1000)}s] ${s}`)
@@ -156,6 +156,13 @@ const d1 = await until(
 	{ secs: 120 },
 )
 ok(d1.url?.includes("/_flycast/bk-default-order-"), `flycast url ${d1.url}`)
+{
+	// The Worker's only path to a process app: the gateway pass-through (token-checked).
+	const via = `${GATEWAY_URL}/_bpmnkit/backends/${d1.url.split("/_flycast/")[1]}/_bpmnkit/meta`
+	ok((await fetch(via)).status === 401, "gateway pass-through needs the gateway token")
+	const meta = await fetch(via, { headers: { authorization: `Bearer ${GATEWAY_TOKEN}` } })
+	ok(meta.status === 200, `gateway pass-through reaches the app: HTTP ${meta.status}`)
+}
 ok(
 	(
 		await must(

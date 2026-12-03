@@ -70,8 +70,10 @@ PIDS+=($!)
 for _ in $(seq 100); do curl -s -o /dev/null "http://127.0.0.1:$BP/build" 2>/dev/null && break; sleep 0.1; done
 
 step "4. gateway on :$GP, pulling backends from the Worker every second"
+# The Worker never dials the relay itself: health checks and meta polls go through the gateway's
+# /_bpmnkit/backends/<app>/ pass-through, which reaches the fake Flycast relay like it would real Flycast.
 PORT=$GP BPMNKIT_BACKENDS_URL="$WORKER/internal/backends" BPMNKIT_BACKENDS_TOKEN=$GWTOK \
-  BPMNKIT_GATEWAY_TOKEN=$GWTOK BPMNKIT_REFRESH_SECS=1 "$BIN/bpmnkit-gateway" >"$WORK/gateway.log" 2>&1 &
+  BPMNKIT_FLYCAST_TEMPLATE="$FLY/_flycast/{app}" BPMNKIT_GATEWAY_TOKEN=$GWTOK BPMNKIT_REFRESH_SECS=1 "$BIN/bpmnkit-gateway" >"$WORK/gateway.log" 2>&1 &
 PIDS+=($!)
 # The gateway answers health 503 until a backend exists, so "listening" is what matters here.
 wait_up "$GATEWAY/actuator/health"
@@ -80,7 +82,7 @@ wait_up "$GATEWAY/actuator/health"
 sed 's/\bdone\b/done2/g' "$ROOT/tools/compiled-showcase/order.bpmn" >"$WORK/order-v2.bpmn"
 
 step "5. browser-equivalent flow (tools/cloud/e2e-steps.mjs)"
-WORKER="$WORKER" GATEWAY="$GATEWAY" FLY="$FLY" CP_TOKEN="$BOOT" GATEWAY_URL="$GATEWAY" \
+WORKER="$WORKER" GATEWAY="$GATEWAY" FLY="$FLY" CP_TOKEN="$BOOT" GATEWAY_URL="$GATEWAY" GATEWAY_TOKEN="$GWTOK" \
   BPMN="$ROOT/tools/compiled-showcase/order.bpmn" BPMN_V2="$WORK/order-v2.bpmn" ROOT="$ROOT" \
   node "$HERE/e2e-steps.mjs"
 echo "OK: cloud e2e passed"
