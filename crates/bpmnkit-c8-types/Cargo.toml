@@ -1,0 +1,17 @@
+[package]
+name = "bpmnkit-c8-types"
+description = "Camunda 8 REST v2 DTOs (jobs, process instances, messages, user tasks, deployments, topology, problem details) and the Zeebe key layout, shared by the reebe engine and compiled BPMN apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["camunda", "zeebe", "bpmn", "rest", "serde"]
+categories = ["data-structures", "api-bindings"]
+exclude = ["tests/", "package.json"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

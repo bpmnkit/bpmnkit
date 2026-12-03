@@ -140,3 +140,31 @@ Runtime changes this needs:
 
 Assumptions: Linux x86_64 first; C8 client compatibility means `packages/worker-client`,
 `crates/bpmnkit-worker` (REST), `@bpmnkit/api` and the generated CLI commands; gRPC is out of scope.
+
+## 4. Phase 5 decisions and assumptions (2026-12-03)
+
+- **Instance driver**: each instance runs in its own tokio task that owns the `Instance` and selects between
+  `run_until_idle` (documented cancel-safe) and a command channel (complete task, correlate, cancel). Reads go
+  through a published view (state, variables, waiting tasks), so a step parked on an external job never blocks
+  `GET` or other instances.
+- **External jobs without touching `sched.rs`/codegen**: the `Engine` wraps the process per instance
+  (`Keyed<P>`, delegating `Process`, same definition hash) and runs each `step` inside a tokio task-local that
+  carries the engine handle and instance key; `Job::external()` reads it, parks the job in the queue and awaits
+  completion/failure/error. Outside an engine it returns `JobError::Fail`.
+- **Failure**: `/failure` maps to `JobError::Fail { message, backoff: retryBackOff }`; the retry count is the
+  runtime's (from the BPMN `retries`), the client's `retries` field is ignored.
+- **Activation timeout**: an activated job not completed within `timeout` ms becomes activatable again with a
+  new key. `requestTimeout` default 10 s; `0` returns at once.
+- **Keys**: `partition << 51 | counter`, strings in JSON. The counter is reserved in blocks of 1000 in
+  `<state-dir>/.keys`, so a restart never reuses a key (it may skip some). User-task and job keys are
+  reallocated after a restart (the waiting step is re-entered).
+- **Cancellation**: the driver stops, the snapshot is replaced by a terminal one (`TERMINATED`); `sched.rs` has
+  no cancel API, so in-flight handler futures are dropped.
+- **Deployments verify**: the multipart body is scanned for `<process id="…">` (no multipart dependency). The
+  compiled app has no BPMN source hash (codegen exposes none), so a matching process id is accepted; the content
+  hash check is phase 8 (emit the hash as a `Process` constant). `processDefinitionKey` = partition bits + the
+  low 51 bits of `definition_hash`.
+- **Meta job types**: `Process` has no static job-type list (codegen owns that), so `GET /_bpmnkit/meta`
+  reports the job types seen so far; message names come from the tables where present. Phase 8 adds static lists.
+- **Config**: `serve` keeps `--addr`/`--state-dir`; env `PORT`, `BPMNKIT_STATE_DIR`, `BPMNKIT_PARTITION_ID`
+  are the defaults (flags win). Default address `0.0.0.0:$PORT` when `PORT` is set, else `127.0.0.1:8080`.

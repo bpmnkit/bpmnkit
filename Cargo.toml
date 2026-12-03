@@ -41,6 +41,7 @@ bpmnkit-viewer = { path = "crates/bpmnkit-viewer", version = "0.9.0" }
 bpmnkit-worker = { path = "crates/bpmnkit-worker", version = "0.9.0", default-features = false }
 bpmnkit-connectors = { path = "crates/bpmnkit-connectors", version = "0.9.0" }
 bpmnkit-process-rt = { path = "crates/bpmnkit-process-rt", version = "0.9.0" }
+bpmnkit-c8-types = { path = "crates/bpmnkit-c8-types", version = "0.9.0" }
 
 # Fat LTO + one codegen unit: whole-program inlining across the crates. `panic` stays
 # `unwind` because bpmnkit-fuzz catches panics in its release build.

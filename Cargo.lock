@@ -397,6 +397,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bpmnkit-c8-types"
+version = "0.9.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bpmnkit-cli"
 version = "0.9.0"
 dependencies = [
