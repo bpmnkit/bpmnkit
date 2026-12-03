@@ -1,41 +1,42 @@
 # BPMN → Rust: speed and deployment
 
-Follows `design.md` / `plan.md`. Status on 2026-12-03: phases 1 (runtime) and 2 (lowering) are merged;
-the emitter and `bpmnkit compile` (phase 3) do not exist yet. Build numbers below therefore come from a
-**proxy crate** shaped like the designed output (path deps on `bpmnkit-process-rt` + `bpmnkit-feel`,
-tokio `rt,macros,time`, serde, a 2-node `Process`); they must be re-measured on real output in phase 7.
+Follows `design.md` / `plan.md`. Status on 2026-12-03: phases 1–4 are merged (`bpmnkit compile`, emitter,
+`http` feature with a bespoke `/instances` API, `JsonFileStore` resume).
 
 ## 1. Measurements
 
-4 CPUs, rustc 1.97, GNU ld, crates already downloaded. 53 compiled units, 43 unique deps.
+Real generated crates from `bpmn-samples/` (`--rt-path crates`, 117-line `process.rs`). 4 CPUs, rustc 1.97,
+GNU ld, crates already downloaded, native release `bpmnkit` binary.
 
 | What | Result |
 |---|---|
-| Parse + `lower` of a sample BPMN (release) | 0.3–0.4 ms |
-| Cold debug build | ~14 s (21.8 s with cold file cache) |
-| Cold release build (no LTO) | 22 s wall, 76 s CPU |
-| Warm no-op build | 0.03–0.08 s |
-| Incremental after editing `main.rs` | 0.4–0.5 s |
-| **Second crate, shared `CARGO_TARGET_DIR`, cold** | **1.5 s** |
-| Cold debug, `lld` | 13.1 s (no gain) |
-| Cold debug, `debug = 0` | 12.2 s; binary 12 MB instead of 46 MB |
-| `debug = 0` + `opt-level = 1` | 21.6 s (worse) |
-| Binary | debug 46 MB; release 6.1 MB, 5.1 MB stripped |
-| `target/` | debug 500 MB, release 194 MB |
+| `bpmnkit compile` (parse, lower, emit, write), wall | **7 ms** |
+| Cold debug build, no `--http` | 16.0 s |
+| Cold debug build, `--http` (axum) | 19.8 s |
+| Cold release build, `--http`, default profile | 32.8 s |
+| Warm no-op build | 0.15 s |
+| Incremental after `process.rs` or `handlers.rs` change | 0.6 s |
+| **Second crate, shared `CARGO_TARGET_DIR`, cold** | **3.5 s** (was 19.8 s) |
+| Binary (`--http`) | debug 66 MB; release 7.8 MB, 6.3 MB stripped |
+| `target/` | debug 701 MB, release 252 MB |
+| Process start + run one instance to completion (release) | 5 ms |
+| `cargo tree` | 130 lines with `--http` (55 without) |
+
+Proxy-crate experiments (hand-written crate, no axum; relative effects only): `lld` 13.1 s vs 13.8 s cold
+(no gain); `debug = 0` shrinks the debug binary 4× (46 → 12 MB) and saves ~1.5 s; `opt-level = 1` in dev
+is slower (21.6 s). Slowest units: proc-macro2, quote, syn, serde_derive, chrono-tz, regex-automata,
+regex-syntax, `bpmnkit-feel`.
 
 Bottlenecks, ranked:
 
-1. Cold dependency compilation: the proc-macro chain (proc-macro2, quote, syn, serde_derive, tokio-macros)
-   and the `bpmnkit-feel` stack (chrono-tz, regex with unicode tables). All of it is identical between
-   generated projects, so a shared target dir removes it (14 s → 1.5 s).
-2. Debug info: 4× binary and disk size for ~1.5 s of build time.
-3. Release profile: 22 s without LTO; the repo's `lto = "fat"` profile took 37 s on a smaller binary.
-4. Not bottlenecks: codegen (sub-millisecond lowering), linking (0.45 s relink; lld changes nothing).
-
-Not measurable yet: `bpmnkit compile` wall time, incremental build after regenerating a large
-`process.rs`, cost of adding axum. Also found: `bpmn-samples/order-process.bpmn` and
-`parallel-approval.bpmn` do not lower (missing `zeebe:taskDefinition`, unconditioned gateway flows), so
-the phase 3 manual test line must use a `tests/process/<case>/input.bpmn` fixture or the samples get fixed.
+1. Cold dependency compilation (16–20 s debug, 33 s release): the proc-macro chain and the `bpmnkit-feel`
+   stack (chrono-tz, regex unicode tables), plus axum/hyper with `--http`. Identical between generated
+   projects, so a shared target dir removes it (19.8 s → 3.5 s).
+2. Debug info: most of the remaining 3.5 s is compiling and linking a 66 MB debug binary.
+3. No lockfile is emitted: the first build resolves online and two projects can resolve different
+   versions, which defeats the shared cache.
+4. Two commands and a `--rt-path` today (`compile`, then `cargo run`); no musl target installed, no image.
+5. Not bottlenecks: codegen (7 ms), incremental rebuilds (0.6 s), linker choice.
 
 ## 2. Speed: decisions and targets
 
@@ -44,10 +45,9 @@ the phase 3 manual test line must use a `tests/process/<case>/input.bpmn` fixtur
 | `bpmnkit compile <bpmn> --run` / `--build` / `--release`: generate, then call cargo with `CARGO_TARGET_DIR=$BPMNKIT_HOME/target` (default `~/.cache/bpmnkit/target`) | One command; every project after the first reuses compiled deps. Set by env, not by an emitted `.cargo/config.toml`, so the project stays a plain portable crate. |
 | Emit `Cargo.lock` (template pinned in codegen, checked by a test) and an empty `[workspace]` table | Offline, deterministic first build; identical dep versions across projects so the shared cache always hits. |
 | Emit `[profile.dev] debug = "line-tables-only"` and `[profile.release] strip = true, lto = "thin"` | Small binaries, backtraces keep line numbers; avoids fat-LTO time. |
-| Native Rust CLI only (`crates/bpmnkit-cli`) for `compile` | No node startup. |
 | `--watch`: regenerate + rebuild + restart on BPMN change | Uses the same path as `--run`; no second engine. |
 | **Rejected:** prebuilt runtime `.rlib`/dylib | No stable Rust ABI; the shared target dir gives the same effect. |
-| **Rejected for now:** interpreted dev mode (`ProcessIr` walked at runtime) | A second dispatch path that can diverge from compiled output; a 1.5 s warm build does not justify it. Revisit only if the phase 7 numbers miss the targets. |
+| **Rejected for now:** interpreted dev mode (`ProcessIr` walked at runtime) | A second dispatch path that can diverge from compiled output; a ~3 s first build per project and 0.6 s rebuilds do not justify it. Revisit only if the phase 7 numbers miss the targets. |
 | **Rejected:** slimming `bpmnkit-feel` features (`tz`, `full-regex`) | Changes FEEL semantics; cost disappears with the shared cache. |
 | **Rejected:** lld/mold by default | No measured gain. |
 
@@ -55,10 +55,10 @@ Targets (4 cores; enforced by `scripts/bench-compile.mjs` in phase 7, numbers re
 
 | Step | Target |
 |---|---|
-| `bpmnkit compile` (≤ 100 nodes), wall | < 100 ms (codegen itself < 20 ms) |
-| First build on a machine (debug, with C8 server) | < 30 s |
-| New project, shared cache warm | < 3 s |
-| Edit BPMN → running again (`--run`/`--watch`) | < 2 s |
+| `bpmnkit compile` (≤ 100 nodes), wall | < 50 ms (today 7 ms) |
+| First build on a machine (debug, with C8 server) | < 25 s (today 19.8 s) |
+| New project, shared cache warm | < 3 s (today 3.5 s) |
+| Edit BPMN → running again (`--run`/`--watch`) | < 1.5 s (today 7 ms + 0.6 s + start) |
 | No-op `--run` | < 0.2 s |
 | `--release --target x86_64-unknown-linux-musl`, cache warm | < 45 s |
 | Release binary, stripped | < 10 MB |
@@ -67,7 +67,7 @@ Targets (4 cores; enforced by `scripts/bench-compile.mjs` in phase 7, numbers re
 
 ```
 (1) bpmnkit bpmn --template … -o order.bpmn        existing TS CLI (or studio / AI)
-(2) bpmnkit compile order.bpmn --out order-app      phase 3 + 7
+(2) bpmnkit compile order.bpmn --out order-app      exists; --run/--build in phase 7
 (3) bpmnkit compile order.bpmn --release --image    static musl binary → FROM scratch image
 (4) bpmnkit process-instance create …               existing C8 clients, unchanged
     worker (packages/worker-client or crates/bpmnkit-worker) polls /v2/jobs/activation
@@ -82,8 +82,9 @@ Wasm rejected: timers, sockets and the HTTP server need a host shim that does no
 
 ### 3.2 API: Camunda 8 REST v2 subset
 
-The compiled app serves the C8 API itself; the bespoke `/instances` API from plan phase 4 is dropped.
-Feature `c8` in `bpmnkit-process-rt` (axum), DTOs from a new light crate `bpmnkit-c8-types` (serde only)
+The compiled app serves the C8 API itself. It replaces the bespoke `/instances` API behind the existing
+`http` feature and `compile --http` (same `http::router`/`serve` entry points, so the emitter does not
+change for it). DTOs from a new light crate `bpmnkit-c8-types` (serde only)
 moved out of `apps/reebe/crates/reebe-api/src/dto` (plain serde structs today, but inside a crate that
 pulls sqlx and the engine); `reebe-api` re-exports them so there is one definition.
 
