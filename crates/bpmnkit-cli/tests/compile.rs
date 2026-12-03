@@ -45,6 +45,21 @@ fn writes_files_and_keeps_handlers() {
 }
 
 #[test]
+fn the_bpmn_source_is_embedded_as_a_resource() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("p.bpmn"), OK).unwrap();
+    compile(d.path(), "p.bpmn").assert().success();
+    assert_eq!(
+        fs::read_to_string(d.path().join("out/resources/process.bpmn")).unwrap(),
+        OK
+    );
+    let p = fs::read_to_string(d.path().join("out/src/process.rs")).unwrap();
+    assert!(p.contains("fn bpmn_xml"), "{p}");
+    let t = fs::read_to_string(d.path().join("out/Cargo.toml")).unwrap();
+    assert!(t.contains("[profile.cloud]"), "{t}");
+}
+
+#[test]
 fn check_reports_drift() {
     let d = tempfile::tempdir().unwrap();
     fs::write(d.path().join("p.bpmn"), OK).unwrap();
@@ -114,7 +129,11 @@ mod build {
             r#"#!/bin/sh
 echo "$@ | $CARGO_TARGET_DIR" >> "$(dirname "$0")/cargo.log"
 sub=debug; prev=; t=
-for a in "$@"; do [ "$a" = --release ] && sub=release; [ "$prev" = --target ] && t=$a/; prev=$a; done
+for a in "$@"; do
+  [ "$prev" = --profile ] && { sub=$a; [ "$a" = dev ] && sub=debug; }
+  [ "$prev" = --target ] && t=$a/
+  prev=$a
+done
 sub=$t$sub
 mkdir -p "$CARGO_TARGET_DIR/$sub"
 printf '#!/bin/sh\necho ran "$@"\n' > "$CARGO_TARGET_DIR/$sub/p"
@@ -164,7 +183,7 @@ chmod +x "$CARGO_TARGET_DIR/$sub/p"
         let log = fs::read_to_string(d.path().join("cargo.log")).unwrap();
         assert!(log.starts_with("build --manifest-path "), "{log}");
         assert!(
-            log.contains("--release") && log.contains("--target x86_64-unknown-linux-musl"),
+            log.contains("--profile release") && log.contains("--target x86_64-unknown-linux-musl"),
             "{log}"
         );
         assert!(
@@ -178,6 +197,60 @@ chmod +x "$CARGO_TARGET_DIR/$sub/p"
             )),
             "{stdout}"
         );
+    }
+
+    #[test]
+    fn profile_implies_build_and_names_the_output_dir() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("p.bpmn"), OK).unwrap();
+        let out = cmd(d.path())
+            .args(["--profile", "cloud"])
+            .assert()
+            .success();
+        let stdout = String::from_utf8_lossy(&out.get_output().stdout).into_owned();
+        let log = fs::read_to_string(d.path().join("cargo.log")).unwrap();
+        assert!(log.contains("--profile cloud"), "{log}");
+        assert!(
+            stdout.contains(&format!(
+                "{}/cloud/p",
+                d.path().join("home/target").display()
+            )),
+            "{stdout}"
+        );
+        // Default builds are dev, whose directory is `debug`.
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("p.bpmn"), OK).unwrap();
+        let out = cmd(d.path()).arg("--build").assert().success();
+        let stdout = String::from_utf8_lossy(&out.get_output().stdout).into_owned();
+        assert!(stdout.contains("/debug/p"), "{stdout}");
+    }
+
+    #[test]
+    fn release_conflicting_with_another_profile_is_rejected() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("p.bpmn"), OK).unwrap();
+        cmd(d.path())
+            .args(["--release", "--profile", "cloud"])
+            .assert()
+            .failure();
+        assert!(!d.path().join("cargo.log").exists());
+        cmd(d.path())
+            .args(["--release", "--profile", "release"])
+            .assert()
+            .success();
+    }
+
+    #[test]
+    fn image_keeps_release_unless_a_profile_is_given() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("p.bpmn"), OK).unwrap();
+        cmd(d.path())
+            .args(["--image", "--profile", "cloud"])
+            .env("BPMNKIT_DOCKER", d.path().join("no-such-docker"))
+            .assert()
+            .success();
+        let log = fs::read_to_string(d.path().join("cargo.log")).unwrap();
+        assert!(log.contains("--profile cloud"), "{log}");
     }
 
     /// A stand-in for docker: logs its arguments and whether the binary sits in the context.
@@ -203,7 +276,7 @@ chmod +x "$CARGO_TARGET_DIR/$sub/p"
             .success();
         let log = fs::read_to_string(d.path().join("cargo.log")).unwrap();
         assert!(
-            log.contains("--release") && log.contains("--target x86_64-unknown-linux-musl"),
+            log.contains("--profile release") && log.contains("--target x86_64-unknown-linux-musl"),
             "{log}"
         );
         let docker = fs::read_to_string(d.path().join("docker.log")).unwrap();

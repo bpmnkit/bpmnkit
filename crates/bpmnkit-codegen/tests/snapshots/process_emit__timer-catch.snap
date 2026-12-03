@@ -23,6 +23,12 @@ debug = "line-tables-only"
 strip = true
 lto = "thin"
 
+[profile.cloud]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+strip = true
+
 [workspace]
 === src/handlers.rs (Once) ===
 //! Job handlers of the process. Written once by `bpmnkit compile`; this file is yours.

@@ -37,6 +37,7 @@ fn run(case: &str) -> String {
             process,
             rt_path: None,
             http: false,
+            bpmn: None,
         },
     ) {
         Ok(files) => files
@@ -197,4 +198,50 @@ fn stubs_default_to_external_jobs_and_lists_are_static() {
     let docker = text("Dockerfile");
     assert!(docker.starts_with("FROM scratch\n"), "{docker}");
     assert!(docker.contains("EXPOSE 8080") && docker.contains("ENTRYPOINT"));
+}
+
+#[test]
+fn bpmn_source_is_embedded_verbatim_when_given() {
+    let (irs, dmn) = load("script-rule");
+    let text = |f: &[bpmnkit_codegen::GenFile], p: &str| {
+        f.iter()
+            .find(|f| f.path == p)
+            .map(|f| String::from_utf8(f.content.clone()).unwrap())
+    };
+    let xml = "<definitions>\n  <!-- odd   spacing -->\n</definitions>";
+    let opts = ProcessOptions {
+        bpmn: Some(xml.to_owned()),
+        ..Default::default()
+    };
+    let files = emit(&irs, &dmn, &opts).unwrap();
+    assert_eq!(text(&files, "resources/process.bpmn").as_deref(), Some(xml));
+    let process = text(&files, "src/process.rs").unwrap();
+    assert!(
+        process.contains("fn bpmn_xml(&self) -> Option<&'static str>")
+            && process.contains("include_str!(\"../resources/process.bpmn\")"),
+        "{process}"
+    );
+
+    let files = emit(&irs, &dmn, &ProcessOptions::default()).unwrap();
+    assert!(text(&files, "resources/process.bpmn").is_none());
+    assert!(!text(&files, "src/process.rs").unwrap().contains("bpmn_xml"));
+}
+
+#[test]
+fn manifest_has_a_cloud_profile_after_release() {
+    let (irs, dmn) = load("script-rule");
+    let files = emit(&irs, &dmn, &ProcessOptions::default()).unwrap();
+    let toml = manifest(&files);
+    let rel = toml.find("[profile.release]").unwrap();
+    let cloud = toml.find("[profile.cloud]").unwrap();
+    assert!(rel < cloud, "{toml}");
+    let sect = &toml[cloud..];
+    for l in [
+        "inherits = \"release\"",
+        "lto = \"off\"",
+        "codegen-units = 16",
+        "strip = true",
+    ] {
+        assert!(sect.contains(l), "{l}: {toml}");
+    }
 }

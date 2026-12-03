@@ -22,6 +22,9 @@ pub struct ProcessOptions {
     pub rt_path: Option<String>,
     /// Depend on the rt with feature `http` and emit a `main.rs` with a `serve` command.
     pub http: bool,
+    /// The BPMN source the IR was lowered from. When set it is embedded as `resources/process.bpmn`
+    /// and served by `Process::bpmn_xml`, so the binary can answer `GET .../xml` without a file.
+    pub bpmn: Option<String>,
 }
 
 const DEFAULT_RETRIES: u32 = 3;
@@ -42,6 +45,7 @@ pub fn emit(
     let p = &inlined;
     let mut g = Gen::new(p, dmn);
     g.isolated = isolated;
+    g.embed_bpmn = opts.bpmn.is_some();
     let process_rs = g.process_rs();
     let handlers_rs = g.handlers_rs();
     if !g.diags.is_empty() {
@@ -79,6 +83,13 @@ pub fn emit(
         files.push(GenFile::generated(
             "Dockerfile",
             DOCKERFILE.as_bytes().to_vec(),
+        ));
+    }
+    if let Some(xml) = &opts.bpmn {
+        // Verbatim: the embedded text must equal the deployed one byte for byte.
+        files.push(GenFile::generated(
+            "resources/process.bpmn",
+            xml.clone().into_bytes(),
         ));
     }
     for (file, content) in &g.dmn_files {
@@ -193,6 +204,10 @@ fn manifest(p: &ProcessIr, g: &Gen<'_>, opts: &ProcessOptions) -> String {
     // Line tables keep backtraces useful at a quarter of the debug binary; thin LTO avoids fat-LTO time.
     s.push_str("\n[profile.dev]\ndebug = \"line-tables-only\"\n");
     s.push_str("\n[profile.release]\nstrip = true\nlto = \"thin\"\n");
+    // Link time over the last ~10 % of speed, for cloud builds (`bpmnkit compile --profile cloud`).
+    s.push_str(
+        "\n[profile.cloud]\ninherits = \"release\"\nlto = \"off\"\ncodegen-units = 16\nstrip = true\n",
+    );
     // Standalone: never part of a parent workspace.
     s.push_str("\n[workspace]\n");
     s
@@ -224,6 +239,8 @@ struct Gen<'a> {
     dmn: &'a [(String, String)],
     /// Inlined call activities that keep new variables to themselves.
     isolated: BTreeSet<NodeId>,
+    /// `opts.bpmn` is set: the impl returns it from `bpmn_xml`.
+    embed_bpmn: bool,
     diags: Vec<Diag>,
 }
 
@@ -246,6 +263,7 @@ impl<'a> Gen<'a> {
             dmn_files: Vec::new(),
             dmn,
             isolated: BTreeSet::new(),
+            embed_bpmn: false,
             diags: Vec::new(),
         };
         for (i, n) in p.nodes.iter().enumerate() {
@@ -543,6 +561,12 @@ impl<'a> Gen<'a> {
             s,
             "fn node_ids(&self) -> &'static [&'static str] {{ &{ids:?} }}"
         );
+        if self.embed_bpmn {
+            ln!(
+                s,
+                "fn bpmn_xml(&self) -> Option<&'static str> {{ Some(include_str!(\"../resources/process.bpmn\")) }}"
+            );
+        }
         ln!(s, "fn tables(&self) -> &'static Tables<Node> {{ &TABLES }}");
         let mut types: Vec<&str> = self.jobs.iter().map(|j| j.0.as_str()).collect();
         types.sort_unstable();

@@ -35,9 +35,13 @@ pub struct CompileArgs {
     /// Build the generated crate (debug unless `--release`)
     #[arg(long)]
     build: bool,
-    /// Build with the release profile (implies `--build`)
+    /// Build with the release profile (implies `--build`; same as `--profile release`)
     #[arg(long)]
     release: bool,
+    /// Build with this cargo profile, e.g. `cloud` (faster link, a little slower binary), `release`
+    /// or `dev` (implies `--build`)
+    #[arg(long, value_name = "NAME")]
+    profile: Option<String>,
     /// Build for this target triple, e.g. `x86_64-unknown-linux-musl` (implies `--build`)
     #[arg(long)]
     target: Option<String>,
@@ -58,10 +62,28 @@ const IMAGE_TARGET: &str = "x86_64-unknown-linux-musl";
 
 impl CompileArgs {
     fn building(&self) -> bool {
-        self.build || self.release || self.target.is_some() || self.run || self.watch || self.image
+        self.build
+            || self.release
+            || self.profile.is_some()
+            || self.target.is_some()
+            || self.run
+            || self.watch
+            || self.image
     }
-    fn release(&self) -> bool {
-        self.release || self.image
+    /// The cargo profile to build with; `--image` means release unless `--profile` says otherwise.
+    fn profile(&self) -> &str {
+        match self.profile.as_deref() {
+            Some(p) => p,
+            None if self.release || self.image => "release",
+            None => "dev",
+        }
+    }
+    /// Cargo's output dir differs from the profile name for the two built-in ones.
+    fn profile_dir(&self) -> &str {
+        match self.profile() {
+            "dev" => "debug",
+            p => p,
+        }
     }
     fn target(&self) -> Option<&str> {
         self.target
@@ -88,6 +110,9 @@ fn absolute(p: &str) -> String {
 }
 
 pub fn run(a: &CompileArgs) -> i32 {
+    if a.release && a.profile.as_deref().is_some_and(|p| p != "release") {
+        return crate::fail("--release conflicts with --profile; use one of them");
+    }
     if a.check && a.building() {
         return crate::fail("--check writes nothing, so it cannot be combined with building");
     }
@@ -165,10 +190,9 @@ fn build(a: &CompileArgs, out: &Path, bin: &str) -> Result<PathBuf, String> {
         cmd.args(["--target", t]);
         exe.push(t);
     }
-    if a.release() {
-        cmd.arg("--release");
-    }
-    exe.push(if a.release() { "release" } else { "debug" });
+    // `--profile dev` is spelled out too: it is what the user asked for, and cargo accepts it.
+    cmd.args(["--profile", a.profile()]);
+    exe.push(a.profile_dir());
     exe.push(
         if cfg!(windows) || a.target().is_some_and(|t| t.contains("windows")) {
             format!("{bin}.exe")
@@ -273,6 +297,7 @@ fn compile(a: &CompileArgs) -> Result<Generated, String> {
         // Cargo resolves path deps from the generated crate, not the cwd, so a relative path breaks.
         rt_path: a.rt_path.as_deref().map(absolute),
         http: a.http(),
+        bpmn: Some(xml),
     };
     let files = lower(&[defs], &dmn)
         .and_then(|ir| {

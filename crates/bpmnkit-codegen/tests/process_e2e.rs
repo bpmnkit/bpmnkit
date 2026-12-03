@@ -188,6 +188,8 @@ fn emit_case(root: &Path, ws: &Path, (name, bpmn, dmns): &Case) {
         process: (*name == "call-activity").then(|| "main".to_owned()),
         rt_path: Some(root.join("crates").to_string_lossy().into_owned()),
         http: *name == HTTP_CASE,
+        // Compiling the crate proves the `include_str!` path resolves.
+        bpmn: Some(read(&root.join(bpmn))),
     };
     let files = emit(&ir, &dmn, &opts).unwrap_or_else(|d| panic!("{name}: {d:?}"));
     let dir = ws.join(name);
