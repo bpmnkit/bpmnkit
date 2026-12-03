@@ -33,12 +33,12 @@ Measured by `pnpm bench:compile` (4 CPUs, rustc 1.97.0, linux):
 | Step | Target | Measured | |
 |---|---|---|---|
 | `bpmnkit compile` (≤ 100 nodes), wall | < 50 ms | **4 ms** | ok |
-| First build on a machine (debug, with C8 server) | < 25.0 s | **15.2 s** | ok |
-| New project, shared cache warm | < 3.0 s | **1.7 s** | ok |
-| Edit BPMN → running again (`--run`) | < 1.5 s | **540 ms** | ok |
-| No-op `--run` | < 200 ms | **89 ms** | ok |
-| `--release --target x86_64-unknown-linux-musl`, cache warm | < 45.0 s | **13.3 s** | ok |
-| Release binary, stripped | < 10.0 MB | **6.4 MB** | ok |
+| First build on a machine (debug, with C8 server) | < 25.0 s | **17.7 s** | ok |
+| New project, shared cache warm | < 3.0 s | **2.8 s** | ok |
+| Edit BPMN → running again (`--run`) | < 1.5 s | **601 ms** | ok |
+| No-op `--run` | < 200 ms | **119 ms** | ok |
+| `--release --target x86_64-unknown-linux-musl`, cache warm | < 45.0 s | **20.1 s** | ok |
+| Release binary, stripped | < 10.0 MB | **7.0 MB** | ok |
 <!-- bench-compile:end -->
 
 Bottlenecks, ranked:
