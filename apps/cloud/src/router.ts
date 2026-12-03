@@ -7,6 +7,7 @@ import type { Deps } from "./deps.js"
 import type { Env } from "./env.js"
 import { buildRoutes } from "./routes/builds.js"
 import { c8Routes } from "./routes/c8.js"
+import { deploymentRoutes } from "./routes/deployments.js"
 import { envRoutes } from "./routes/envs.js"
 import { internalArtifactRoutes } from "./routes/internal-artifacts.js"
 import { internalBackendRoutes } from "./routes/internal-backends.js"
@@ -53,7 +54,7 @@ export const routes: readonly Route[] = [
 	...internalArtifactRoutes,
 	...c8Routes,
 	...internalBackendRoutes,
-	// Phase 13: ...deploymentRoutes
+	...deploymentRoutes,
 ]
 
 export type Match =

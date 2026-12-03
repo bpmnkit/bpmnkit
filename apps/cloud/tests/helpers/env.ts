@@ -12,6 +12,8 @@ export function testEnv(overrides: Partial<Env> = {}): Env & { bucket: FakeR2 } 
 		DB: migratedDb(),
 		BUCKET: bucket.asBinding(),
 		BUILD_SESSION: undefined as unknown as DurableObjectNamespace,
+		WAKER: undefined as unknown as DurableObjectNamespace,
+		RUNNER_IMAGE: "registry.fly.io/bk-runner:test",
 		BUILDER_URL: "http://builder.test",
 		PUBLIC_URL: "http://cloud.test",
 		CORS_ORIGIN: ORIGIN,

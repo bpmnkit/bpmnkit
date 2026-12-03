@@ -6,6 +6,7 @@ import { HttpError, preflight, problem, withCors } from "./http.js"
 import { type Ctx, type Route, match, routes } from "./router.js"
 
 export { BuildSession } from "./do/build-session.js"
+export { Waker } from "./do/waker.js"
 
 /** The Worker as a function of its dependencies, so tests drive it without workerd. */
 export function createApp(deps: Deps, table: readonly Route[] = routes) {

@@ -24,8 +24,12 @@ export interface Env {
 	/** Admin bearer, for bootstrapping the first API token. */
 	BOOTSTRAP_TOKEN?: string
 
-	// Phase 13 (deployments, Fly, gateway, waker) declares its bindings here.
-	WAKER?: DurableObjectNamespace
+	/** One Waker per deployment (idFromName(deploymentId)). */
+	WAKER: DurableObjectNamespace
+	/** How the Worker reaches a deployment's Flycast `url`; tests stub it. Absent = global `fetch`. */
+	BACKENDS?: Fetcher
+	/** Image of process machines (the generic `bpmnkit-runner`). */
+	RUNNER_IMAGE: string
 	FLY_API_TOKEN?: string
 	FLY_ORG?: string
 	GATEWAY_TOKEN?: string

@@ -1,4 +1,6 @@
+import { activeIdsForEnv } from "../db/deployments.js"
 import { getEnvRow } from "../db/envs.js"
+import { pokeWakers } from "../deploy/ops.js"
 import { HttpError, problem } from "../http.js"
 import type { Ctx, Route } from "../router.js"
 
@@ -44,6 +46,24 @@ function profileEnv(request: Request): string {
 	return m[1] as string
 }
 
+/** Per namespace and env: at most one fan-out per window, so a busy job worker costs no D1 reads. */
+const lastPoke = new WeakMap<object, Map<string, number>>()
+const POKE_WINDOW_MS = 2_000
+
+/** Tells the env's deployments' Wakers that traffic happened, so their instance counts refresh. */
+async function pokeActive(c: Ctx, envName: string): Promise<void> {
+	const seen = lastPoke.get(c.env.WAKER) ?? new Map<string, number>()
+	lastPoke.set(c.env.WAKER, seen)
+	const now = c.deps.now()
+	if (now - (seen.get(envName) ?? Number.NEGATIVE_INFINITY) < POKE_WINDOW_MS) return
+	seen.set(envName, now)
+	try {
+		await pokeWakers(c.env, await activeIdsForEnv(c.env.DB, envName))
+	} catch (err) {
+		console.error("waker poke failed", err)
+	}
+}
+
 async function forward(c: Ctx, envName: string, rest: string): Promise<Response> {
 	const env = await getEnvRow(c.env.DB, envName)
 	if (env === null) return problem(404, `environment ${envName} not found`)
@@ -70,6 +90,7 @@ async function forward(c: Ctx, envName: string, rest: string): Promise<Response>
 		console.error("gateway unreachable", err)
 		return problem(502, "gateway unreachable")
 	}
+	if (c.env.WAKER) c.waitUntil(pokeActive(c, envName))
 	const out = new Headers()
 	for (const [k, v] of upstream.headers) if (!DROP_RESPONSE.has(k)) out.append(k, v)
 	return new Response(upstream.body, {

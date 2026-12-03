@@ -13,6 +13,8 @@
 		"BUILDER_URL": "http://localhost:8790",
 		// Builder image lock hash; part of the build dedupe key.
 		"TOOLCHAIN": "dev",
+		// Image of process machines (generic launcher; the artifact is downloaded at boot).
+		"RUNNER_IMAGE": "registry.fly.io/bk-runner:latest",
 		// Cloudflare Access. Unset = Access JWTs are not accepted (API tokens only).
 		"ACCESS_TEAM_DOMAIN": "",
 		"ACCESS_AUD": ""
@@ -30,7 +32,13 @@
 	],
 	"r2_buckets": [{ "binding": "BUCKET", "bucket_name": "bpmnkit-cloud" }],
 	"durable_objects": {
-		"bindings": [{ "name": "BUILD_SESSION", "class_name": "BuildSession" }]
+		"bindings": [
+			{ "name": "BUILD_SESSION", "class_name": "BuildSession" },
+			{ "name": "WAKER", "class_name": "Waker" }
+		]
 	},
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["BuildSession"] }]
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["BuildSession"] },
+		{ "tag": "v2", "new_sqlite_classes": ["Waker"] }
+	]
 }

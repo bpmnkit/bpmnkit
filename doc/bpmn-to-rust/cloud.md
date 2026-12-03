@@ -328,3 +328,38 @@ Assumptions and decisions (no questions asked, per the phase rules):
 - `@bpmnkit/compile-wasm` is imported dynamically by computed specifier; expected export `diagnostics(xml) -> {severity, message, elementId?}[]`.
 - Start instance posts `/api/process-instances {bpmnProcessId, variables}` under `x-profile: cloud:<env>`.
 - Environment had unbuilt workspace packages, so full `turbo typecheck` could not run; new files typecheck clean, `tests/cloud.test.ts` passes.
+## Phase 13 notes (control plane II)
+
+Decisions taken without asking, per the phase rules:
+
+- **Fly client** (`src/fly/`): `FlyApi` over Machines REST v1 via an injected `fetch`; the Flycast IP uses GraphQL
+  `allocateIpAddress(private_v6)` (no REST endpoint). 429/5xx retried twice. `createApp` treats 409/422 "already" as
+  success; `deleteApp`/cleanup treat 404 as gone. `vmGuest` sizes: shared-1x 256 MB, shared-2x 512 MB, performance
+  1x/2x/4x 2/4/8 GB. `FakeFly` (in `src`, usable for local dev) backs every test. `Deps.fly` overrides the client;
+  without it and without `FLY_API_TOKEN` deploy routes answer 503; `FLY_ORG` defaults to `personal`.
+- **Reachability (open for phase 16):** the Worker reaches a deployment's `url` (`http://<app>.flycast:8080`) and the
+  gateway's `gateway_url` through `env.BACKENDS` / `env.GATEWAY` (Fetchers, stubbed in tests) or global `fetch`.
+  Flycast is private to Fly and the gateway pulls `/internal/backends` over plain http (phase 10), so production
+  needs a public TLS path or a relay; not solved here.
+- **C8 proxy:** `/api/<rest>` (`x-profile: cloud:<env>`, `[a-z0-9-]{1,32}`) and `/c8/:env/v2/<rest>` → `<gateway_url>/v2/<rest>`;
+  scope `c8:<env>`; incoming auth/cookies/Access headers dropped, `GATEWAY_TOKEN` sent as bearer; bodies streamed both
+  ways, no redirects followed; upstream CORS headers dropped. Unknown env 404, no gateway 503, fetch failure 502.
+  Preflight allows `PATCH`. Each proxied request pokes the env's active/draining Wakers (2 s throttle).
+- **`/internal/backends`:** bearer = `GATEWAY_TOKEN` (same value as the gateway's `BPMNKIT_BACKENDS_TOKEN`); ETag
+  `"<env>-<version>"`; `backends_version` bumps whenever a row's `{url, draining}` entry changes.
+- **Deploy:** one deployment per (env, first `processId` of the build). The route stores the job in the deployment's
+  Waker DO, which runs it from an alarm (not request-bound). Health = `GET <url>/actuator/health` (the runtime has
+  no `/health`), 30 tries 2 s apart; the Fly check uses `/_bpmnkit/meta`. Machine env: `ARTIFACT_SHA/URL/TOKEN`
+  (`bkd_…`, hash in `artifact_token_hash`), `BPMNKIT_STATE_DIR=/state`, `BPMNKIT_PARTITION_ID`, `PORT=8080`; 1 GB volume
+  `state`; autostop/autostart, `min_machines_running: 0`. App `bk-<env>-<process>-<partition>`. A second deploy while
+  one is `creating` → 409; same artifact as active → 200 no-op. Same definition hash → in-place swap (same row,
+  machine, partition and token; `ARTIFACT_SHA` updated, version+1, `202 {inPlace:true}`; failure restores the old
+  config); swaps set no `previous_id`. New partition: new row active first, then previous → `draining` with
+  `previous_id`. Failure → `failed` + `error`, created Fly resources destroyed, partition burned, previous untouched.
+- **Rollback/stop/start/delete:** rollback re-activates the previous deployment if its machine exists (synchronous,
+  200), else redeploys its build (202). Stop → `stopped` (out of the backend list); start → `draining` if another is
+  active, else `active`. Delete: 409 while `activeInstances > 0` (unless `force=true`) or `creating`; 502 if Fly
+  cleanup fails (row kept).
+- **Waker:** alarm fetches `/_bpmnkit/meta`; next alarm at `nextTimerAt` (≥ now+1 s), else +60 s while instances are
+  active, else none; meta failures back off 5 s → 300 s. Draining with 0 instances for 30 s → machine stopped (kept
+  for rollback), row `stopped`. `/events` SSE polls D1 every 1 s (max 900) and emits on change.

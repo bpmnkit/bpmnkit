@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — BPMN → Rust cloud, phase 13: deployments, Fly client, C8 proxy, waker
+
+`apps/cloud`: `FlyApi` (Machines REST + GraphQL Flycast IP, `fetch`-injected) with `FakeFly`; `POST/GET /deployments`, `/events` SSE, rollback, stop/start, `DELETE` with the `activeInstances` guard; new partition vs in-place swap on the same definition hash, health wait, previous → `draining`, failure cleanup; `/internal/backends` with ETag; `/api/*` (`x-profile: cloud:<env>`) and `/c8/:env/v2/*` streaming proxy with the gateway token; `Waker` DO (deploy job, meta poll, alarm at `nextTimerAt`, reap drained). 130 tests, no network. Notes: `cloud.md` "Phase 13".
+
 ## 2026-12-03 — cloud wave A merged (phases 9–12, 14, 15)
 
 `bpmnkit-codegen-wasm` passes the BPMN source as `ProcessOptions.bpmn` (added in phase 9), so browser output equals the CLI's; its golden test compares against the same options. `packages/compile-wasm/turbo.json`: `test` and `typecheck` depend on `build:wasm` (needs `wasm-bindgen-cli` 0.2.130).

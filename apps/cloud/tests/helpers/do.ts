@@ -71,6 +71,21 @@ export class FakeNamespace {
 		}
 	}
 
+	/** Runs the alarms pending right now once each; alarms they set stay pending. Returns how many ran. */
+	async runAlarmsOnce(): Promise<number> {
+		const due = [...this.instances.values()].filter((e) => e.state.alarmAt !== null)
+		for (const e of due) {
+			e.state.alarmAt = null
+			await e.obj.alarm?.()
+		}
+		return due.length
+	}
+
+	/** The pending alarm (epoch ms) of a named instance, if any. */
+	alarmOf(name: string): number | null {
+		return this.instances.get(name)?.state.alarmAt ?? null
+	}
+
 	/** Drops the instance and its storage, as if the DO had been evicted and its data expired. */
 	forget(name: string): void {
 		this.instances.delete(name)
