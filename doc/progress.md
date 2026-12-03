@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — BPMN → Rust cloud, phase 12: control plane I (`apps/cloud`)
+
+New Worker `@bpmnkit/cloud`: flat route table (`src/router.ts`, phase 13 spreads its modules in), `ProblemDetail` errors, studio-only CORS, D1 migration with every cloud.md §4 table. Auth: Cloudflare Access RS256 JWT verifier (JWKS cached behind an interface), hashed `bk_` API tokens with scopes (`admin`, `build`, `deploy`, `c8:<env>`), bootstrap secret. Routes: `/health`, `/whoami`, `/tokens`, `/envs`, `POST/GET /builds` (multipart, source-hash dedupe), `/builds/:id/{source,logs}`, builder upload (`bkb_` single-use token, sha256 verified) and runner download (`bkd_` deployment token). `BuildSession` Durable Object: alarm-driven builder call, NDJSON log persistence, SSE with `Last-Event-ID` replay, final log to R2. 58 Node tests (node:sqlite D1, fake R2/DO, stub builder); `wrangler dev --local` smoke. Notes in cloud.md "Phase 12". `turbo typecheck` fails to spawn in this container for every package (Exec format error); `tsc` passes directly.
+
 ## 2026-12-03 — BPMN → Rust: cloud flow design (browser → build → deploy → operate)
 
 New `doc/bpmn-to-rust/cloud.md`: decision (Cloudflare Worker control plane with D1/R2/Durable Objects, Fly Machine builder with a baked warm `target/`, native musl binary as one Fly app per process version behind `bpmnkit-gateway`, scale to zero with a timer wake alarm; Workers + Durable Objects runtime only as a spike), trade-offs, control-plane API, cost/latency estimates, open decisions. `plan.md` gains phases 9–17 with file ownership, test commands (local emulation only) and models. Design only: no code, no cloud resources; account inventory not done live.
