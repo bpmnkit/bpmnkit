@@ -89,3 +89,14 @@ fn relative_rt_path_is_written_absolute() {
     let abs = fs::canonicalize(d.path().join("crates")).unwrap();
     assert!(toml.contains(abs.to_str().unwrap()), "{toml}");
 }
+
+#[test]
+fn http_flag_emits_serve() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("p.bpmn"), OK).unwrap();
+    compile(d.path(), "p.bpmn").arg("--http").assert().success();
+    let toml = fs::read_to_string(d.path().join("out/Cargo.toml")).unwrap();
+    assert!(toml.contains("features = [\"http\"]"), "{toml}");
+    let main = fs::read_to_string(d.path().join("out/src/main.rs")).unwrap();
+    assert!(main.contains("\"serve\""), "{main}");
+}

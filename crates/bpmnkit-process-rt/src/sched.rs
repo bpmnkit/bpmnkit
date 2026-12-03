@@ -294,6 +294,11 @@ impl<P: Process> Instance<P> {
                 }
             }
         }
+        self.status()
+    }
+
+    /// Where the instance stands now, without running it.
+    pub fn status(&self) -> Status {
         match (&self.failed, self.outcome) {
             (Some(f), _) => Status::Failed(f.clone()),
             (None, Some(Outcome::Completed)) => Status::Completed,

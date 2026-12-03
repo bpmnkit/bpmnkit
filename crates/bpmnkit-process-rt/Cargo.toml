@@ -17,6 +17,13 @@ bpmnkit-feel = { path = "../bpmnkit-feel", version = "0.9.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1.40", features = ["rt", "sync", "time", "macros"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"], optional = true }
+
+[features]
+# `serve`: the process behind an HTTP API (`http::router`, `http::serve`).
+http = ["dep:axum", "tokio/net"]
 
 [dev-dependencies]
 tokio = { version = "1.40", features = ["rt", "macros", "test-util"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

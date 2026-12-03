@@ -180,6 +180,7 @@ fn emit_case(root: &Path, ws: &Path, (name, bpmn, dmns): &Case) {
         // The call-activity input holds a caller and its callee.
         process: (*name == "call-activity").then(|| "main".to_owned()),
         rt_path: Some(root.join("crates").to_string_lossy().into_owned()),
+        http: false,
     };
     let files = emit(&ir, &dmn, &opts).unwrap_or_else(|d| panic!("{name}: {d:?}"));
     let dir = ws.join(name);

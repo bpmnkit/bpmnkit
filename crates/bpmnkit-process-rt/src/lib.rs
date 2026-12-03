@@ -4,6 +4,8 @@
 pub mod api;
 mod boundary;
 pub mod cli;
+#[cfg(feature = "http")]
+pub mod http;
 pub mod io;
 mod job;
 mod join;

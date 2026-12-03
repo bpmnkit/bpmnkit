@@ -36,6 +36,7 @@ fn run(case: &str) -> String {
         &ProcessOptions {
             process,
             rt_path: None,
+            http: false,
         },
     ) {
         Ok(files) => files
@@ -139,4 +140,35 @@ fn deterministic() {
     for case in ["or-join", "boundary-error", "mi-par", "event-gw"] {
         assert_eq!(run(case), run(case));
     }
+}
+
+#[test]
+fn http_adds_the_feature_and_a_serve_command() {
+    let (irs, dmn) = load("script-rule");
+    let opts = |rt_path| ProcessOptions {
+        http: true,
+        rt_path,
+        ..Default::default()
+    };
+    let text = |f: &[bpmnkit_codegen::GenFile], p: &str| {
+        String::from_utf8(f.iter().find(|f| f.path == p).unwrap().content.clone()).unwrap()
+    };
+    let files = emit(&irs, &dmn, &opts(None)).unwrap();
+    let toml = text(&files, "Cargo.toml");
+    assert!(
+        toml.contains(&format!(
+            "bpmnkit-process-rt = {{ version = \"{}\", features = [\"http\"] }}",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{toml}"
+    );
+    assert!(text(&files, "src/main.rs").contains("bpmnkit_process_rt::http::main"));
+    let files = emit(&irs, &dmn, &opts(Some("/x".to_owned()))).unwrap();
+    let toml = text(&files, "Cargo.toml");
+    assert!(
+        toml.contains(
+            "bpmnkit-process-rt = { path = \"/x/bpmnkit-process-rt\", features = [\"http\"] }"
+        ),
+        "{toml}"
+    );
 }

@@ -23,6 +23,9 @@ pub struct CompileArgs {
     /// Directory holding the `bpmnkit-*` crates: path dependencies instead of version ones
     #[arg(long)]
     rt_path: Option<String>,
+    /// Also emit `serve [--addr A] [--state-dir D]`: the process behind an HTTP API
+    #[arg(long)]
+    http: bool,
     /// Exit 1 when generated files differ from what would be written; writes nothing
     #[arg(long)]
     check: bool,
@@ -59,6 +62,7 @@ fn compile(a: &CompileArgs) -> Result<i32, String> {
         process: a.process.clone(),
         // Cargo resolves path deps from the generated crate, not the cwd, so a relative path breaks.
         rt_path: a.rt_path.as_deref().map(absolute),
+        http: a.http,
     };
     let files = lower(&[defs], &dmn)
         .and_then(|ir| emit(&ir, &dmn, &opts))
