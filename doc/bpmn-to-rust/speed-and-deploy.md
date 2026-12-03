@@ -168,3 +168,9 @@ Assumptions: Linux x86_64 first; C8 client compatibility means `packages/worker-
   reports the job types seen so far; message names come from the tables where present. Phase 8 adds static lists.
 - **Config**: `serve` keeps `--addr`/`--state-dir`; env `PORT`, `BPMNKIT_STATE_DIR`, `BPMNKIT_PARTITION_ID`
   are the defaults (flags win). Default address `0.0.0.0:$PORT` when `PORT` is set, else `127.0.0.1:8080`.
+- **As built**: instance creation returns before the first run (jobs/tasks appear shortly after);
+  `awaitCompletion` also returns on an incident and answers 504 on `requestTimeout`; a publish wakes idle
+  drivers (watch counter) so a message arriving just before a wait is armed is not lost; cancel rewrites the
+  snapshot JSON as terminated (fields of `Snapshot` are private), deleting it if that fails; cancel of an
+  unknown or ended instance is 404; `GET /v2/process-instances/{key}` adds `hasIncident`, `errorMessage`,
+  `variables`; a restored instance's start date is the restart time.

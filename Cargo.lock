@@ -621,7 +621,9 @@ name = "bpmnkit-process-rt"
 version = "0.9.0"
 dependencies = [
  "axum",
+ "bpmnkit-c8-types",
  "bpmnkit-feel",
+ "bpmnkit-worker",
  "http-body-util",
  "serde",
  "serde_json",

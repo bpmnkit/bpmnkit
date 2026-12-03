@@ -1,0 +1,144 @@
+//! Topology, health, deployments (verify only), `/_bpmnkit/meta` and the 404 fallback.
+
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::Json;
+use bpmnkit_c8_types::deployments::{DeployedProcess, DeploymentResponse};
+use bpmnkit_c8_types::system::{BrokerInfo, PartitionInfo, TopologyResponse};
+use serde_json::{json, Value};
+
+use super::util::{not_found, problem, ApiError, Res, TENANT};
+use crate::api::Process;
+use crate::engine::Engine;
+
+pub(super) async fn topology<P: Process>(
+    State(e): State<Arc<Engine<P>>>,
+) -> Json<TopologyResponse> {
+    let version = env!("CARGO_PKG_VERSION").to_owned();
+    Json(TopologyResponse {
+        brokers: vec![BrokerInfo {
+            node_id: 0,
+            host: "localhost".into(),
+            port: 26501,
+            partitions: vec![PartitionInfo {
+                partition_id: e.partition() as i32,
+                role: "LEADER".into(),
+                health: "HEALTHY".into(),
+            }],
+            version: version.clone(),
+        }],
+        cluster_size: 1,
+        partitions_count: 1,
+        replication_factor: 1,
+        gateway_version: version,
+    })
+}
+
+pub(super) async fn health() -> Json<Value> {
+    Json(json!({ "status": "UP" }))
+}
+
+pub(super) async fn status() -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+/// Process ids declared in a BPMN document: the `id` of every `<process>` element, whatever its
+/// namespace prefix. A scan, not a parse: the multipart body is not worth a dependency.
+fn process_ids(text: &str) -> Vec<&str> {
+    let mut ids = Vec::new();
+    for (at, _) in text.match_indices('<') {
+        let tag = &text[at + 1..];
+        let Some(end) = tag.find('>') else { break };
+        let tag = &tag[..end];
+        let name = tag
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()
+            .unwrap_or("");
+        if name.rsplit(':').next() != Some("process") {
+            continue;
+        }
+        for quote in ['"', '\''] {
+            let pat = format!(" id={quote}");
+            if let Some(i) = tag.find(&pat) {
+                let rest = &tag[i + pat.len()..];
+                if let Some(j) = rest.find(quote) {
+                    ids.push(&rest[..j]);
+                    break;
+                }
+            }
+        }
+    }
+    ids
+}
+
+/// A deployment of the compiled process is a no-op that keeps `bpmnkit deploy` scripts working;
+/// anything else needs a rebuild. There is no source hash to compare, so a matching process id
+/// is accepted.
+pub(super) async fn deployments<P: Process>(
+    State(e): State<Arc<Engine<P>>>,
+    b: Bytes,
+) -> Res<Json<DeploymentResponse>> {
+    let text = String::from_utf8_lossy(&b);
+    if !process_ids(&text).contains(&P::ID) {
+        return Err(problem(
+            StatusCode::BAD_REQUEST,
+            "INVALID_ARGUMENT",
+            format!(
+                "this app is compiled from process {:?}; recompile to deploy another definition",
+                P::ID
+            ),
+        ));
+    }
+    let resource_name = text
+        .split_once("filename=\"")
+        .and_then(|(_, r)| r.split_once('"'))
+        .map_or("process.bpmn", |(n, _)| n)
+        .to_owned();
+    Ok(Json(DeploymentResponse {
+        deployment_key: e.next_key().to_string(),
+        deployments: vec![DeployedProcess {
+            process_definition_key: e.definition_key().to_string(),
+            bpmn_process_id: P::ID.to_owned(),
+            version: 1,
+            resource_name,
+            tenant_id: TENANT.to_owned(),
+        }],
+        tenant_id: TENANT.to_owned(),
+    }))
+}
+
+/// What a gateway needs to route to this app.
+pub(super) async fn meta<P: Process>(State(e): State<Arc<Engine<P>>>) -> Json<Value> {
+    Json(json!({
+        "processIds": [P::ID],
+        "jobTypes": e.job_types(),
+        "messageNames": e.message_names(),
+        "partitionId": e.partition(),
+    }))
+}
+
+pub(super) async fn not_found_any() -> ApiError {
+    not_found("no such endpoint in this app")
+}
+
+pub(super) async fn method_not_allowed() -> ApiError {
+    problem(
+        StatusCode::METHOD_NOT_ALLOWED,
+        "METHOD_NOT_ALLOWED",
+        "method not allowed for this endpoint",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::process_ids;
+
+    #[test]
+    fn finds_process_ids_with_and_without_prefix() {
+        let xml = r#"<?xml version="1.0"?><bpmn:definitions id="d"><bpmn:process id="a" isExecutable="true"><bpmn:startEvent id="s"/></bpmn:process><process id='b'/></bpmn:definitions>"#;
+        assert_eq!(process_ids(xml), ["a", "b"]);
+    }
+}

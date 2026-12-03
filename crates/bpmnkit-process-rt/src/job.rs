@@ -46,3 +46,52 @@ impl std::fmt::Display for JobError {
 }
 
 impl std::error::Error for JobError {}
+
+/// What a parked job hands back: the engine's queue resolves `rx` when a worker completes,
+/// fails or throws on it. Dropping `guard` withdraws the job from the queue.
+pub(crate) struct Parked {
+    pub rx: tokio::sync::oneshot::Receiver<Result<Vars, JobError>>,
+    pub guard: Box<dyn Send + Sync>,
+}
+
+/// The external job queue an engine serves (`/v2/jobs/activation`), without its generics.
+pub(crate) trait JobPark: Send + Sync + 'static {
+    fn park(&self, instance: i64, job: Job) -> Parked;
+}
+
+/// Where a step runs under an engine: the queue and the owning instance's key.
+#[derive(Clone)]
+#[cfg_attr(not(feature = "http"), allow(dead_code))]
+pub(crate) struct JobCtx {
+    pub queue: std::sync::Arc<dyn JobPark>,
+    pub instance: i64,
+}
+
+tokio::task_local! {
+    /// Set by the engine around each `step`. A task-local rather than a `Cx` field so the
+    /// scheduler and the generated code stay untouched.
+    pub(crate) static CURRENT: JobCtx;
+}
+
+impl Job {
+    /// Hands the job to an external worker (the C8 `/v2/jobs/activation` API) and waits for its
+    /// outcome: completion variables, or a failure/BPMN error as [`JobError`]. Outside an engine
+    /// there is no queue, so it fails (and, as a plain failure, is retried like any other).
+    ///
+    /// If the step is dropped while waiting (instance cancelled), the job leaves the queue.
+    pub async fn external(self) -> Result<Vars, JobError> {
+        let Ok(ctx) = CURRENT.try_with(JobCtx::clone) else {
+            return Err(JobError::Fail {
+                message: "no external job queue (not running under the C8 server)".into(),
+                backoff: None,
+            });
+        };
+        let Parked { rx, guard: _guard } = ctx.queue.park(ctx.instance, self);
+        rx.await.unwrap_or_else(|_| {
+            Err(JobError::Fail {
+                message: "job queue closed".into(),
+                backoff: None,
+            })
+        })
+    }
+}
