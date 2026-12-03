@@ -8,6 +8,8 @@ BPMN to a running Camunda 8 compatible service, with unchanged C8 clients and wo
 4. **Start instances** with `bpmnkit process-instance create`, any C8 REST client and `@bpmnkit/worker-client`.
 
 `order`: start, service task `charge-payment`, message catch `payment-confirmed` (correlation key `orderId`), user task, end.
+Prerequisites for `run.sh`: Rust toolchain, Node 22 + `pnpm install`, `wasm-pack` and the `wasm32-unknown-unknown` target (the TS CLI build needs them), `curl`.
+
 `payment`: start, service task `send-receipt`, end. Independent of `order` (it only exists to give the compose setup a second app).
 
 | File | What |

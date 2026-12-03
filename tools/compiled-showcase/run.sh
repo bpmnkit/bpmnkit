@@ -31,7 +31,7 @@ die() { echo "FAIL: $*" >&2; exit 1; }
 api() { curl -fsS -H 'content-type: application/json' "$@"; }
 
 step "0. prerequisites"
-[ -f "$BPMNKIT_LEGACY_CLI" ] || (cd "$ROOT" && pnpm turbo build --filter=@bpmnkit/cli-legacy)
+[ -f "$BPMNKIT_LEGACY_CLI" ] || (cd "$ROOT" && pnpm turbo build --filter=@bpmnkit/cli-legacy --concurrency=1)
 [ -f "$ROOT/packages/worker-client/dist/index.js" ] || (cd "$ROOT/packages/worker-client" && pnpm run build)
 (cd "$ROOT" && cargo build -q -p bpmnkit-cli)
 BK="$CARGO_TARGET_DIR/debug/bpmnkit"

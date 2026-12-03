@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — compiled showcase: run.sh hardening
+
+`run.sh` builds the TS CLI with `--concurrency=1` (parallel turbo spawns failed with `Exec format error` on a fresh checkout); README lists the prerequisites (`wasm-pack`, wasm32 target).
+
 ## 2026-12-03 — BPMN → Rust, phase 8 (showcase): `tools/compiled-showcase`
 
 Order (service task, message catch, user task) and payment processes, built with `bpmnkit build` from text specs; `worker.mjs` (`@bpmnkit/worker-client`); `run.sh` (build CLI, `compile --http --build`, start, `deploy`, `process-instance create`, worker, message, user task, assert `COMPLETED`; exits 0); `docker-compose.yml` + `Dockerfile` (order and payment as partitions 1 and 2, `bpmnkit-gateway`, worker, `check`); `fly.toml` (documented only); `.github/workflows/compiled-showcase.yml`. New docs page "Deploy a compiled process". Compose found that catch-event message names were missing from `/_bpmnkit/meta` (the gateway answered 404): `Process::message_names()` is now emitted (snapshots updated). Notes in `speed-and-deploy.md` §7.
