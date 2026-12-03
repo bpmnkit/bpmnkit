@@ -85,3 +85,77 @@ Independent sub-items; cut any that do not fit.
 - `doc/roadmap.md` tick; crate release wiring per `doc/rust-crates-release.md`.
 
 Test: `cargo test -p bpmnkit-process-rt --locked --features http` · `cargo test -p bpmnkit-codegen --locked`.
+
+---
+
+# Speed and deployment phases (see `speed-and-deploy.md`)
+
+Order: **5 ∥ 6 ∥ 3** (separate branches, no shared files) → **7** (needs 3 and 5) → **8** (needs 6 and 7).
+Phase 4's `http.rs` item is replaced by phase 5; its other items stay.
+Shared-file rule for parallel branches: root `Cargo.toml` gets only the phase's own `[workspace.dependencies]`
+lines; `Cargo.lock` conflicts are resolved by regenerating (`cargo metadata`), never by hand;
+`doc/progress.md` entries are added at the top and merged by keeping both.
+
+## Phase 5 — C8 REST server in the runtime (opus)
+
+Owns:
+- `crates/bpmnkit-c8-types/**` (new, serde only; published-crate metadata as sibling crates): DTOs moved from
+  `apps/reebe/crates/reebe-api/src/dto/{jobs,process_instances,messages,user_tasks,deployments,system}.rs`,
+  `ProblemDetail`, `PageRequest`, `key.rs` (`encode(partition, counter)`, `partition_of(key)`)
+- `crates/bpmnkit-process-rt/src/engine.rs` (`Engine`: instance registry, key generator, resume-all,
+  external job queue with long-poll + activation timeout, message buffer with TTL, user-task index)
+- `crates/bpmnkit-process-rt/src/c8/**` (feature `c8`: axum router for the subset in §3.2, `GET /_bpmnkit/meta`)
+- `crates/bpmnkit-process-rt/tests/c8_*.rs`, `crates/bpmnkit-process-rt/Cargo.toml`, one `pub mod` line each in `src/lib.rs`
+- `apps/reebe/crates/reebe-api/src/dto/**` + its `Cargo.toml` (re-export from `bpmnkit-c8-types`; last task, cut if it does not fit)
+
+Does not touch: `bpmnkit-codegen`, `bpmnkit-cli`, existing rt modules beyond a hook for external jobs in `job.rs`.
+
+Tasks: 1 types crate + key codec · 2 `Engine` + keys + resume · 3 external job queue (activate/complete/fail/error)
+· 4 messages + user tasks · 5 axum routes + `ProblemDetail` · 6 deployments verify + meta · 7 reebe re-export.
+
+Test: `cargo test -p bpmnkit-c8-types --locked` · `cargo test -p bpmnkit-process-rt --locked --features c8`
+(hand-written `Process` impls, `tower::ServiceExt::oneshot`, one test driving `crates/bpmnkit-worker` against a bound port)
+· `cargo test --manifest-path apps/reebe/Cargo.toml -p reebe-api` if task 7 is done.
+
+## Phase 6 — gateway (sonnet)
+
+Owns: `crates/bpmnkit-gateway/**` (new bin + lib; axum + reqwest or hyper client; own 3-line partition decode
+until phase 5 merges, then switch to `bpmnkit-c8-types::key`), its `[workspace.dependencies]` lines.
+
+Tasks: 1 config (`BPMNKIT_BACKENDS=http://a:8080,http://b:8080` or TOML) + meta discovery with refresh
+· 2 route by process id (create instance, deployments) with round-robin across partitions
+· 3 route by key partition · 4 fan-out: job activation (long-poll, merge, cap), messages, user-task search
+· 5 `/v2/topology` aggregate, health, `ProblemDetail` for unknown process / no backend.
+
+Test: `cargo test -p bpmnkit-gateway --locked` (stub axum backends on ephemeral ports).
+
+## Phase 7 — fast path: emit for speed, `--run`, C8 `serve` (sonnet)
+
+Needs phases 3 and 5 merged. Owns:
+- `crates/bpmnkit-codegen/src/process/emit.rs` + `templates/Cargo.lock` + emit goldens: `[workspace]`, profiles,
+  `Cargo.lock`, `main.rs` `serve` on the `c8` router, `Handlers` default bodies → external queue, `Dockerfile` (`FROM scratch`)
+- `crates/bpmnkit-cli/src/compile.rs`, `tests/compile.rs`: `--run`, `--build`, `--release`, `--target`, `--image`, `--watch`,
+  shared `CARGO_TARGET_DIR` under `$BPMNKIT_HOME`
+- `scripts/bench-compile.mjs` (+ root `package.json` script `bench:compile`): measures every row of the target table,
+  fails on a miss; results written into `speed-and-deploy.md` §1
+- `bpmn-samples/*.bpmn`: make both samples lower cleanly
+
+Tasks: 1 emit lock/workspace/profiles + lock-freshness test · 2 `serve` + external-job defaults · 3 CLI run/build/release/target
+· 4 `--watch` · 5 `--image` · 6 bench script, record real numbers, revisit the rejected options if a target is missed.
+
+Test: `cargo test -p bpmnkit-codegen --locked` · `cargo test -p bpmnkit-cli --locked compile` · `pnpm bench:compile`.
+
+## Phase 8 — showcase and docs (sonnet; haiku is enough for the docs task)
+
+Needs phases 6 and 7 merged. Owns:
+- `tools/compiled-showcase/**`: `order.bpmn`, `payment.bpmn`, `worker.mjs` (`@bpmnkit/worker-client`), `run.sh` (plain processes,
+  single app), `docker-compose.yml` (two apps + gateway + worker), `fly.toml`, `README.md`
+- `.github/workflows/compiled-showcase.yml` (runs `run.sh`; compose job on a schedule)
+- `apps/landing/src/content/docs/` page "Deploy a compiled process" (then `pnpm --filter @bpmnkit/docspack build`),
+  `doc/features.md`, `doc/roadmap.md`, `README.md` one line
+
+Tasks: 1 BPMNs + worker · 2 `run.sh`: compile → build → start → `bpmnkit deploy` (verify) → `bpmnkit process-instance create`
+→ worker completes jobs → publish message → complete user task → assert instance completed · 3 compose with gateway and
+two partitions of one service · 4 Fly config (documented, not run in CI) · 5 CI workflow · 6 docs.
+
+Test: `tools/compiled-showcase/run.sh` exits 0 · `docker compose -f tools/compiled-showcase/docker-compose.yml up --build --exit-code-from check`.

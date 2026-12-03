@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — BPMN → Rust: speed measurements and deployment design
+
+`doc/bpmn-to-rust/speed-and-deploy.md`: proxy-crate build measurements (cold debug 14 s, shared target dir 1.5 s, incremental 0.5 s, release 22 s / 5 MB), speed decisions (shared `CARGO_TARGET_DIR`, emitted `Cargo.lock` + profiles, `compile --run/--build/--release/--watch`) with targets, and the deployment architecture: static musl binary / scratch image per process definition serving a Camunda 8 REST v2 subset (`c8` feature, DTOs shared with reebe via `bpmnkit-c8-types`), external jobs through `/v2/jobs/activation`, `bpmnkit-gateway` routing by process id and key partition, scaling by partitions. `plan.md` gains phases 5–8 with file ownership. Docs only, no code.
+
 ## 2026-12-02 — bpmnkit-process-rt: runtime for compiled BPMN (phase 1)
 
 New crate `crates/bpmnkit-process-rt` (deps: tokio, serde, serde_json, bpmnkit-feel). Contract `src/api.rs` (`Process`, `Step`, `Tables`, `Wait`, `MultiSpec`, `Fault`); `Instance` runs tokens concurrently on a `JoinSet` with single-writer variables: sequence/XOR/loops, parallel and inclusive joins, scopes + terminate, timers (duration/date/cycle), messages, user tasks, event-gateway races, interrupting/non-interrupting boundaries, BPMN errors, job retries, multi-instance (parallel/sequential, output collection, completion condition), snapshots (`MemoryStore`, `JsonFileStore`). 59 tests with hand-written processes under paused tokio time. Decisions and contract deltas: design.md §5. `http` feature deferred to phase 4.
