@@ -1,0 +1,23 @@
+{
+	"name": "@bpmnkit/compile-wasm",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./wasm": "./dist/generated/bpmnkit_codegen_wasm_bg.wasm"
+	},
+	"scripts": {
+		"build:wasm": "node scripts/build-wasm.mjs",
+		"build": "node scripts/build-wasm.mjs && tsc && node scripts/copy-wasm.mjs",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run",
+		"check": "biome check ."
+	},
+	"description": "bpmnkit-codegen as WebAssembly: diagnostics and generated Rust project files in the browser"
+}

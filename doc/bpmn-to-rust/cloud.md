@@ -217,3 +217,22 @@ InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes job
 4. **Secrets:** a Fly deploy token scoped to that org as a Worker secret (created by the user, never in the repo).
 5. **Tenancy:** single tenant is assumed. A public multi-user service changes the builder isolation and auth design.
 6. **Phase 17 spike** (Workers + Durable Objects runtime): run it or drop it.
+
+## Phase 14 notes: codegen in the browser
+
+Assumptions and decisions (no questions asked, per the phase rules):
+
+- **Contract.** `loadCompiler(source?)` → `{check(bpmn, dmn?, opts?) → Diag[]`, `generate(bpmn, dmn?, opts?) → {ok:true, files:{path,content}[]} | {ok:false, diagnostics}}`.
+  `Diag = {elementId, kind: "unsupported"|"invalid", msg}`; `dmn = [{name, content}]`; `opts = {process?, http?}`
+  (`rt_path` is not exposed: no paths in a browser). Unparseable BPMN/JSON becomes an `invalid` diagnostic with an empty `elementId`, never a throw.
+  `check` also runs the emitter, so it reports what `generate` would reject.
+- **Crossing the boundary with JSON strings** (not serde-wasm-bindgen): no extra dependency; the wrapper parses. Cost is negligible next to codegen.
+- **Build** without wasm-pack: `cargo build --target wasm32-unknown-unknown --release` then `wasm-bindgen --target web` into
+  `packages/compile-wasm/src/generated/` (git-ignored; biome already ignores `src/generated`). Needs the wasm32 target and
+  `wasm-bindgen-cli` at the `Cargo.lock` version (0.2.130). Rebuilt only when a Rust source is newer than the output.
+  CI images that run `pnpm turbo build` need both installed (the studio's existing wasm job already installs the target).
+- **Size:** 2.0 MB raw, 459 KB gzip with the workspace release profile (fat LTO); no extra size flags needed.
+- **`pnpm turbo` here** failed in this container for every package (`Exec format error`, as in the compiled showcase's `run.sh`
+  note), so the package tests were run with `pnpm --filter @bpmnkit/compile-wasm build|test|typecheck`.
+- Phase 15 imports it dynamically: `import("@bpmnkit/compile-wasm")` then `loadCompiler()`; in Vite the `.wasm` resolves through
+  `import.meta.url` next to the glue. Not wired into studio by this phase.
