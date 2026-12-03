@@ -73,6 +73,11 @@ pub trait Process: Send + Sync + 'static {
     fn isolated(&self, _node: Self::Node) -> bool {
         false
     }
+    /// The BPMN document the process was compiled from (`resources/process.bpmn`), served at
+    /// `/v2/process-definitions/{key}/xml` and compared on `POST /v2/deployments`. Default: none.
+    fn bpmn_xml(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// What a token does after its node ran.
