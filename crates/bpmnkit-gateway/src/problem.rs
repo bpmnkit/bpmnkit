@@ -30,6 +30,10 @@ pub fn unavailable(detail: impl Into<String>) -> Response {
     problem(StatusCode::SERVICE_UNAVAILABLE, "UNAVAILABLE", detail)
 }
 
+pub fn bad_gateway(detail: impl Into<String>) -> Response {
+    problem(StatusCode::BAD_GATEWAY, "BAD_GATEWAY", detail)
+}
+
 pub fn unauthorized() -> Response {
     problem(
         StatusCode::UNAUTHORIZED,

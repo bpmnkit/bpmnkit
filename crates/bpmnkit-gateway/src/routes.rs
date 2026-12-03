@@ -1,16 +1,19 @@
 //! Request routing. One fallback handler matches on method + path segments.
 
 use crate::backend::{Backends, Reply};
-use crate::problem::{bad_request, not_found, unauthorized, unavailable};
+use crate::problem::{bad_gateway, bad_request, not_found, unauthorized, unavailable};
 use axum::body::{to_bytes, Body};
-use axum::extract::State as AxState;
+use axum::extract::{Path, State as AxState};
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
+use axum::routing::any;
 use axum::Router;
 use bpmnkit_c8_types::key::partition_of_str as partition_of;
 use bytes::Bytes;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::task::JoinSet;
 
 pub type State = Arc<Backends>;
@@ -18,7 +21,75 @@ pub type State = Arc<Backends>;
 const MAX_BODY: usize = 32 * 1024 * 1024;
 
 pub fn router(state: State) -> Router {
-    Router::new().fallback(handle).with_state(state)
+    Router::new()
+        // The Worker cannot reach Flycast, so deploy health checks and Waker `/_bpmnkit/meta`
+        // polls go through the gateway. Registered before the C8 fallback.
+        .route("/_bpmnkit/backends/{app}", any(passthrough))
+        .route("/_bpmnkit/backends/{app}/{*rest}", any(passthrough))
+        .fallback(handle)
+        .with_state(state)
+}
+
+const PASSTHROUGH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Response headers that describe the upstream connection, not the payload.
+fn hop_by_hop(name: &str) -> bool {
+    matches!(
+        name,
+        "connection" | "keep-alive" | "transfer-encoding" | "te" | "trailer" | "upgrade"
+    ) || name.starts_with("proxy-")
+}
+
+fn valid_app(app: &str) -> bool {
+    let b = app.as_bytes();
+    (1..=63).contains(&b.len())
+        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+async fn passthrough(
+    AxState(st): AxState<State>,
+    Path(params): Path<HashMap<String, String>>,
+    req: Request<Body>,
+) -> Response {
+    let app = params.get("app").map_or("", String::as_str);
+    if !valid_app(app) {
+        return bad_request(format!("invalid app name {app:?}"));
+    }
+    let rest = params.get("rest").map_or("", String::as_str);
+    let (parts, body) = req.into_parts();
+    let Ok(body) = to_bytes(body, MAX_BODY).await else {
+        return bad_request("request body too large");
+    };
+    let mut url = format!("{}/{rest}", st.flycast_url(app));
+    if let Some(q) = parts.uri.query() {
+        url.push('?');
+        url.push_str(q);
+    }
+    match st
+        .send_to(
+            parts.method,
+            &url,
+            &parts.headers,
+            body,
+            PASSTHROUGH_TIMEOUT,
+        )
+        .await
+    {
+        Ok(r) => {
+            let mut resp = Response::new(Body::from(r.body));
+            *resp.status_mut() = r.status;
+            for (k, v) in &r.headers {
+                // Body length is recomputed from the buffered body.
+                if !hop_by_hop(k.as_str()) && k != header::CONTENT_LENGTH {
+                    resp.headers_mut().append(k.clone(), v.clone());
+                }
+            }
+            resp
+        }
+        Err(e) => bad_gateway(format!("upstream {app}: {e}")),
+    }
 }
 
 /// With `Some(token)` every request but `GET /actuator/health` needs `Authorization: Bearer <token>`.

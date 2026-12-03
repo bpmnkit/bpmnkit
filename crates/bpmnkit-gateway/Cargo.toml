@@ -18,6 +18,9 @@ tokio = { version = "1.40", features = ["rt-multi-thread", "sync", "time", "macr
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 http-body-util = "0.1"
+# ring + webpki roots: no system cert store in the container, no aws-lc build.
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "webpki-tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 bytes = "1"
 toml = "0.8"
 

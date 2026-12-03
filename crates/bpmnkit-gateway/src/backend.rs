@@ -3,6 +3,7 @@
 use axum::http::{HeaderMap, Method, StatusCode};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
+use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::TokioExecutor;
 use serde::Deserialize;
@@ -69,8 +70,9 @@ struct ListedBackend {
 pub struct Backends {
     list: RwLock<Vec<Arc<Backend>>>,
     etag: Mutex<Option<String>>,
-    client: Client<HttpConnector, Full<Bytes>>,
+    client: Client<HttpsConnector<HttpConnector>, Full<Bytes>>,
     rr: AtomicUsize,
+    flycast_template: String,
 }
 
 impl Backends {
@@ -78,9 +80,65 @@ impl Backends {
         Self {
             list: RwLock::new(urls.iter().map(|u| Self::entry(u, false)).collect()),
             etag: Mutex::new(None),
-            client: Client::builder(TokioExecutor::new()).build_http(),
+            // https only matters for the control-plane pull; backends are plain-http Flycast.
+            client: Client::builder(TokioExecutor::new()).build(
+                // Explicit provider: workspace feature unification can enable aws-lc-rs as well,
+                // and rustls then refuses to pick a process default (panic at startup).
+                HttpsConnectorBuilder::new()
+                    .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
+                    .expect("ring supports the default TLS versions")
+                    .https_or_http()
+                    .enable_http1()
+                    .build(),
+            ),
             rr: AtomicUsize::new(0),
+            flycast_template: "http://{app}.flycast:8080".into(),
         }
+    }
+
+    pub fn with_flycast_template(mut self, template: &str) -> Self {
+        self.flycast_template = template.to_string();
+        self
+    }
+
+    /// Base URL of a per-process app (no trailing slash).
+    pub fn flycast_url(&self, app: &str) -> String {
+        self.flycast_template
+            .replace("{app}", app)
+            .trim_end_matches('/')
+            .to_string()
+    }
+
+    /// One request to an absolute URL (pass-through to a Flycast app), bounded by `timeout`.
+    pub async fn send_to(
+        &self,
+        method: Method,
+        url: &str,
+        headers: &HeaderMap,
+        body: Bytes,
+        timeout: std::time::Duration,
+    ) -> Result<Reply, String> {
+        let mut req = axum::http::Request::builder().method(method).uri(url);
+        // Never `authorization`: the gateway token must not reach the process app.
+        for name in ["content-type", "accept", "last-event-id"] {
+            if let Some(v) = headers.get(name) {
+                req = req.header(name, v);
+            }
+        }
+        let req = req.body(Full::new(body)).map_err(|e| e.to_string())?;
+        let fut = async {
+            let resp = self.client.request(req).await.map_err(|e| e.to_string())?;
+            let (parts, body) = resp.into_parts();
+            let body = body.collect().await.map_err(|e| e.to_string())?.to_bytes();
+            Ok(Reply {
+                status: parts.status,
+                headers: parts.headers,
+                body,
+            })
+        };
+        tokio::time::timeout(timeout, fut)
+            .await
+            .map_err(|_| "upstream timed out".to_string())?
     }
 
     fn entry(url: &str, pulled: bool) -> Arc<Backend> {
@@ -164,7 +222,7 @@ impl Backends {
         }
     }
 
-    /// Poll the control plane's backend list (plain `http://`: the gateway has no TLS client).
+    /// Poll the control plane's backend list (`http://` or `https://`).
     /// Returns true when the list changed. `304` and any failure keep the current list.
     pub async fn pull(&self, url: &str, token: Option<&str>) -> bool {
         let mut req = axum::http::Request::builder().method(Method::GET).uri(url);

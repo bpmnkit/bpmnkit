@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 /// Build the shared state and fetch every backend's meta once.
 pub async fn init(cfg: &Config) -> State {
-    let backends = Arc::new(Backends::new(&cfg.backends));
+    let backends =
+        Arc::new(Backends::new(&cfg.backends).with_flycast_template(&cfg.flycast_template));
     if let Some(u) = &cfg.backends_url {
         backends.pull(u, cfg.backends_token.as_deref()).await;
     }
