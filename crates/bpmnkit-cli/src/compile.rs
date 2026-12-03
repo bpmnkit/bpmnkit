@@ -32,6 +32,12 @@ fn read(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+fn absolute(p: &str) -> String {
+    std::fs::canonicalize(p)
+        .or_else(|_| std::path::absolute(p))
+        .map_or_else(|_| p.to_owned(), |x| x.to_string_lossy().into_owned())
+}
+
 pub fn run(a: &CompileArgs) -> i32 {
     match compile(a) {
         Ok(code) => code,
@@ -51,7 +57,8 @@ fn compile(a: &CompileArgs) -> Result<i32, String> {
     }
     let opts = ProcessOptions {
         process: a.process.clone(),
-        rt_path: a.rt_path.clone(),
+        // Cargo resolves path deps from the generated crate, not the cwd, so a relative path breaks.
+        rt_path: a.rt_path.as_deref().map(absolute),
     };
     let files = lower(&[defs], &dmn)
         .and_then(|ir| emit(&ir, &dmn, &opts))

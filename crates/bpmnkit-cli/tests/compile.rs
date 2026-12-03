@@ -74,3 +74,18 @@ fn unsupported_element_exits_2_with_diagnostics() {
     assert!(err.contains("e: unsupported:"), "{err}");
     assert!(!d.path().join("out").exists());
 }
+
+#[test]
+fn relative_rt_path_is_written_absolute() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("p.bpmn"), OK).unwrap();
+    fs::create_dir(d.path().join("crates")).unwrap();
+    compile(d.path(), "p.bpmn")
+        .current_dir(d.path())
+        .args(["--rt-path", "crates"])
+        .assert()
+        .success();
+    let toml = fs::read_to_string(d.path().join("out/Cargo.toml")).unwrap();
+    let abs = fs::canonicalize(d.path().join("crates")).unwrap();
+    assert!(toml.contains(abs.to_str().unwrap()), "{toml}");
+}
