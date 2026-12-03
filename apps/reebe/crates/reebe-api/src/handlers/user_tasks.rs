@@ -1,6 +1,7 @@
 use crate::app::ApiState;
 use crate::dto::user_tasks::{
-    AssignUserTaskRequest, CompleteUserTaskRequest, SearchUserTasksRequest, UserTaskDto,
+    user_task_dto_from, AssignUserTaskRequest, CompleteUserTaskRequest, SearchUserTasksRequest,
+    UserTaskDto,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::pagination::PageResponse;
@@ -28,7 +29,7 @@ pub async fn get_user_task(
             key: key.clone(),
         })?;
 
-    Ok(Json(UserTaskDto::from(task)))
+    Ok(Json(user_task_dto_from(task)))
 }
 
 pub async fn search_user_tasks(
@@ -61,7 +62,7 @@ pub async fn search_user_tasks(
 
     let first_key = tasks.first().map(|t| t.key);
     let last_key = tasks.last().map(|t| t.key);
-    let dtos: Vec<UserTaskDto> = tasks.into_iter().map(Into::into).collect();
+    let dtos: Vec<UserTaskDto> = tasks.into_iter().map(user_task_dto_from).collect();
 
     Ok(Json(PageResponse::new(dtos, first_key, last_key)))
 }

@@ -1,7 +1,8 @@
 use crate::app::ApiState;
 use crate::dto::incidents::IncidentDto;
 use crate::dto::process_instances::{
-    CreateProcessInstanceRequest, ProcessInstanceDto, SearchProcessInstancesRequest,
+    process_instance_dto_from, CreateProcessInstanceRequest, ProcessInstanceDto,
+    ProcessInstanceFilterExt, SearchProcessInstancesRequest,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::pagination::{PageRequest, PageResponse};
@@ -77,7 +78,7 @@ pub async fn get_process_instance(
             key: key.clone(),
         })?;
 
-    Ok(Json(ProcessInstanceDto::from(pi)))
+    Ok(Json(process_instance_dto_from(pi)))
 }
 
 pub async fn search_process_instances(
@@ -115,7 +116,10 @@ pub async fn search_process_instances(
 
     let first_key = instances.first().map(|i| i.key);
     let last_key = instances.last().map(|i| i.key);
-    let dtos: Vec<ProcessInstanceDto> = instances.into_iter().map(Into::into).collect();
+    let dtos: Vec<ProcessInstanceDto> = instances
+        .into_iter()
+        .map(process_instance_dto_from)
+        .collect();
 
     Ok(Json(PageResponse::new(dtos, first_key, last_key)))
 }
