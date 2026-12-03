@@ -126,8 +126,16 @@ mod tests {
                 "HTTP/1.1 404 Not Found\r\n\r\n{}",
             ] {
                 let (mut c, _) = l.accept().unwrap();
+                // Read the whole request first: closing with unread bytes sends RST, and the
+                // client then sees "connection reset" instead of the reply.
+                let mut req = Vec::new();
                 let mut buf = [0u8; 512];
-                let _ = c.read(&mut buf);
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match c.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => req.extend_from_slice(&buf[..n]),
+                    }
+                }
                 let _ = c.write_all(reply.as_bytes());
             }
         });

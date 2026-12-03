@@ -120,7 +120,11 @@ if (existsSync(join(ROOT, "packages/compile-wasm/src/generated/bpmnkit_codegen_w
 		() => ({}),
 	)
 	if (loadCompiler) {
-		const diags = (await loadCompiler()).check(readFileSync(BPMN, "utf8"))
+		// Node's fetch cannot read file:// URLs, so hand the module bytes over as the browser gets them.
+		const wasm = readFileSync(
+			join(ROOT, "packages/compile-wasm/src/generated/bpmnkit_codegen_wasm_bg.wasm"),
+		)
+		const diags = (await loadCompiler(wasm)).check(readFileSync(BPMN, "utf8"))
 		ok(diags.length === 0, `wasm diagnostics: ${JSON.stringify(diags)}`)
 		console.log("wasm check: no diagnostics")
 	} else console.log("SKIP wasm check: cannot import packages/compile-wasm (needs a TS loader)")

@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — cloud e2e: wasm step runs; flaky artifact test
+
+`tools/cloud/e2e-steps.mjs` hands the compile-wasm module bytes to `loadCompiler` (Node's `fetch` cannot read `file://`); the step was skipped where the package was not built. `bpmnkit-cli` `artifact` test server reads the whole request before replying (closing with unread bytes reset the connection).
+
 ## 2026-12-03 — cloud phase 16: local end-to-end (`tools/cloud/e2e.sh`)
 
 Whole flow on one machine, ~30 s warm: real Worker (`wrangler dev --local`: D1, R2, DOs), real `bpmnkit-build-agent` + `bpmnkit compile`, real `bpmnkit-runner` and `bpmnkit-gateway`, fake Fly (`tools/cloud/fake-fly.mjs`: Machines REST, GraphQL, Flycast relay with autostart; machines are runner processes). Covers build, dedupe, deploy, C8 via `/c8/default/v2` and `/api` + `x-profile`, job/message/user task, COMPLETED, in-place swap, new partition + draining, rollback, stop/start, delete. Env-driven `FLY_API_URL`, `FLY_GRAPHQL_URL`, `FLYCAST_URL_TEMPLATE`; agent `BPMNKIT_BUILD_TARGET`; CLI `BPMNKIT_RT_PATH` and `artifact.json`. Seven integration bugs fixed: `doc/bpmn-to-rust/phase16-bugs.md`. CI: `.github/workflows/cloud-e2e.yml`.
