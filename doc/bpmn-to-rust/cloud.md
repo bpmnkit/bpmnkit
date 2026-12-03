@@ -273,3 +273,32 @@ InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes job
   `tools/compiled-showcase/order.bpmn` using `--profile cloud` (phase 10) and records the lock hash in a
   `LOCK_HASH` build-arg label. The `docker build` was not run: the CLI lacks `--profile` until phase 10 merges.
   Gateway config assumes `BPMNKIT_BACKENDS_URL` / `BPMNKIT_GATEWAY_TOKEN` from phase 9/10.
+## Phase 12 — control plane I (implementation notes)
+
+`apps/cloud` (`@bpmnkit/cloud`, private). Decisions taken without asking, per the plan's instruction:
+
+- **Tests run in plain Node, as `apps/drop`** (not `@cloudflare/vitest-pool-workers`, which would be a new
+  devDependency): D1 is `node:sqlite` running `migrations/*.sql`, R2 and Durable Object state are in-memory fakes
+  (`tests/helpers`), the Worker is driven through `createApp(deps).fetch(req, env)`, the builder is a stub
+  `Fetcher` on `env.BUILDER`. `wrangler dev --local` is the workerd smoke.
+- **Router** (`src/router.ts`): a flat `Route[]` (`method`, `path` with `:param` and trailing `*`, `access`,
+  `handler`). `access` is `public` | `internal` (handler checks its own token) | `authenticated` |
+  `{scope}` where `scope` may be a function of the request (for `c8:<env>`). Phase 13 spreads its modules into
+  `routes`. Phase 13 also needs one line each in `wrangler.jsonc` (Waker binding + migration tag `v2`) and
+  `src/worker.ts` (`export { Waker }`): a Durable Object class must be exported from the entry module and bound.
+  `src/env.ts` already declares `WAKER?`, `FLY_API_TOKEN?`, `FLY_ORG?`, `GATEWAY_TOKEN?`.
+- **Auth.** `Authorization: Bearer` wins over the Access header. `BOOTSTRAP_TOKEN` (secret) is an admin bearer
+  for minting the first `bk_` token when Access is not set up (§8.2). Access users and bootstrap hold every
+  scope; tokens hold `admin` | `build` | `deploy` | `c8:<env>`; `admin` implies all. Token and env management
+  need `admin`; a token cannot mint scopes it does not hold.
+- **Builder protocol** (matches phase 11): the DO `POST`s multipart `bpmn`, `dmn`, `profile`, `upload_url`
+  (`${PUBLIC_URL}/internal/builds/<id>/artifact`) and `upload_token` to `/build`, with the per-build token also as
+  `Authorization: Bearer` and `BUILDER_TOKEN` (optional shared secret) as `x-bpmnkit-builder-token`. The upload
+  route takes `PUT` or `POST`, with or without a trailing `/<sha256>` (verified when present). Upload tokens are
+  `bkb_…`, single use, 10 min; runner tokens are `bkd_…` on `deployments.artifact_token_hash` (minted by phase 13).
+- **Dedupe:** a `queued`/`running` build with the same source hash and toolchain is returned as well (200), not
+  only a `succeeded` one, so a double click does not start two builds.
+- **`GET /builds/:id/source`** serves the uploaded BPMN/DMN as a tar (`bpmn/…`, `dmn/…`); the generated crate
+  exists only on the builder in v1.
+- Migration `0001_init.sql` holds every §4 table, including `deployments` (with Fly ids, `artifact_token_hash`,
+  `previous_id`) and `partition_seq`, so phase 13 adds no migration for the base flow. The `default` env row is seeded.

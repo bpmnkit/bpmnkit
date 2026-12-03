@@ -9,6 +9,9 @@
 ## 2026-12-03 — cloud phase 11: builder agent, runner, images
 
 Added `bpmnkit-build-agent` (`POST /build`, NDJSON log stream, artifact upload, one build at a time, idle exit) and `bpmnkit-runner` (sha256-verified fetch, `.bin` cache with previous kept, exec `serve`), plus `tools/cloud/` Dockerfiles and Fly templates. Notes in `doc/bpmn-to-rust/cloud.md`.
+## 2026-12-03 — BPMN → Rust cloud, phase 12: control plane I (`apps/cloud`)
+
+New Worker `@bpmnkit/cloud`: flat route table (`src/router.ts`, phase 13 spreads its modules in), `ProblemDetail` errors, studio-only CORS, D1 migration with every cloud.md §4 table. Auth: Cloudflare Access RS256 JWT verifier (JWKS cached behind an interface), hashed `bk_` API tokens with scopes (`admin`, `build`, `deploy`, `c8:<env>`), bootstrap secret. Routes: `/health`, `/whoami`, `/tokens`, `/envs`, `POST/GET /builds` (multipart, source-hash dedupe), `/builds/:id/{source,logs}`, builder upload (`bkb_` single-use token, sha256 verified) and runner download (`bkd_` deployment token). `BuildSession` Durable Object: alarm-driven builder call, NDJSON log persistence, SSE with `Last-Event-ID` replay, final log to R2. 58 Node tests (node:sqlite D1, fake R2/DO, stub builder); `wrangler dev --local` smoke. Notes in cloud.md "Phase 12". `turbo typecheck` fails to spawn in this container for every package (Exec format error); `tsc` passes directly.
 
 ## 2026-12-03 — BPMN → Rust: cloud flow design (browser → build → deploy → operate)
 
