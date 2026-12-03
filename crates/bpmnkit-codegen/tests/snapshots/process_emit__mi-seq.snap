@@ -32,8 +32,7 @@ pub struct App;
 impl Handlers for App {
     /// Job type `each` (t). Return the result variables.
     async fn each(&self, job: Job) -> Result<Vars, JobError> {
-        let _ = job;
-        Ok(Vars::new())
+        job.external().await
     }
 }
 === src/main.rs (Generated) ===
@@ -102,6 +101,9 @@ impl<H: Handlers> bpmnkit_process_rt::Process for Process<H> {
     }
     fn tables(&self) -> &'static Tables<Node> {
         &TABLES
+    }
+    fn job_types(&self) -> &'static [&'static str] {
+        &["each"]
     }
     async fn step(&self, node: Node, cx: &mut Cx<'_>) -> Result<Step<Node>, Fault> {
         match node {

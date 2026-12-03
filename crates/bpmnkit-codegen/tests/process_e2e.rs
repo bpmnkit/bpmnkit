@@ -20,7 +20,14 @@ use serde_json::Value;
 type Case = (&'static str, &'static str, &'static [&'static str]);
 
 const P: &str = "crates/bpmnkit-codegen/tests/process";
+/// Emitted with `--http` and the generated (external-job) handler stubs; served, not run.
+const HTTP_CASE: &str = "external-http";
 const CASES: &[Case] = &[
+    (
+        "external-http",
+        "crates/bpmnkit-codegen/tests/process/external-http/input.bpmn",
+        &[],
+    ),
     (
         "sequence",
         "crates/bpmnkit-codegen/tests/process/sequence/input.bpmn",
@@ -180,7 +187,7 @@ fn emit_case(root: &Path, ws: &Path, (name, bpmn, dmns): &Case) {
         // The call-activity input holds a caller and its callee.
         process: (*name == "call-activity").then(|| "main".to_owned()),
         rt_path: Some(root.join("crates").to_string_lossy().into_owned()),
-        http: false,
+        http: *name == HTTP_CASE,
     };
     let files = emit(&ir, &dmn, &opts).unwrap_or_else(|d| panic!("{name}: {d:?}"));
     let dir = ws.join(name);
@@ -277,7 +284,7 @@ fn compiled_processes_run_as_expected() {
     let (root, target) = (root(), build().to_owned());
     let bless = std::env::var_os("PROCESS_E2E_BLESS").is_some();
     let mut mismatches = Vec::new();
-    for (name, ..) in CASES {
+    for (name, ..) in CASES.iter().filter(|c| c.0 != HTTP_CASE) {
         let actual = run_case(&root, &target, name);
         let expected_path = root.join(P).join(name).join("expected.json");
         if bless {
@@ -353,4 +360,92 @@ fn killed_instance_resumes_in_a_new_process() {
     assert_eq!(v["vars"], serde_json::json!({"doubled": 42}));
     assert_eq!(v["trace"], serde_json::json!(["s", "ut", "e"]));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Raw HTTP/1.1 (no client dependency): `(status, JSON body)`.
+fn http(port: u16, method: &str, path: &str, body: &str) -> (u16, Value) {
+    use std::io::Read;
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(20)))
+        .unwrap();
+    write!(
+        s,
+        "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut raw = String::new();
+    s.read_to_string(&mut raw).unwrap();
+    let status = raw.split(' ').nth(1).unwrap().parse().unwrap();
+    let json = raw
+        .split_once("\r\n\r\n")
+        .and_then(|(_, b)| b.find('{').map(|i| &b[i..]))
+        .and_then(|b| serde_json::from_str(b.trim_end_matches(|c| c != '}')).ok())
+        .unwrap_or(Value::Null);
+    (status, json)
+}
+
+struct Kill(std::process::Child);
+impl Drop for Kill {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The generated stubs park service tasks as external jobs, so a compiled app needs no Rust:
+/// a C8 worker (here: raw REST calls) activates and completes the job.
+#[test]
+fn generated_stubs_serve_external_jobs_over_http() {
+    let target = build().to_owned();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let _app = Kill(
+        Command::new(target.join("debug").join(format!("e2e-{HTTP_CASE}")))
+            .args(["serve", "--addr", &format!("127.0.0.1:{port}")])
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let up = std::time::Instant::now();
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(up.elapsed().as_secs() < 20, "app did not start");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let (_, meta) = http(port, "GET", "/_bpmnkit/meta", "");
+    assert_eq!(meta["jobTypes"], serde_json::json!(["do-work"]));
+
+    let (st, inst) = http(
+        port,
+        "POST",
+        "/v2/process-instances",
+        r#"{"processDefinitionId":"ext"}"#,
+    );
+    assert_eq!(st, 200, "{inst}");
+    let key = inst["processInstanceKey"].as_str().unwrap().to_owned();
+    let (_, act) = http(
+        port,
+        "POST",
+        "/v2/jobs/activation",
+        r#"{"type":"do-work","timeout":30000,"maxJobsToActivate":1,"requestTimeout":10000}"#,
+    );
+    let job = act["jobs"][0]["jobKey"].as_str().expect("a job").to_owned();
+    let (st, _) = http(
+        port,
+        "POST",
+        &format!("/v2/jobs/{job}/completion"),
+        r#"{"variables":{"done":true}}"#,
+    );
+    assert_eq!(st, 204);
+    for _ in 0..100 {
+        let (_, v) = http(port, "GET", &format!("/v2/process-instances/{key}"), "");
+        if v["state"] == "COMPLETED" {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("instance did not complete");
 }

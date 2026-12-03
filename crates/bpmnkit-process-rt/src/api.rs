@@ -52,6 +52,11 @@ pub trait Process: Send + Sync + 'static {
     fn node_ids(&self) -> &'static [&'static str] {
         &[]
     }
+    /// Job types of the process's service-like tasks, known at compile time, so a gateway can
+    /// route activations before any job has been parked. Default: none.
+    fn job_types(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// Output mapping of a node the runtime completes itself: a waiting node (user task, catch
     /// event) maps the completion variables, a sub-process or call activity maps its scope's
     /// variables into the parent. `None`: completion variables are merged as they are.

@@ -231,7 +231,7 @@ builds standalone; deps `bpmnkit-process-rt` (+ `bpmnkit-dmn` when decisions are
 or path deps under `--rt-path <dir with the crates>`; `tokio` with `rt-multi-thread, macros`),
 `src/main.rs` (Generated: `bpmnkit_process_rt::cli::main(Process::new(handlers::App))`), `src/process.rs`
 (Generated: `Node` enum, FEEL statics, tables, `Handlers` trait, `impl Process`), `src/handlers.rs` (Once:
-`pub struct App` + `impl Handlers` stubs returning `Ok(Vars::new())`, so a fresh crate runs), and
+`pub struct App` + `impl Handlers` stubs returning `job.external().await` since phase 8, so a compiled app serves its jobs to C8 workers), and
 `resources/<file>.dmn` (Generated copies, `include_str!`'d).
 
 - One process per crate. Several executable processes need `--process <id>`; else exit 2 listing ids.

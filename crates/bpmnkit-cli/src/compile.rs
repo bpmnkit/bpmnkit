@@ -41,6 +41,10 @@ pub struct CompileArgs {
     /// Build for this target triple, e.g. `x86_64-unknown-linux-musl` (implies `--build`)
     #[arg(long)]
     target: Option<String>,
+    /// A container image: implies `--http --release --target x86_64-unknown-linux-musl`, then
+    /// `docker build -t <name>:latest` when docker is installed
+    #[arg(long)]
+    image: bool,
     /// Regenerate, rebuild and restart whenever the BPMN or a DMN file changes (implies `--run`)
     #[arg(long)]
     watch: bool,
@@ -49,9 +53,24 @@ pub struct CompileArgs {
     args: Vec<String>,
 }
 
+/// Static, so the image can be `FROM scratch`.
+const IMAGE_TARGET: &str = "x86_64-unknown-linux-musl";
+
 impl CompileArgs {
     fn building(&self) -> bool {
-        self.build || self.release || self.target.is_some() || self.run || self.watch
+        self.build || self.release || self.target.is_some() || self.run || self.watch || self.image
+    }
+    fn release(&self) -> bool {
+        self.release || self.image
+    }
+    fn target(&self) -> Option<&str> {
+        self.target
+            .as_deref()
+            .or(self.image.then_some(IMAGE_TARGET))
+    }
+    /// The image's entrypoint is `serve`.
+    fn http(&self) -> bool {
+        self.http || self.image
     }
     fn running(&self) -> bool {
         self.run || (self.watch && !self.build)
@@ -100,6 +119,9 @@ fn after(a: &CompileArgs, g: Generated) -> Result<i32, String> {
                 return Ok(0);
             }
             let exe = build(a, &out, &bin)?;
+            if a.image {
+                return image(&out, &exe, &bin);
+            }
             if a.running() {
                 let status = std::process::Command::new(&exe)
                     .args(&a.args)
@@ -139,16 +161,16 @@ fn build(a: &CompileArgs, out: &Path, bin: &str) -> Result<PathBuf, String> {
         .arg(out.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", &target_dir);
     let mut exe = target_dir.clone();
-    if let Some(t) = &a.target {
+    if let Some(t) = a.target() {
         cmd.args(["--target", t]);
         exe.push(t);
     }
-    if a.release {
+    if a.release() {
         cmd.arg("--release");
     }
-    exe.push(if a.release { "release" } else { "debug" });
+    exe.push(if a.release() { "release" } else { "debug" });
     exe.push(
-        if cfg!(windows) || a.target.as_deref().is_some_and(|t| t.contains("windows")) {
+        if cfg!(windows) || a.target().is_some_and(|t| t.contains("windows")) {
             format!("{bin}.exe")
         } else {
             bin.to_owned()
@@ -159,6 +181,34 @@ fn build(a: &CompileArgs, out: &Path, bin: &str) -> Result<PathBuf, String> {
         Ok(exe)
     } else {
         Err(format!("cargo build failed ({status})"))
+    }
+}
+
+/// Puts the binary where the emitted Dockerfile expects it (`app`) and builds the image. A missing
+/// docker is not an error: the Dockerfile is on disk and the build is one command away.
+fn image(out: &Path, exe: &Path, name: &str) -> Result<i32, String> {
+    std::fs::copy(exe, out.join("app")).map_err(|e| format!("{}: {e}", exe.display()))?;
+    let docker = std::env::var_os("BPMNKIT_DOCKER").unwrap_or_else(|| "docker".into());
+    let tag = format!("{name}:latest");
+    match std::process::Command::new(&docker)
+        .args(["build", "-t", &tag])
+        .arg(out)
+        .status()
+    {
+        Ok(s) if s.success() => {
+            println!("{tag}");
+            Ok(0)
+        }
+        Ok(s) => Err(format!("docker build failed ({s})")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!(
+                "bpmnkit: docker not found; the Dockerfile and binary are in {}. Build the image with: docker build -t {tag} {}",
+                out.display(),
+                out.display()
+            );
+            Ok(0)
+        }
+        Err(e) => Err(format!("docker: {e}")),
     }
 }
 
@@ -222,7 +272,7 @@ fn compile(a: &CompileArgs) -> Result<Generated, String> {
         process: a.process.clone(),
         // Cargo resolves path deps from the generated crate, not the cwd, so a relative path breaks.
         rt_path: a.rt_path.as_deref().map(absolute),
-        http: a.http,
+        http: a.http(),
     };
     let files = lower(&[defs], &dmn)
         .and_then(|ir| {

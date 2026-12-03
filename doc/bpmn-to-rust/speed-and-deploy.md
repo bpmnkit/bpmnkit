@@ -215,3 +215,17 @@ Decisions taken without asking:
 - `--build`/`--release`/`--target`/`--run`/`--watch` print or run; `--check` cannot be combined with them.
 - Default `--out` is `./<process-id>` (the id when the file has one process or `--process` is given, else `./app`).
 - The musl row installs the target with `rustup target add` when missing.
+
+## 7. Phase 8 notes (2026-12-03)
+
+- Generated handler stubs are `job.external().await`; under `bpmnkit run` (no engine) a service task therefore fails
+  with "no external job queue", so a process with job tasks needs `serve` or hand-written handlers.
+- Static job types: `Process::job_types()` (default empty, emitted when the process has job tasks); `/_bpmnkit/meta`
+  reports them merged with any parked at run time. Message names stay derived from the boundary tables.
+- **Not done**: the BPMN content hash for `POST /v2/deployments`. `emit` never sees the BPMN bytes and a redeploy
+  from another tool changes them, so a matching process id is still accepted (see §4).
+- `Dockerfile` is emitted with `--http` only (`FROM scratch`, `COPY app /app`, `ENV PORT=8080`, `EXPOSE 8080`,
+  `ENTRYPOINT ["/app","serve"]`). `--image` implies `--http --release --target x86_64-unknown-linux-musl`, copies the
+  binary to `<out>/app`, runs `docker build -t <crate-name>:latest <out>`; without docker it prints the command and exits 0
+  (`BPMNKIT_DOCKER` overrides the executable).
+- Partition decoding of a key path segment lives in `bpmnkit_c8_types::key::partition_of_str`; the gateway uses it.

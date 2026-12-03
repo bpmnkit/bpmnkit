@@ -1,13 +1,13 @@
 //! Request routing. One fallback handler matches on method + path segments.
 
 use crate::backend::{Backends, Reply};
-use crate::key::partition_of;
 use crate::problem::{bad_request, not_found, unavailable};
 use axum::body::{to_bytes, Body};
 use axum::extract::State as AxState;
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
+use bpmnkit_c8_types::key::partition_of_str as partition_of;
 use bytes::Bytes;
 use serde_json::{json, Value};
 use std::sync::Arc;

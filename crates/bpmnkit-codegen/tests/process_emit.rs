@@ -180,3 +180,21 @@ fn http_adds_the_feature_and_a_serve_command() {
         "{toml}"
     );
 }
+
+#[test]
+fn stubs_default_to_external_jobs_and_lists_are_static() {
+    let (irs, dmn) = load("sequence");
+    let opts = ProcessOptions {
+        http: true,
+        ..Default::default()
+    };
+    let files = emit(&irs, &dmn, &opts).unwrap();
+    let text = |p: &str| {
+        String::from_utf8(files.iter().find(|f| f.path == p).unwrap().content.clone()).unwrap()
+    };
+    assert!(text("src/handlers.rs").contains("job.external().await"));
+    assert!(text("src/process.rs").contains("fn job_types"));
+    let docker = text("Dockerfile");
+    assert!(docker.starts_with("FROM scratch\n"), "{docker}");
+    assert!(docker.contains("EXPOSE 8080") && docker.contains("ENTRYPOINT"));
+}

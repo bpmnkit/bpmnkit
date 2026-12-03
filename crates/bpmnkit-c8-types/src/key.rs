@@ -15,6 +15,13 @@ pub fn counter_of(key: i64) -> u64 {
     (key & COUNTER_MASK) as u64
 }
 
+/// Partition encoded in a key path segment; `None` if the segment is not a number or the
+/// partition does not fit a `u16`.
+pub fn partition_of_str(key: &str) -> Option<u16> {
+    let k: i64 = key.parse().ok()?;
+    u16::try_from(partition_of(k)).ok()
+}
+
 /// `#[serde(with = "bpmnkit_c8_types::key::as_string")]` for C8 8.8 string keys.
 /// Deserializes from a string or a number.
 pub mod as_string {
@@ -48,6 +55,14 @@ mod tests {
             let k = encode(p, c);
             assert_eq!((partition_of(k), counter_of(k)), (p, c));
         }
+    }
+
+    #[test]
+    fn decodes_partition_of_a_path_segment() {
+        assert_eq!(partition_of_str(&encode(3, 9).to_string()), Some(3));
+        assert_eq!(partition_of_str("12"), Some(0));
+        assert_eq!(partition_of_str("x"), None);
+        assert_eq!(partition_of_str("-1"), None);
     }
 
     #[test]

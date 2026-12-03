@@ -451,11 +451,6 @@ impl Core {
         self.keys.next()
     }
 
-    /// Job types parked so far (the process has no static list of them).
-    pub fn job_types(&self) -> Vec<String> {
-        lock(&self.queue.inner).types.iter().cloned().collect()
-    }
-
     pub fn view(&self, key: i64) -> Option<View> {
         lock(&self.instances)
             .get(&key)
@@ -815,6 +810,13 @@ impl<P: Process> Engine<P> {
         let inst = Instance::new(self.keyed(key), vars);
         self.register(key, inst, now_ms());
         key
+    }
+
+    /// The process's static job types plus any parked so far (e.g. computed ones).
+    pub fn job_types(&self) -> Vec<String> {
+        let mut all: BTreeSet<String> = lock(&self.queue.inner).types.iter().cloned().collect();
+        all.extend(self.process.job_types().iter().map(|t| (*t).to_owned()));
+        all.into_iter().collect()
     }
 
     /// Literal message names of the process's boundary events. Names a catch event computes at

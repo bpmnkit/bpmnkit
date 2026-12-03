@@ -113,7 +113,9 @@ mod build {
             &p,
             r#"#!/bin/sh
 echo "$@ | $CARGO_TARGET_DIR" >> "$(dirname "$0")/cargo.log"
-sub=debug; for a in "$@"; do [ "$a" = --release ] && sub=release; done
+sub=debug; prev=; t=
+for a in "$@"; do [ "$a" = --release ] && sub=release; [ "$prev" = --target ] && t=$a/; prev=$a; done
+sub=$t$sub
 mkdir -p "$CARGO_TARGET_DIR/$sub"
 printf '#!/bin/sh\necho ran "$@"\n' > "$CARGO_TARGET_DIR/$sub/p"
 chmod +x "$CARGO_TARGET_DIR/$sub/p"
@@ -176,6 +178,57 @@ chmod +x "$CARGO_TARGET_DIR/$sub/p"
             )),
             "{stdout}"
         );
+    }
+
+    /// A stand-in for docker: logs its arguments and whether the binary sits in the context.
+    fn fake_docker(dir: &Path) -> std::path::PathBuf {
+        let p = dir.join("fake-docker");
+        fs::write(
+            &p,
+            "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/docker.log\"\nls \"$4\" >> \"$(dirname \"$0\")/docker.log\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    #[test]
+    fn image_builds_a_static_release_serve_app_and_calls_docker() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("p.bpmn"), OK).unwrap();
+        cmd(d.path())
+            .arg("--image")
+            .env("BPMNKIT_DOCKER", fake_docker(d.path()))
+            .assert()
+            .success();
+        let log = fs::read_to_string(d.path().join("cargo.log")).unwrap();
+        assert!(
+            log.contains("--release") && log.contains("--target x86_64-unknown-linux-musl"),
+            "{log}"
+        );
+        let docker = fs::read_to_string(d.path().join("docker.log")).unwrap();
+        assert!(docker.starts_with("build -t p:latest "), "{docker}");
+        assert!(
+            docker.contains("Dockerfile") && docker.contains("app"),
+            "{docker}"
+        );
+        let df = fs::read_to_string(d.path().join("p/Dockerfile")).unwrap();
+        assert!(df.starts_with("FROM scratch\n"), "{df}");
+    }
+
+    #[test]
+    fn image_without_docker_prints_a_note_and_exits_0() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("p.bpmn"), OK).unwrap();
+        let out = cmd(d.path())
+            .arg("--image")
+            .env("BPMNKIT_DOCKER", d.path().join("no-such-docker"))
+            .assert()
+            .success();
+        let err = String::from_utf8_lossy(&out.get_output().stderr).into_owned();
+        assert!(err.contains("docker not found"), "{err}");
+        assert!(d.path().join("p/Dockerfile").exists());
+        assert!(d.path().join("p/app").exists());
     }
 
     #[test]

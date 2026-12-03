@@ -75,6 +75,12 @@ pub fn emit(
             pretty("src/handlers.rs", "", &handlers_rs)?,
         ),
     ];
+    if opts.http {
+        files.push(GenFile::generated(
+            "Dockerfile",
+            DOCKERFILE.as_bytes().to_vec(),
+        ));
+    }
     for (file, content) in &g.dmn_files {
         files.push(GenFile::generated(
             format!("resources/{file}"),
@@ -113,6 +119,14 @@ mod process;
 async fn main() -> std::process::ExitCode {
     bpmnkit_process_rt::cli::main(process::Process::new(handlers::App)).await
 }
+";
+
+/// For a static (musl) binary; `bpmnkit compile --image` copies it next to this file as `app`.
+const DOCKERFILE: &str = "FROM scratch
+COPY app /app
+ENV PORT=8080
+EXPOSE 8080
+ENTRYPOINT [\"/app\", \"serve\"]
 ";
 
 const MAIN_HTTP_RS: &str = "mod handlers;
@@ -530,6 +544,14 @@ impl<'a> Gen<'a> {
             "fn node_ids(&self) -> &'static [&'static str] {{ &{ids:?} }}"
         );
         ln!(s, "fn tables(&self) -> &'static Tables<Node> {{ &TABLES }}");
+        let mut types: Vec<&str> = self.jobs.iter().map(|j| j.0.as_str()).collect();
+        types.sort_unstable();
+        if !types.is_empty() {
+            ln!(
+                s,
+                "fn job_types(&self) -> &'static [&'static str] {{ &{types:?} }}"
+            );
+        }
         ln!(
             s,
             "async fn step(&self, node: Node, cx: &mut Cx<'_>) -> Result<Step<Node>, Fault> {{"
@@ -747,7 +769,8 @@ impl<'a> Gen<'a> {
                 s,
                 "async fn {f}(&self, job: Job) -> Result<Vars, JobError> {{"
             );
-            ln!(s, "let _ = job;\nOk(Vars::new())\n}}");
+            // Parks the job for a C8 worker; a compiled app then works with no Rust written.
+            ln!(s, "job.external().await\n}}");
         }
         ln!(s, "}}");
         s

@@ -582,6 +582,7 @@ name = "bpmnkit-gateway"
 version = "0.9.0"
 dependencies = [
  "axum",
+ "bpmnkit-c8-types",
  "bytes",
  "http-body-util",
  "hyper-util",

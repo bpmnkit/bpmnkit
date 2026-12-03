@@ -3,7 +3,6 @@
 
 mod backend;
 pub mod config;
-mod key;
 mod problem;
 mod routes;
 
