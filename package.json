@@ -23,6 +23,7 @@
 		"verify:wasm": "cd wasm && cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked -- --include-ignored",
 		"verify:rust": "cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && bash crates/bpmnkit-render/scripts/check-features.sh && node scripts/spec-gen.mjs --check && pnpm --filter @bpmnkit/viewer-lite build && node scripts/viewer-assets.mjs --check && pnpm conformance:record && git diff --exit-code conformance/",
 		"bench:rs": "node scripts/bench-rs.mjs",
+		"bench:compile": "node scripts/bench-compile.mjs",
 		"changeset": "changeset",
 		"version-packages": "changeset version && node scripts/crates-version.mjs && pnpm format",
 		"release": "pnpm turbo build && changeset publish",

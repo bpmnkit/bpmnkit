@@ -44,6 +44,9 @@ fn run(case: &str) -> String {
             .map(|f| {
                 let body = if f.path.ends_with(".dmn") {
                     "(copy of the input)\n".to_owned()
+                } else if f.path == "Cargo.lock" {
+                    // The pinned template is checked by `process_lock`.
+                    "(pinned template)\n".to_owned()
                 } else {
                     String::from_utf8(f.content.clone()).unwrap()
                 };
@@ -52,6 +55,11 @@ fn run(case: &str) -> String {
             .collect(),
         Err(diags) => diags.iter().map(|d| format!("{d}\n")).collect(),
     }
+}
+
+fn manifest(files: &[bpmnkit_codegen::GenFile]) -> String {
+    let f = files.iter().find(|f| f.path == "Cargo.toml").unwrap();
+    String::from_utf8(f.content.clone()).unwrap()
 }
 
 macro_rules! cases {
@@ -101,7 +109,7 @@ fn several_processes_need_a_choice() {
         ..Default::default()
     };
     let files = emit(&irs, &[], &opts).unwrap();
-    assert!(String::from_utf8_lossy(&files[0].content).contains("name = \"other\""));
+    assert!(manifest(&files).contains("name = \"other\""));
     let opts = ProcessOptions {
         process: Some("nope".to_owned()),
         ..Default::default()
@@ -117,7 +125,7 @@ fn rt_path_switches_to_path_dependencies() {
         ..Default::default()
     };
     let files = emit(&irs, &dmn, &opts).unwrap();
-    let toml = String::from_utf8(files[0].content.clone()).unwrap();
+    let toml = manifest(&files);
     assert!(
         toml.contains("bpmnkit-process-rt = { path = \"/x/crates/bpmnkit-process-rt\" }"),
         "{toml}"

@@ -10,15 +10,34 @@ executes the process. The process graph is Rust code: there is no engine, and no
 happens at runtime.
 
 ```sh
-bpmnkit compile order.bpmn --out order-app/
-cd order-app
-cargo run -- run --vars '{"amount":10}' --trace
+bpmnkit compile order.bpmn --run -- run --vars '{"amount":10}' --trace
 ```
+
+One command: it generates `./<process-id>/`, builds it and runs the binary (arguments after `--` go to
+the binary). Generating alone takes a few milliseconds; builds share one dependency cache, so only the
+first project on a machine pays for compiling dependencies.
+
+## Build and run
+
+| Option | Meaning |
+|--------|---------|
+| `--build` | Generate, then `cargo build` (debug). Prints the binary path. |
+| `--release` | Release profile (stripped, thin LTO). Implies `--build`. |
+| `--target TRIPLE` | Cross target, e.g. `x86_64-unknown-linux-musl` for a static binary. Implies `--build`. |
+| `--run [-- ARGS]` | Build, then run the binary with `ARGS`. Exits with its exit code. |
+| `--watch` | Regenerate, rebuild and restart whenever the BPMN or a `--dmn` file changes. Implies `--run`; with `--build` it only rebuilds. |
+
+Builds use one target directory, `$BPMNKIT_HOME/target` (default `~/.cache/bpmnkit/target`; an existing
+`CARGO_TARGET_DIR` wins). It is set through the environment, so the generated crate stays a plain
+portable crate. The crate also gets a pinned `Cargo.lock` (written once; cargo keeps it up to date), so
+every project resolves the same dependency versions and reuses the compiled ones, and `[profile.dev]
+debug = "line-tables-only"` keeps debug binaries small. Measured numbers: `doc/bpmn-to-rust/speed-and-deploy.md`.
 
 ## What it writes
 
 | File | Owner | Contents |
 |------|-------|----------|
+| `Cargo.lock` | yours | Written once: pinned dependency versions (cargo rewrites it as needed). |
 | `Cargo.toml` | generated | An empty `[workspace]`, so the crate builds on its own. Depends on `bpmnkit-process-rt` (and `bpmnkit-dmn` when a decision is called). |
 | `src/main.rs` | generated | Calls `bpmnkit_process_rt::cli::main(Process::new(handlers::App))`. |
 | `src/process.rs` | generated | One `Node` enum variant per flow node, the FEEL expressions, the tables, the `Handlers` trait and `impl Process`. |
@@ -31,7 +50,7 @@ Files marked generated are rewritten on each compile. Keep your logic in `handle
 
 | Option | Meaning |
 |--------|---------|
-| `--out DIR` | Output crate directory. Required. |
+| `--out DIR` | Output crate directory. Default `./<process-id>`. |
 | `--process ID` | The process to compile. Required when the input has several executable processes; without it the command exits 2 and lists the ids. |
 | `--dmn FILE` | A DMN file that business rule tasks call. Repeat the option for several files. |
 | `--rt-path DIR` | Use path dependencies on the runtime crates in `DIR` instead of published version dependencies. |
