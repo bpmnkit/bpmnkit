@@ -605,6 +605,84 @@
 			]
 		},
 		{
+			"id": "cli.compile",
+			"file": "chunks/cli.compile.md",
+			"tokens": 305,
+			"tags": [
+				"cli",
+				"compile",
+				"writes"
+			],
+			"entities": [
+				"Cargo.toml",
+				"src/main.rs",
+				"src/process.rs",
+				"src/handlers.rs",
+				"handlers.rs"
+			]
+		},
+		{
+			"id": "cli.compile.options",
+			"file": "chunks/cli.compile.options.md",
+			"tokens": 161,
+			"tags": [
+				"cli",
+				"compile",
+				"options"
+			],
+			"entities": []
+		},
+		{
+			"id": "cli.compile.exit-codes",
+			"file": "chunks/cli.compile.exit-codes.md",
+			"tokens": 553,
+			"tags": [
+				"cli",
+				"compile",
+				"exit",
+				"codes",
+				"running",
+				"binary"
+			],
+			"entities": []
+		},
+		{
+			"id": "cli.compile.handlers",
+			"file": "chunks/cli.compile.handlers.md",
+			"tokens": 203,
+			"tags": [
+				"cli",
+				"compile",
+				"handlers"
+			],
+			"entities": [
+				"JobError"
+			]
+		},
+		{
+			"id": "cli.compile.supported-elements-v1",
+			"file": "chunks/cli.compile.supported-elements-v1.md",
+			"tokens": 277,
+			"tags": [
+				"cli",
+				"compile",
+				"supported",
+				"elements"
+			],
+			"entities": []
+		},
+		{
+			"id": "cli.compile.v1-limits",
+			"file": "chunks/cli.compile.v1-limits.md",
+			"tokens": 120,
+			"tags": [
+				"cli",
+				"compile",
+				"limits"
+			],
+			"entities": []
+		},
+		{
 			"id": "cli.connector",
 			"file": "chunks/cli.connector.md",
 			"tokens": 245,
