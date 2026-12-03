@@ -251,3 +251,25 @@ InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes job
   list is informational, routing uses each backend's `/_bpmnkit/meta`.
 - Idle short-circuit: all candidate backends idle → `200 {"jobs":[]}` without contacting any.
 - Search routes merge `items` and sum `page.totalItems`; no sorting/paging across backends.
+## Phase 11 notes (builder agent, runner, images)
+
+- **Crate name:** `crates/bpmnkit-builder` is already the published fluent BPMN/DMN builder library, so the agent is
+  `crates/bpmnkit-build-agent` (`publish = false`, binary `bpmnkit-build-agent`). `bpmnkit-runner` is as planned.
+  No `[workspace.dependencies]` lines added (nothing depends on them).
+- **Compile contract (phase 10 must meet it):** the agent runs
+  `$BPMNKIT_BUILDER_CMD compile <bpmn> [<dmn>…] --out <tmp>/crate --build --profile <cloud|release> --target x86_64-unknown-linux-musl`
+  with env `BPMNKIT_BUILD_DIR=<tmp>`, and expects `<tmp>/artifact.json` =
+  `{binary (absolute path), definitionHash, processIds, jobTypes, diagnostics}` on exit 0. The CLI does not write it yet.
+- **Builder:** `POST /build` needs `Authorization: Bearer $BPMNKIT_BUILD_TOKEN`; the same token authenticates the
+  artifact `PUT` to `upload_url`. Multipart fields: `bpmn`, `dmn`*, `profile`, `upload_url`; response is
+  `application/x-ndjson` (`{t,stream,line}` lines, then `{status, artifact (sha256), definitionHash, processIds,
+  jobTypes, diagnostics, durationMs}`). Failures end with `{status:"failed", diagnostics:[…]}`. Errors before the
+  stream are `application/problem+json` (400/401/429). Process exits after `BPMNKIT_IDLE_SECS` (default 120) idle;
+  never during a build. Multipart parsing is a small in-crate reader (buffered body, 64 MB cap).
+- **Runner:** env `ARTIFACT_SHA` (64 hex), `ARTIFACT_URL`, `ARTIFACT_TOKEN` (Bearer), `BPMNKIT_STATE_DIR` (default
+  `/state`). Cache `.bin/<sha>`; a cached file is re-hashed on every start. `.bin/current` and `.bin/previous` are
+  kept, everything else pruned, so rollback to the previous sha needs no download. Execs `<bin> serve [args]`.
+- **Images/Fly:** `tools/cloud/*` are templates, not applied. The builder image warms `target/` from
+  `tools/compiled-showcase/order.bpmn` using `--profile cloud` (phase 10) and records the lock hash in a
+  `LOCK_HASH` build-arg label. The `docker build` was not run: the CLI lacks `--profile` until phase 10 merges.
+  Gateway config assumes `BPMNKIT_BACKENDS_URL` / `BPMNKIT_GATEWAY_TOKEN` from phase 9/10.

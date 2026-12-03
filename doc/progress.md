@@ -6,6 +6,9 @@
 ## 2026-12-03 — BPMN → Rust cloud, phase 10: gateway token, pulled backends, draining, idle short-circuit
 
 `bpmnkit-gateway`: `BPMNKIT_GATEWAY_TOKEN` bearer check (health exempt); `BPMNKIT_BACKENDS_URL` (+ optional `BPMNKIT_BACKENDS_TOKEN`) polled with ETag, shape `{version, backends:[{url, partitionId, draining}]}`, env list still works; `draining` backends get no new instances/deployments but keep key routes and fan-out; job activation skips backends with `activeInstances: 0` (absent = poll); search fan-out + key routes for process-definitions, element-instances, variables, incidents, jobs. Tests in `tests/cloud.rs`. Notes in `cloud.md` "Phase 10".
+## 2026-12-03 — cloud phase 11: builder agent, runner, images
+
+Added `bpmnkit-build-agent` (`POST /build`, NDJSON log stream, artifact upload, one build at a time, idle exit) and `bpmnkit-runner` (sha256-verified fetch, `.bin` cache with previous kept, exec `serve`), plus `tools/cloud/` Dockerfiles and Fly templates. Notes in `doc/bpmn-to-rust/cloud.md`.
 
 ## 2026-12-03 — BPMN → Rust: cloud flow design (browser → build → deploy → operate)
 

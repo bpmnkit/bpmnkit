@@ -1,0 +1,38 @@
+# Template, not applied: one app per process version (bk-<env>-<process>-<n>), created by the control plane
+# through the Machines API; this file documents the equivalent. Private: no public IP, reached over Flycast.
+app = "bk-ENV-PROCESS-N"
+primary_region = "fra"
+
+[build]
+  image = "registry.fly.io/bk-runner:latest"
+
+[env]
+  PORT = "8080"
+  BPMNKIT_STATE_DIR = "/state"
+  # Unique per (env, process version); keys carry it, so it must never change for a volume.
+  BPMNKIT_PARTITION_ID = "1"
+  ARTIFACT_SHA = "<sha256>"
+  ARTIFACT_URL = "https://<control-plane>/internal/artifacts/<sha256>"
+  # ARTIFACT_TOKEN is the per-deployment token, set as a machine env/secret by the control plane.
+
+[mounts]
+  source = "state"
+  destination = "/state"
+
+[http_service]
+  internal_port = 8080
+  force_https = false
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/_bpmnkit/meta"
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

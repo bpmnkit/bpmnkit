@@ -1,0 +1,210 @@
+use axum::{body::Bytes, routing::put, Router};
+use bpmnkit_build_agent::{app, Config};
+use std::{
+    os::unix::fs::PermissionsExt,
+    sync::{Arc, Mutex},
+};
+use tokio::net::TcpListener;
+
+async fn serve(r: Router) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let a = l.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(l, r).await.unwrap() });
+    format!("http://{a}")
+}
+
+/// Stub control plane: records uploaded bodies.
+async fn stub() -> (String, Arc<Mutex<Vec<Vec<u8>>>>) {
+    let got = Arc::new(Mutex::new(vec![]));
+    let g = got.clone();
+    let r = Router::new().route(
+        "/up",
+        put(move |b: Bytes| async move {
+            g.lock().unwrap().push(b.to_vec());
+        }),
+    );
+    (format!("{}/up", serve(r).await), got)
+}
+
+fn fake_cmd(dir: &std::path::Path, body: &str) -> String {
+    let p = dir.join("fake.sh");
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p.display().to_string()
+}
+
+fn multipart(upload: &str, profile: &str) -> (String, Vec<u8>) {
+    let b = "XBOUND";
+    let mut s = String::new();
+    for (n, v) in [
+        ("bpmn", "<definitions/>"),
+        ("dmn", "<d/>"),
+        ("profile", profile),
+        ("upload_url", upload),
+    ] {
+        s.push_str(&format!(
+            "--{b}\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n"
+        ));
+    }
+    s.push_str(&format!("--{b}--\r\n"));
+    (format!("multipart/form-data; boundary={b}"), s.into_bytes())
+}
+
+const OK: &str = r#"echo compiling; echo warn >&2
+printf 'BIN' > "$BPMNKIT_BUILD_DIR/bin"
+printf '{"binary":"%s/bin","definitionHash":"dh","processIds":["p"],"jobTypes":["j"],"diagnostics":[]}' "$BPMNKIT_BUILD_DIR" > "$BPMNKIT_BUILD_DIR/artifact.json""#;
+
+async fn post(base: &str, token: &str, ct: String, body: Vec<u8>) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("{base}/build"))
+        .bearer_auth(token)
+        .header("content-type", ct)
+        .body(body)
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn builds_streams_and_uploads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (up, got) = stub().await;
+    let cfg = Config {
+        token: "t".into(),
+        cmd: fake_cmd(tmp.path(), OK),
+        idle_secs: 60,
+    };
+    let base = serve(app(cfg).0).await;
+    let (ct, body) = multipart(&up, "cloud");
+    let r = post(&base, "t", ct, body).await;
+    assert_eq!(r.status(), 200);
+    let text = r.text().await.unwrap();
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert!(lines
+        .iter()
+        .any(|l| l["stream"] == "stdout" && l["line"] == "compiling"));
+    assert!(lines
+        .iter()
+        .any(|l| l["stream"] == "stderr" && l["line"] == "warn"));
+    let fin = lines.last().unwrap();
+    assert_eq!(fin["status"], "succeeded");
+    assert_eq!(fin["definitionHash"], "dh");
+    assert_eq!(fin["artifact"].as_str().unwrap().len(), 64);
+    assert_eq!(got.lock().unwrap()[0], b"BIN");
+}
+
+#[tokio::test]
+async fn failing_compile_reports_failed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (up, got) = stub().await;
+    let cfg = Config {
+        token: "t".into(),
+        cmd: fake_cmd(tmp.path(), "echo boom >&2; exit 3"),
+        idle_secs: 60,
+    };
+    let base = serve(app(cfg).0).await;
+    let (ct, body) = multipart(&up, "cloud");
+    let text = post(&base, "t", ct, body).await.text().await.unwrap();
+    let fin: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert_eq!(fin["status"], "failed");
+    assert!(got.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn rejects_bad_token_and_concurrent_build() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (up, _) = stub().await;
+    let cfg = Config {
+        token: "t".into(),
+        cmd: fake_cmd(tmp.path(), &format!("sleep 1\n{OK}")),
+        idle_secs: 60,
+    };
+    let base = serve(app(cfg).0).await;
+    let (ct, body) = multipart(&up, "cloud");
+    assert_eq!(
+        post(&base, "bad", ct.clone(), body.clone()).await.status(),
+        401
+    );
+    let first = tokio::spawn({
+        let (b, c, d) = (base.clone(), ct.clone(), body.clone());
+        async move { post(&b, "t", c, d).await.text().await.unwrap() }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(
+        post(&base, "t", ct.clone(), body.clone()).await.status(),
+        429
+    );
+    assert!(first.await.unwrap().contains("succeeded"));
+    // free again afterwards
+    assert_eq!(post(&base, "t", ct, body).await.status(), 200);
+}
+
+#[tokio::test]
+async fn rejects_missing_fields_and_bad_profile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        token: "t".into(),
+        cmd: fake_cmd(tmp.path(), OK),
+        idle_secs: 60,
+    };
+    let base = serve(app(cfg).0).await;
+    let (ct, body) = multipart("http://x/up", "debug");
+    assert_eq!(post(&base, "t", ct, body).await.status(), 400);
+    let ct = "multipart/form-data; boundary=Z".to_string();
+    assert_eq!(
+        post(&base, "t", ct, b"--Z--\r\n".to_vec()).await.status(),
+        400
+    );
+}
+
+#[tokio::test]
+async fn idle_clock_resets_after_build() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (up, _) = stub().await;
+    let cfg = Config {
+        token: "t".into(),
+        cmd: fake_cmd(tmp.path(), OK),
+        idle_secs: 60,
+    };
+    let (router, st) = app(cfg);
+    let base = serve(router).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    assert!(st.idle_for() >= std::time::Duration::from_secs(1));
+    let (ct, body) = multipart(&up, "cloud");
+    post(&base, "t", ct, body).await.text().await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(st.idle_for() < std::time::Duration::from_secs(1));
+}
+
+/// Needs the rust toolchain, musl target and a built `bpmnkit`: run with `-- --ignored`.
+#[tokio::test]
+#[ignore]
+async fn real_toolchain() {
+    let (up, got) = stub().await;
+    let cfg = Config {
+        token: "t".into(),
+        cmd: "bpmnkit".into(),
+        idle_secs: 60,
+    };
+    let base = serve(app(cfg).0).await;
+    let bpmn = std::fs::read_to_string("../../tools/compiled-showcase/order.bpmn").unwrap();
+    let b = "B";
+    let body = format!(
+        "--{b}\r\nContent-Disposition: form-data; name=\"bpmn\"\r\n\r\n{bpmn}\r\n--{b}\r\nContent-Disposition: form-data; name=\"profile\"\r\n\r\ncloud\r\n--{b}\r\nContent-Disposition: form-data; name=\"upload_url\"\r\n\r\n{up}\r\n--{b}--\r\n"
+    );
+    let text = post(
+        &base,
+        "t",
+        format!("multipart/form-data; boundary={b}"),
+        body.into_bytes(),
+    )
+    .await
+    .text()
+    .await
+    .unwrap();
+    assert!(text.lines().last().unwrap().contains("succeeded"), "{text}");
+    assert!(!got.lock().unwrap().is_empty());
+}

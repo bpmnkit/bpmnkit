@@ -1,0 +1,23 @@
+[package]
+name = "bpmnkit-build-agent"
+description = "HTTP agent that runs on the cloud builder machine: POST /build compiles BPMN to a binary and uploads it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1.40", features = ["rt-multi-thread", "sync", "time", "macros", "net", "process", "io-util", "signal"] }
+tokio-stream = "0.1"
+
+[dev-dependencies]
+tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "net", "time"] }
