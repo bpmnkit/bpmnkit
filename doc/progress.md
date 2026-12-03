@@ -15,6 +15,12 @@ New Worker `@bpmnkit/cloud`: flat route table (`src/router.ts`, phase 13 spreads
 ## 2026-12-03 — BPMN → Rust, phase 14: codegen as wasm for the browser
 
 New crate `bpmnkit-codegen-wasm` (`publish = false`; wasm-bindgen exports `check` / `generate` over `bpmnkit_codegen::process`, JSON in and out) and private package `@bpmnkit/compile-wasm` (build script, typed `loadCompiler()` wrapper, tests). Native golden test: wasm entry points equal the native emitter byte for byte for three phase-2 cases. Size 459 KB gzip (budget 1.5 MB, asserted in the vitest suite). Build uses `cargo build --target wasm32-unknown-unknown` + `wasm-bindgen` (no wasm-pack).
+## 2026-12-03 — Studio: deploy to cloud, operate (bpmn-to-rust phase 15)
+
+`stores/cloud.ts` + `api/cloud.ts` (control-plane client, SSE build logs with `Last-Event-ID` resume, mock worker),
+Settings → Cloud, ModelDetail cloud panel (diagnostics, Deploy to cloud, build drawer, deployment row with
+rollback/stop/start, Start instance → InstanceDetail, mock-worker toggle), profile `cloud:<env>` in `api/client.ts`
+and `stores/cluster.ts`. Tests stub `fetch`.
 
 ## 2026-12-03 — BPMN → Rust: cloud flow design (browser → build → deploy → operate)
 

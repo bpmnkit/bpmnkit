@@ -320,3 +320,11 @@ Assumptions and decisions (no questions asked, per the phase rules):
   note), so the package tests were run with `pnpm --filter @bpmnkit/compile-wasm build|test|typecheck`.
 - Phase 15 imports it dynamically: `import("@bpmnkit/compile-wasm")` then `loadCompiler()`; in Vite the `.wasm` resolves through
   `import.meta.url` next to the glue. Not wired into studio by this phase.
+## Phase 15 notes (studio)
+
+- SSE uses `fetch` streaming, not `EventSource` (which cannot send the bearer header); resumes with `Last-Event-ID`.
+- Mock worker calls `/c8/:env/v2/jobs/activation` + `/jobs/:key/completion` directly: `@bpmnkit/worker-client` reads
+  `process.env` (Node only). Job types come from the last build's `jobTypes`.
+- `@bpmnkit/compile-wasm` is imported dynamically by computed specifier; expected export `diagnostics(xml) -> {severity, message, elementId?}[]`.
+- Start instance posts `/api/process-instances {bpmnProcessId, variables}` under `x-profile: cloud:<env>`.
+- Environment had unbuilt workspace packages, so full `turbo typecheck` could not run; new files typecheck clean, `tests/cloud.test.ts` passes.
