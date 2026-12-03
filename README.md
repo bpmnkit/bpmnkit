@@ -195,6 +195,9 @@ bpmnkit pi list --filter '{"state":"ACTIVE"}'
 # Generate connector templates from any OpenAPI spec
 bpmnkit connector generate https://api.example.com/openapi.json --out ./templates/
 
+# Compile a process to a standalone Rust crate (a binary that runs it)
+bpmnkit compile order-process.bpmn --out ./order
+
 # Start the local AI bridge and API proxy
 bpmnkit proxy start
 ```

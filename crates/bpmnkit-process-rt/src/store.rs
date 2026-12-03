@@ -15,7 +15,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::api::{Fault, JoinId, Process, ScopeId};
+use crate::api::{Fault, JoinDef, JoinId, Process, ScopeId};
 use crate::join::Joins;
 use crate::sched::{Arm, Instance, Outcome, Slot, Token, TokenState};
 use crate::scope::{ScopeInst, Scopes, ROOT};
@@ -37,9 +37,79 @@ pub struct Snapshot {
     next_scope: u64,
     next_task: u64,
     done: Option<DoneSnap>,
+    /// [`definition_hash`] of the process that saved this; absent in older snapshots (accepted).
+    #[serde(default)]
+    definition: Option<String>,
+}
+
+/// FNV-1a 64 (hand-written: `DefaultHasher` is not stable across releases).
+fn fnv(h: &mut u64, bytes: &[u8]) {
+    for b in bytes.iter().chain(&[0xff]) {
+        *h ^= u64::from(*b);
+        *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+/// Hash of the process definition: id, node element ids (sorted) and the table structure
+/// (scope starts, boundaries, joins), as 16 hex digits.
+pub fn definition_hash<P: Process>(p: &P) -> String {
+    let t = p.tables();
+    let id = |n: P::Node| (t.element_id)(n);
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    fnv(&mut h, P::ID.as_bytes());
+    let mut ids = p.node_ids().to_vec();
+    ids.sort_unstable();
+    for i in ids {
+        fnv(&mut h, i.as_bytes());
+    }
+    for sc in t.scopes {
+        fnv(&mut h, b"scope");
+        for n in sc.start {
+            fnv(&mut h, id(*n).as_bytes());
+        }
+    }
+    for b in t.boundaries {
+        fnv(&mut h, b"boundary");
+        fnv(&mut h, id(b.attached_to).as_bytes());
+        fnv(&mut h, id(b.target).as_bytes());
+        fnv(&mut h, &[u8::from(b.interrupting)]);
+    }
+    for j in t.joins {
+        match j {
+            JoinDef::Parallel { arity } => fnv(&mut h, format!("and{arity}").as_bytes()),
+            JoinDef::Inclusive { upstream } => {
+                fnv(&mut h, b"or");
+                for n in *upstream {
+                    fnv(&mut h, id(*n).as_bytes());
+                }
+            }
+        }
+    }
+    format!("{h:016x}")
 }
 
 impl Snapshot {
+    /// Refuses a snapshot of another process or of a different definition of it. Snapshots
+    /// without a recorded hash (older ones) pass.
+    pub fn check_definition<P: Process>(&self, p: &P) -> Result<(), String> {
+        if self.process != P::ID {
+            return Err(format!(
+                "snapshot is of process {:?}, not {:?}",
+                self.process,
+                P::ID
+            ));
+        }
+        match &self.definition {
+            Some(h) if *h != definition_hash(p) => Err(format!(
+                "snapshot was saved by a different definition of process {:?} (hash {h}, this build {}); \
+                 it cannot be resumed",
+                P::ID,
+                definition_hash(p)
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// The id of the process this snapshot belongs to.
     pub fn process_id(&self) -> &str {
         &self.process
@@ -321,6 +391,7 @@ impl<P: Process> Instance<P> {
             next_token: self.next_token,
             next_scope: self.scopes.next_id(),
             next_task: self.next_task,
+            definition: Some(definition_hash(&*self.process)),
             done: match (&self.failed, self.outcome) {
                 (Some(f), _) => Some(DoneSnap::Failed(f.to_string())),
                 (None, Some(Outcome::Completed)) => Some(DoneSnap::Completed),
@@ -333,13 +404,7 @@ impl<P: Process> Instance<P> {
     /// Rebuilds an instance from a snapshot of the same process. Timers that came due meanwhile
     /// fire on the next [`run`](Instance::run).
     pub fn restore(process: std::sync::Arc<P>, s: Snapshot) -> Result<Self, Fault> {
-        if s.process != P::ID {
-            return Err(incident(format!(
-                "snapshot is of process {:?}, not {:?}",
-                s.process,
-                P::ID
-            )));
-        }
+        s.check_definition(&*process).map_err(incident)?;
         let tables = process.tables();
         let clock = Clock::start();
         let node = |v: Value| {

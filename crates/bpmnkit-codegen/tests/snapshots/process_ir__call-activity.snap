@@ -9,10 +9,17 @@ process main name=None messages=[] decisions=[]
     -> n1 cond=None default=false
   n1 call scope=0 Call { process_id: "child", propagate_all_child: false, propagate_all_parent: true }
     -> n2 cond=None default=false
+    in e0 -> x
+    out e1 -> result
   n2 e scope=0 End
+  e0 feel "n"
+  e1 feel "doubled"
 process child name=None messages=[] decisions=[]
   scope 0 parent=None owner=None start=[0]
   start n0 None
   n0 cs scope=0 Pass
     -> n1 cond=None default=false
-  n1 ce scope=0 End
+  n1 calc scope=0 Script { expr: ExprId(0), result: "doubled" }
+    -> n2 cond=None default=false
+  n2 ce scope=0 End
+  e0 feel "x * 2"

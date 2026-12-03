@@ -12,6 +12,7 @@ use tokio::task::{AbortHandle, JoinError, JoinSet};
 use tokio::time::{sleep_until, Instant};
 
 use crate::api::{Fault, JoinDef, Process, Step, Wait};
+use crate::io;
 use crate::job::JobError;
 use crate::join::Joins;
 use crate::multi::MultiRun;
@@ -252,6 +253,22 @@ impl<P: Process> Instance<P> {
     /// Cancel safe: dropping the future between awaits (a `timeout` around a long timer wait, to
     /// correlate a message meanwhile) leaves the instance consistent.
     pub async fn run(&mut self) -> Status {
+        self.run_inner(true).await
+    }
+
+    /// Like [`run`](Self::run) but returns [`Status::Waiting`] as soon as only timers that are
+    /// not due yet are pending, so the caller can wait for external input and the next
+    /// [`next_timer`](Self::next_timer) at once. Due timers still fire.
+    pub async fn run_until_idle(&mut self) -> Status {
+        self.run_inner(false).await
+    }
+
+    /// When the earliest pending timer is due.
+    pub fn next_timer(&self) -> Option<Instant> {
+        self.next_deadline()
+    }
+
+    async fn run_inner(&mut self, await_timers: bool) -> Status {
         loop {
             // Whatever moved since the last turn may have emptied an inclusive join's upstream.
             self.fire_inclusive();
@@ -263,6 +280,9 @@ impl<P: Process> Instance<P> {
             let deadline = self.next_deadline();
             if self.running.is_empty() {
                 let Some(at) = deadline else { break };
+                if !await_timers && at > Instant::now() {
+                    break;
+                }
                 sleep_until(at).await;
                 self.fire_due();
                 continue;
@@ -274,6 +294,11 @@ impl<P: Process> Instance<P> {
                 }
             }
         }
+        self.status()
+    }
+
+    /// Where the instance stands now, without running it.
+    pub fn status(&self) -> Status {
         match (&self.failed, self.outcome) {
             (Some(f), _) => Status::Failed(f.clone()),
             (None, Some(Outcome::Completed)) => Status::Completed,
@@ -395,6 +420,7 @@ impl<P: Process> Instance<P> {
             }
             (Some(_), Some(t)) if self.multis.contains_key(&t) => self.body_done(t, scope),
             (Some(p), owner) => {
+                self.map_scope_outputs(scope, p, owner);
                 self.scopes.remove(scope);
                 let cont = owner.and_then(|t| match self.tokens.get(&t)?.state {
                     TokenState::Owning(Some(next)) => Some((t, next)),
@@ -406,6 +432,28 @@ impl<P: Process> Instance<P> {
                 }
             }
         }
+    }
+
+    /// A completed sub-process or call activity writes its output mappings, evaluated against
+    /// the finished instance, into the parent scope.
+    fn map_scope_outputs(&mut self, scope: u64, parent: u64, owner: Option<u64>) {
+        let Some(node) = owner.and_then(|t| self.tokens.get(&t)).map(|t| t.node) else {
+            return;
+        };
+        let Some(map) = self.process.output_map(node) else {
+            return;
+        };
+        let visible = self.scopes.flatten(scope);
+        for (k, v) in io::mapped(map, visible, Vars::new()) {
+            self.write(parent, &k, v);
+        }
+    }
+
+    /// Propagating variable write that honours call-activity isolation.
+    pub(crate) fn write(&mut self, scope: u64, name: &str, value: serde_json::Value) {
+        let process = Arc::clone(&self.process);
+        self.scopes
+            .set_isolated(scope, name, value, |n| process.isolated(n));
     }
 
     // --- running steps ---
@@ -469,7 +517,7 @@ impl<P: Process> Instance<P> {
                     if w.local {
                         self.scopes.set_local(scope, &w.name, w.value);
                     } else {
-                        self.scopes.set(scope, &w.name, w.value);
+                        self.write(scope, &w.name, w.value);
                     }
                 }
                 self.route(done.token, step);
@@ -659,9 +707,19 @@ impl<P: Process> Instance<P> {
             self.ready.push_back(id);
             return;
         }
-        let scope = t.scope;
-        for (k, v) in vars {
-            self.scopes.set(scope, &k, v);
+        let (scope, node) = (t.scope, t.node);
+        match self.process.output_map(node) {
+            Some(map) => {
+                let visible = self.scopes.flatten(scope);
+                for (k, v) in io::mapped(map, visible, vars) {
+                    self.write(scope, &k, v);
+                }
+            }
+            None => {
+                for (k, v) in vars {
+                    self.write(scope, &k, v);
+                }
+            }
         }
         self.enter(id, slot.next);
     }

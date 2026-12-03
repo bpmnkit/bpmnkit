@@ -85,7 +85,7 @@ impl<P: Process> Instance<P> {
             }
         }
         for (k, v) in vars {
-            self.scopes.set(scope, &k, v);
+            self.write(scope, &k, v);
         }
         if boundary.interrupting {
             self.interrupt(id, boundary.target);

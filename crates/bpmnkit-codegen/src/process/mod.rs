@@ -2,6 +2,8 @@
 
 mod analyze;
 mod diag;
+mod emit;
+mod inline;
 mod ir;
 mod lower;
 
@@ -10,6 +12,7 @@ use std::collections::BTreeSet;
 use bpmnkit_bpmn::BpmnDefinitions;
 
 pub use diag::{Diag, DiagKind};
+pub use emit::{emit, ProcessOptions};
 pub use ir::*;
 
 /// Lowers every executable process of `defs`. `dmn` is `(file name, contents)` of the

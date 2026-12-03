@@ -13,6 +13,7 @@ Commands:
   diff        Compare two BPMN files
   render      Render a BPMN file as SVG (or PNG with -o x.png)
   convert     Convert Camunda 7 models to Camunda 8 and report what needs manual work
+  compile     Compile a BPMN process to a standalone Rust crate
   connector   Connector templates: generate from OpenAPI, bind to a BPMN element
   completion  Print a shell completion script
   plugin      Inspect plugins
