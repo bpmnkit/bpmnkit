@@ -1,0 +1,13 @@
+{
+  "status": "completed",
+  "trace": [
+    "s",
+    "g",
+    "m",
+    "e2"
+  ],
+  "vars": {
+    "orderId": "7",
+    "paid": true
+  }
+}

@@ -476,6 +476,13 @@ impl<'a> Gen<'a> {
         ln!(s, "type Node = Node;");
         ln!(s, "const ID: &'static str = {:?};", p.id);
         ln!(s, "fn start(&self) -> &'static [Node] {{ &[{start}] }}");
+        let mut ids: Vec<&str> = p.nodes.iter().map(|n| n.bpmn_id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ln!(
+            s,
+            "fn node_ids(&self) -> &'static [&'static str] {{ &{ids:?} }}"
+        );
         ln!(s, "fn tables(&self) -> &'static Tables<Node> {{ &TABLES }}");
         ln!(
             s,

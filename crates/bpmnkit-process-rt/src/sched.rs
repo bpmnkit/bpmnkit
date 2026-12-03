@@ -253,6 +253,22 @@ impl<P: Process> Instance<P> {
     /// Cancel safe: dropping the future between awaits (a `timeout` around a long timer wait, to
     /// correlate a message meanwhile) leaves the instance consistent.
     pub async fn run(&mut self) -> Status {
+        self.run_inner(true).await
+    }
+
+    /// Like [`run`](Self::run) but returns [`Status::Waiting`] as soon as only timers that are
+    /// not due yet are pending, so the caller can wait for external input and the next
+    /// [`next_timer`](Self::next_timer) at once. Due timers still fire.
+    pub async fn run_until_idle(&mut self) -> Status {
+        self.run_inner(false).await
+    }
+
+    /// When the earliest pending timer is due.
+    pub fn next_timer(&self) -> Option<Instant> {
+        self.next_deadline()
+    }
+
+    async fn run_inner(&mut self, await_timers: bool) -> Status {
         loop {
             // Whatever moved since the last turn may have emptied an inclusive join's upstream.
             self.fire_inclusive();
@@ -264,6 +280,9 @@ impl<P: Process> Instance<P> {
             let deadline = self.next_deadline();
             if self.running.is_empty() {
                 let Some(at) = deadline else { break };
+                if !await_timers && at > Instant::now() {
+                    break;
+                }
                 sleep_until(at).await;
                 self.fire_due();
                 continue;

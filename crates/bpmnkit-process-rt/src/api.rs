@@ -46,6 +46,12 @@ pub trait Process: Send + Sync + 'static {
         node: Self::Node,
         cx: &mut Cx<'_>,
     ) -> impl Future<Output = Result<Step<Self::Node>, Fault>> + Send;
+    /// Element ids of every node, sorted. Part of the definition hash a snapshot records, so a
+    /// snapshot is refused by a build of a different definition. Default: none (the hash then
+    /// covers only the id and the tables).
+    fn node_ids(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// Output mapping of a node the runtime completes itself: a waiting node (user task, catch
     /// event) maps the completion variables, a sub-process or call activity maps its scope's
     /// variables into the parent. `None`: completion variables are merged as they are.

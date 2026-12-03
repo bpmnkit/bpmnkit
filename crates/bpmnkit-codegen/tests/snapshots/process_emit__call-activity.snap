@@ -88,6 +88,9 @@ impl<H: Handlers> bpmnkit_process_rt::Process for Process<H> {
     fn start(&self) -> &'static [Node] {
         &[Node::S]
     }
+    fn node_ids(&self) -> &'static [&'static str] {
+        &["calc", "call", "call#in", "ce", "cs", "e", "s"]
+    }
     fn tables(&self) -> &'static Tables<Node> {
         &TABLES
     }

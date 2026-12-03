@@ -16,6 +16,6 @@ mod wait;
 
 pub use api::*;
 pub use sched::{Instance, Status, UserTask};
-pub use store::{JsonFileStore, MemoryStore, Snapshot, Store};
+pub use store::{definition_hash, JsonFileStore, MemoryStore, Snapshot, Store};
 /// Re-exported so generated crates need no direct dependency on them.
 pub use {serde, serde_json};

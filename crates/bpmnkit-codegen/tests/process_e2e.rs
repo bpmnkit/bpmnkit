@@ -92,6 +92,16 @@ const CASES: &[Case] = &[
         &[],
     ),
     (
+        "boundary-timer",
+        "crates/bpmnkit-codegen/tests/process/boundary-timer/input.bpmn",
+        &[],
+    ),
+    (
+        "event-gw",
+        "crates/bpmnkit-codegen/tests/process/event-gw/input.bpmn",
+        &[],
+    ),
+    (
         "usertask-output",
         "crates/bpmnkit-codegen/tests/process/usertask-output/input.bpmn",
         &[],
@@ -224,8 +234,13 @@ fn run_case(root: &Path, target: &Path, name: &str) -> Value {
     })
 }
 
-#[test]
-fn compiled_processes_run_as_expected() {
+/// Emits and builds the scratch workspace once per test binary; returns its target dir.
+fn build() -> &'static Path {
+    static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    BUILT.get_or_init(build_workspace)
+}
+
+fn build_workspace() -> PathBuf {
     let root = root();
     let base = root.join("target/process-e2e");
     let (ws, target) = (base.join("ws"), base.join("target"));
@@ -253,7 +268,12 @@ fn compiled_processes_run_as_expected() {
         "scratch workspace build failed:\n{}",
         String::from_utf8_lossy(&build.stderr)
     );
+    target
+}
 
+#[test]
+fn compiled_processes_run_as_expected() {
+    let (root, target) = (root(), build().to_owned());
     let bless = std::env::var_os("PROCESS_E2E_BLESS").is_some();
     let mut mismatches = Vec::new();
     for (name, ..) in CASES {
@@ -272,4 +292,64 @@ fn compiled_processes_run_as_expected() {
         }
     }
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+/// A run that is killed while its user task waits leaves a snapshot (saved before the prompt);
+/// a new process resumes it from stdin and finishes with the full trace.
+#[test]
+fn killed_instance_resumes_in_a_new_process() {
+    use std::io::{BufRead, BufReader};
+    let (root, target) = (root(), build().to_owned());
+    let case = root.join(P).join("usertask-output");
+    let bin = target.join("debug/e2e-usertask-output");
+    let dir = target.join(format!("resume-state-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let mut first = Command::new(&bin)
+        .args(["run", "--state-dir"])
+        .arg(&dir)
+        .args(["--id", "X", "--vars"])
+        .arg(format!("@{}", case.join("vars.json").display()))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(first.stderr.take().unwrap()).lines();
+    let prompt = loop {
+        let l = lines.next().expect("exited before prompting").unwrap();
+        if l.starts_with("task ") {
+            break l;
+        }
+    };
+    first.kill().unwrap();
+    first.wait().unwrap();
+    assert!(prompt.contains("ut"), "{prompt}");
+    assert!(dir.join("X.json").is_file());
+
+    let mut second = Command::new(&bin)
+        .args(["resume", "X", "--trace", "--state-dir"])
+        .arg(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    second
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"{\"task\": 1, \"vars\": {\"amount\": 21}}\n")
+        .unwrap();
+    let out = second.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["status"], "completed");
+    assert_eq!(v["vars"], serde_json::json!({"doubled": 42}));
+    assert_eq!(v["trace"], serde_json::json!(["s", "ut", "e"]));
+    let _ = std::fs::remove_dir_all(dir);
 }

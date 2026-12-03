@@ -27,11 +27,10 @@ exit codes: 0 finished or waiting, 1 failed, 2 usage error";
 /// Runs the command line of the process on the real process streams.
 pub async fn main<P: Process>(p: P) -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let stdin = std::io::stdin();
     run_with(
         p,
         &args,
-        stdin.lock(),
+        std::io::BufReader::new(std::io::stdin()),
         std::io::stdout().lock(),
         std::io::stderr().lock(),
     )
@@ -121,7 +120,7 @@ fn parse_vars(arg: Option<&str>) -> Result<Vars, String> {
 pub async fn run_with<P: Process>(
     p: P,
     args: &[String],
-    mut input: impl BufRead,
+    input: impl BufRead + Send + 'static,
     mut out: impl Write,
     mut err: impl Write,
 ) -> ExitCode {
@@ -156,6 +155,10 @@ pub async fn run_with<P: Process>(
                 }
                 None => unreachable!("parse_args requires --state-dir"),
             };
+            if let Err(m) = snap.check_definition(&*process) {
+                let _ = writeln!(err, "error: {m}");
+                return ExitCode::from(2);
+            }
             match Instance::restore(process, snap) {
                 Ok(i) => (i, id),
                 Err(f) => {
@@ -169,7 +172,7 @@ pub async fn run_with<P: Process>(
         let _ = writeln!(err, "instance: {id}");
         inst = inst.with_store(Box::new(store), id);
     }
-    let status = drive(&mut inst, &mut input, &mut err).await;
+    let status = drive(&mut inst, input, &mut err).await;
     let (name, error) = match &status {
         Status::Completed => ("completed", None),
         Status::Terminated => ("terminated", None),
@@ -201,32 +204,48 @@ fn default_id(process_id: &str) -> String {
 }
 
 /// Runs the instance, feeding it input lines whenever it waits, until it ends or input does.
+/// Lines are read on a thread so a pending timer keeps running (and fires) while the CLI waits
+/// for input; at end of input the remaining timers are awaited.
 async fn drive<P: Process>(
     inst: &mut Instance<P>,
-    input: &mut impl BufRead,
+    input: impl BufRead + Send + 'static,
     err: &mut impl Write,
 ) -> Status {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    std::thread::spawn(move || {
+        for line in input.lines() {
+            let Ok(line) = line else { break };
+            if !line.trim().is_empty() && tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let mut listed = Vec::new();
     loop {
-        let status = inst.run().await;
+        let status = inst.run_until_idle().await;
         if status != Status::Waiting {
             return status;
         }
-        for t in inst.tasks() {
-            let _ = writeln!(err, "task {} {} {:?}", t.id, t.element_id, t.name);
+        let ids: Vec<u64> = inst.tasks().iter().map(|t| t.id).collect();
+        if ids != listed {
+            for t in inst.tasks() {
+                let _ = writeln!(err, "task {} {} {:?}", t.id, t.element_id, t.name);
+            }
+            let _ = err.flush();
+            listed = ids;
         }
-        loop {
-            let mut line = String::new();
-            match input.read_line(&mut line) {
-                Ok(0) | Err(_) => return Status::Waiting,
-                Ok(_) if line.trim().is_empty() => continue,
-                Ok(_) => {}
-            }
-            match deliver(inst, line.trim()) {
-                Ok(()) => break,
-                Err(m) => {
-                    let _ = writeln!(err, "error: {m}");
-                }
-            }
+        let timer = inst.next_timer();
+        let line = tokio::select! {
+            l = rx.recv() => match l {
+                Some(l) => l,
+                // End of input: only timers can still move the instance.
+                None => return inst.run().await,
+            },
+            () = tokio::time::sleep_until(timer.unwrap_or_else(tokio::time::Instant::now)),
+                if timer.is_some() => continue,
+        };
+        if let Err(m) = deliver(inst, line.trim()) {
+            let _ = writeln!(err, "error: {m}");
         }
     }
 }
