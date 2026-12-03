@@ -223,3 +223,44 @@ depend on them; phase 3 emits against `api.rs`):
 - Business rule: `calledDecision` → `Decision` (checked by `id="…"` substring when DMN given), else `taskDefinition` → `Job`. Script task needs `zeebe:script` (or `taskDefinition` → `Job`).
 - Unsupported: compensation, transaction, ad-hoc/event sub-process, complex gateway, conditional/signal/escalation/link events, multiple event definitions, listeners. Flows touching unsupported elements are dropped so one problem is one diagnostic.
 - Multi-instance needs `zeebe:loopCharacteristics inputCollection`; `loopCardinality` and non-MI loops are ignored/unsupported.
+
+## 7. Phase 3 emitter, CLI: decisions (2026-12-03)
+
+Generated crate (`bpmnkit compile x.bpmn --out dir`): `Cargo.toml` (Generated; empty `[workspace]` so it
+builds standalone; deps `bpmnkit-process-rt` (+ `bpmnkit-dmn` when decisions are called) as version deps,
+or path deps under `--rt-path <dir with the crates>`; `tokio` with `rt-multi-thread, macros`),
+`src/main.rs` (Generated: `bpmnkit_process_rt::cli::main(Process::new(handlers::App))`), `src/process.rs`
+(Generated: `Node` enum, FEEL statics, tables, `Handlers` trait, `impl Process`), `src/handlers.rs` (Once:
+`pub struct App` + `impl Handlers` stubs returning `Ok(Vars::new())`, so a fresh crate runs), and
+`resources/<file>.dmn` (Generated copies, `include_str!`'d).
+
+- One process per crate. Several executable processes need `--process <id>`; else exit 2 listing ids.
+- `Process::start`: the none start events; if there are none, every start event (timer/message start
+  events then just start the instance, the trigger is not awaited).
+- Node naming: `pascal(bpmn_id)`, deduplicated with a numeric suffix. Extra synthesized variants:
+  `<X>Body` (multi-instance task body, ends with `End`) and `<X>Next` (routing continuation of a wait,
+  join, sub-process, race arm or multi-instance node whose outgoing flows are not exactly one unconditional
+  flow; its element id is the BPMN element's, so it shows twice in a trace).
+- Routing after a node: 0 flows → `End`, 1 → `To`, several (non-gateway) → `Fork`. Exclusive: first true
+  condition in document order, else default, else `Fault::Incident`. Inclusive fork: `ForkDyn` of the true
+  conditions, else default, else incident. Joins: `Join(id, continuation)`.
+- Event-based gateway arms continue at the catch event's `<X>Next`, so the catch event appears in the trace
+  when it fires.
+- Handlers: one `async fn` per distinct job type (service/send task, message throw/end), named
+  `snake(type)`: `fn x(&self, job: Job) -> impl Future<Output = Result<Vars, JobError>> + Send`. Retries:
+  `zeebe:taskDefinition retries` when a number literal, else 3.
+- I/O mappings (rt `io.rs`): inputs are evaluated into the job's variables / the script's and decision's
+  context; with no output mappings the result merges (`cx.merge`), else outputs are evaluated against
+  visible vars + result and `cx.set`. Inputs on other elements are `set_local` in the current scope
+  (approximation: Zeebe makes them locals of the element's own scope). User-task and catch-event output
+  mappings are ignored in v1; completion/message variables merge as the rt does.
+- Decisions: `bpmnkit_dmn::evaluate_decision_graph` over the parsed `resources/*.dmn` (lazy statics);
+  `--dmn <file>` (repeatable) on the CLI.
+- Call activities: emitter diagnostic `Unsupported` in v1 (the rt has no cross-process call). Phase 4.
+- rt `cli.rs`: `run [--vars <json>|@file] [--trace] [--state-dir DIR] [--id ID]`, `resume <id> --state-dir DIR`.
+  Prints one JSON object to stdout: `{"status": "completed|terminated|waiting|failed", "vars": {..},
+  "trace": [..] (with --trace), "error": ".." (failed)}`. When waiting, pending user tasks are listed on
+  stderr and one stdin line is read: `{"task": id, "vars": {..}}` or `{"message": name, "key": k, "vars":
+  {..}}`; EOF ends with `waiting`. Exit code 0 except `failed` (1) and usage errors (2).
+- CLI `bpmnkit compile <bpmn> --out DIR [--process ID] [--dmn F]... [--rt-path P] [--check]`: diagnostics
+  → exit 2; `--check` drift → exit 1 (shared `write::check`).
