@@ -217,3 +217,15 @@ InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes job
 4. **Secrets:** a Fly deploy token scoped to that org as a Worker secret (created by the user, never in the repo).
 5. **Tenancy:** single tenant is assumed. A public multi-user service changes the builder isolation and auth design.
 6. **Phase 17 spike** (Workers + Durable Objects runtime): run it or drop it.
+
+## Phase 10 notes (gateway)
+
+- The gateway HTTP client has no TLS. `BPMNKIT_BACKENDS_URL` must be `http://` (validated). The Worker is `https://`
+  public, so phase 13 must expose `/internal/backends` over plain http on a private path (Flycast/6PN) or a TLS client
+  must be added to the gateway later. Contract change for phase 13/16.
+- `BPMNKIT_BACKENDS_TOKEN`: bearer sent when pulling the list (not in the plan; the Worker needs auth on internal routes).
+  `BPMNKIT_REFRESH_SECS` sets the poll/refresh interval (cloud uses 2).
+- A pulled backend that disappears from the list is disabled, not removed (indices stay valid); `partitionId` in the
+  list is informational, routing uses each backend's `/_bpmnkit/meta`.
+- Idle short-circuit: all candidate backends idle → `200 {"jobs":[]}` without contacting any.
+- Search routes merge `items` and sum `page.totalItems`; no sorting/paging across backends.

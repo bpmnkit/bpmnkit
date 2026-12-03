@@ -1,7 +1,7 @@
 //! Request routing. One fallback handler matches on method + path segments.
 
 use crate::backend::{Backends, Reply};
-use crate::problem::{bad_request, not_found, unavailable};
+use crate::problem::{bad_request, not_found, unauthorized, unavailable};
 use axum::body::{to_bytes, Body};
 use axum::extract::State as AxState;
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
@@ -19,6 +19,37 @@ const MAX_BODY: usize = 32 * 1024 * 1024;
 
 pub fn router(state: State) -> Router {
     Router::new().fallback(handle).with_state(state)
+}
+
+/// With `Some(token)` every request but `GET /actuator/health` needs `Authorization: Bearer <token>`.
+pub fn router_with_token(state: State, token: Option<String>) -> Router {
+    let r = router(state);
+    match token {
+        Some(t) => r.layer(axum::middleware::from_fn(move |req, next| {
+            let t = t.clone();
+            async move { check_token(&t, req, next).await }
+        })),
+        None => r,
+    }
+}
+
+async fn check_token(token: &str, req: Request<Body>, next: axum::middleware::Next) -> Response {
+    let open = req.method() == Method::GET && req.uri().path() == "/actuator/health";
+    let ok = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .is_some_and(|v| constant_eq(v.as_bytes(), token.as_bytes()));
+    if open || ok {
+        next.run(req).await
+    } else {
+        unauthorized()
+    }
+}
+
+fn constant_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
 async fn handle(AxState(st): AxState<State>, req: Request<Body>) -> Response {
@@ -50,12 +81,26 @@ async fn handle(AxState(st): AxState<State>, req: Request<Body>) -> Response {
             let name = json_str(&body, &["name", "messageName"]);
             message(&st, h, &pq, body, name).await
         }
-        (&Method::POST, ["v2", "user-tasks" | "process-instances", "search"]) => {
-            search(&st, h, &pq, body).await
-        }
-        (_, ["v2", "process-instances" | "jobs" | "user-tasks", key, ..]) => {
-            by_key(&st, m, h, &pq, body, key).await
-        }
+        (
+            &Method::POST,
+            ["v2", "user-tasks"
+            | "process-instances"
+            | "process-definitions"
+            | "element-instances"
+            | "variables"
+            | "incidents"
+            | "jobs", "search"],
+        ) => search(&st, h, &pq, body).await,
+        (
+            _,
+            ["v2", "process-instances"
+            | "jobs"
+            | "user-tasks"
+            | "process-definitions"
+            | "incidents"
+            | "element-instances"
+            | "variables", key, ..],
+        ) => by_key(&st, m, h, &pq, body, key).await,
         _ => not_found(format!("no route for {m} {path}")),
     }
 }
@@ -99,13 +144,25 @@ fn into_response(r: Reply) -> Response {
 }
 
 /// Candidates for `pred`; if none, refresh metadata once (a backend may have just started).
-async fn candidates(st: &State, pred: impl Fn(&crate::Meta) -> bool + Copy) -> Vec<usize> {
-    let c = st.matching(pred);
+/// `open_only` drops draining backends (new instances, deployments); fan-out keeps them.
+async fn candidates(
+    st: &State,
+    open_only: bool,
+    pred: impl Fn(&crate::Meta) -> bool + Copy,
+) -> Vec<usize> {
+    let find = || {
+        if open_only {
+            st.matching_open(pred)
+        } else {
+            st.matching(pred)
+        }
+    };
+    let c = find();
     if !c.is_empty() {
         return c;
     }
     st.refresh().await;
-    st.matching(pred)
+    find()
 }
 
 async fn forward(
@@ -118,7 +175,7 @@ async fn forward(
 ) -> Response {
     match st.send(idx, m.clone(), pq, h, body).await {
         Ok(r) => into_response(r),
-        Err(e) => unavailable(format!("backend {}: {e}", st.all()[idx].url)),
+        Err(e) => unavailable(format!("backend {}: {e}", st.url(idx))),
     }
 }
 
@@ -161,7 +218,7 @@ async fn by_process(
     let Some(id) = id else {
         return bad_request("processDefinitionId is required");
     };
-    let c = candidates(st, |m| m.process_ids.contains(&id)).await;
+    let c = candidates(st, true, |m| m.process_ids.contains(&id)).await;
     match st.pick(&c) {
         Some(i) => forward(st, i, &Method::POST, h, pq, body).await,
         None => not_found(format!("no backend serves process definition '{id}'")),
@@ -172,7 +229,7 @@ async fn deploy(st: &State, h: &HeaderMap, pq: &str, body: Bytes, ids: Vec<Strin
     if ids.is_empty() {
         return bad_request("no process id found in the deployment");
     }
-    let c = candidates(st, |m| ids.iter().any(|i| m.process_ids.contains(i))).await;
+    let c = candidates(st, true, |m| ids.iter().any(|i| m.process_ids.contains(i))).await;
     if c.is_empty() {
         return not_found(format!(
             "no backend serves process definition(s) {ids:?}; recompile and deploy a new service"
@@ -224,10 +281,21 @@ async fn activate(st: &State, h: &HeaderMap, pq: &str, body: Bytes) -> Response 
         .get("maxJobsToActivate")
         .and_then(Value::as_u64)
         .unwrap_or(1) as usize;
-    let c = candidates(st, |m| m.job_types.iter().any(|t| t == ty)).await;
+    let c = candidates(st, false, |m| m.job_types.iter().any(|t| t == ty)).await;
     if c.is_empty() {
         return not_found(format!("no backend advertises job type '{ty}'"));
     }
+    // An idle app (no active instances) cannot have jobs; skipping it lets Fly stop the machine
+    // instead of every long poll waking it. A missing field means an old app: poll it.
+    let live: Vec<usize> = c
+        .iter()
+        .copied()
+        .filter(|&i| st.meta_of(i).is_none_or(|m| m.active_instances != Some(0)))
+        .collect();
+    if live.is_empty() {
+        return json_ok(json!({ "jobs": [] }));
+    }
+    let c = live;
     // Every backend may return up to `max`; the surplus is dropped and its jobs become
     // activatable again when their timeout expires (documented assumption).
     let mut jobs = vec![];
@@ -265,7 +333,7 @@ async fn message(
     let Some(name) = name else {
         return bad_request("name is required");
     };
-    let c = candidates(st, |m| m.message_names.contains(&name)).await;
+    let c = candidates(st, false, |m| m.message_names.contains(&name)).await;
     if c.is_empty() {
         return not_found(format!("no backend subscribes to message '{name}'"));
     }
@@ -284,7 +352,7 @@ async fn message(
 }
 
 async fn search(st: &State, h: &HeaderMap, pq: &str, body: Bytes) -> Response {
-    let all: Vec<usize> = (0..st.all().len()).collect();
+    let all: Vec<usize> = (0..st.len()).collect();
     let mut items = vec![];
     let (mut total, mut ok) = (0u64, false);
     for r in fan_out(st, &all, &Method::POST, h, pq, &body)
@@ -311,7 +379,7 @@ async fn search(st: &State, h: &HeaderMap, pq: &str, body: Bytes) -> Response {
 }
 
 async fn topology(st: &State, h: &HeaderMap) -> Response {
-    let all: Vec<usize> = (0..st.all().len()).collect();
+    let all: Vec<usize> = (0..st.len()).collect();
     let mut brokers = vec![];
     for r in fan_out(st, &all, &Method::GET, h, "/v2/topology", &Bytes::new())
         .await
@@ -352,7 +420,7 @@ async fn health(st: &State) -> Response {
     };
     (
         status,
-        axum::Json(json!({ "status": s, "backendsUp": up, "backends": st.all().len() })),
+        axum::Json(json!({ "status": s, "backendsUp": up, "backends": st.len() })),
     )
         .into_response()
 }

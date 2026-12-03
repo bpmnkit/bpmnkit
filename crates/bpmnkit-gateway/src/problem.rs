@@ -29,3 +29,11 @@ pub fn bad_request(detail: impl Into<String>) -> Response {
 pub fn unavailable(detail: impl Into<String>) -> Response {
     problem(StatusCode::SERVICE_UNAVAILABLE, "UNAVAILABLE", detail)
 }
+
+pub fn unauthorized() -> Response {
+    problem(
+        StatusCode::UNAUTHORIZED,
+        "UNAUTHORIZED",
+        "missing or invalid bearer token",
+    )
+}

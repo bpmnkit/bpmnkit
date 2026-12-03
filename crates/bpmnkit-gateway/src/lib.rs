@@ -8,22 +8,32 @@ mod routes;
 
 pub use backend::{Backends, Meta};
 pub use config::Config;
-pub use routes::{router, State};
+pub use routes::{router, router_with_token, State};
 
 use std::sync::Arc;
 
 /// Build the shared state and fetch every backend's meta once.
 pub async fn init(cfg: &Config) -> State {
     let backends = Arc::new(Backends::new(&cfg.backends));
+    if let Some(u) = &cfg.backends_url {
+        backends.pull(u, cfg.backends_token.as_deref()).await;
+    }
     backends.refresh().await;
     backends
 }
 
 /// Keep metadata fresh; new backends or process versions appear without a gateway restart.
-pub fn spawn_refresh(state: State, every: std::time::Duration) {
+pub fn spawn_refresh(
+    state: State,
+    every: std::time::Duration,
+    pull: Option<(String, Option<String>)>,
+) {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(every).await;
+            if let Some((url, token)) = &pull {
+                state.pull(url, token.as_deref()).await;
+            }
             state.refresh().await;
         }
     });
@@ -31,12 +41,18 @@ pub fn spawn_refresh(state: State, every: std::time::Duration) {
 
 pub async fn serve(cfg: Config) -> std::io::Result<()> {
     let state = init(&cfg).await;
-    spawn_refresh(state.clone(), cfg.refresh());
+    spawn_refresh(
+        state.clone(),
+        cfg.refresh(),
+        cfg.backends_url
+            .clone()
+            .map(|u| (u, cfg.backends_token.clone())),
+    );
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", cfg.port)).await?;
     eprintln!(
         "bpmnkit-gateway on :{} -> {} backends",
         cfg.port,
-        cfg.backends.len()
+        state.len()
     );
-    axum::serve(listener, router(state)).await
+    axum::serve(listener, router_with_token(state, cfg.token.clone())).await
 }

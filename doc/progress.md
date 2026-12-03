@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — BPMN → Rust cloud, phase 10: gateway token, pulled backends, draining, idle short-circuit
+
+`bpmnkit-gateway`: `BPMNKIT_GATEWAY_TOKEN` bearer check (health exempt); `BPMNKIT_BACKENDS_URL` (+ optional `BPMNKIT_BACKENDS_TOKEN`) polled with ETag, shape `{version, backends:[{url, partitionId, draining}]}`, env list still works; `draining` backends get no new instances/deployments but keep key routes and fan-out; job activation skips backends with `activeInstances: 0` (absent = poll); search fan-out + key routes for process-definitions, element-instances, variables, incidents, jobs. Tests in `tests/cloud.rs`. Notes in `cloud.md` "Phase 10".
+
 ## 2026-12-03 — BPMN → Rust: cloud flow design (browser → build → deploy → operate)
 
 New `doc/bpmn-to-rust/cloud.md`: decision (Cloudflare Worker control plane with D1/R2/Durable Objects, Fly Machine builder with a baked warm `target/`, native musl binary as one Fly app per process version behind `bpmnkit-gateway`, scale to zero with a timer wake alarm; Workers + Durable Objects runtime only as a spike), trade-offs, control-plane API, cost/latency estimates, open decisions. `plan.md` gains phases 9–17 with file ownership, test commands (local emulation only) and models. Design only: no code, no cloud resources; account inventory not done live.

@@ -6,8 +6,8 @@ use http_body_util::{BodyExt, Full};
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::TokioExecutor;
 use serde::Deserialize;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -16,6 +16,8 @@ pub struct Meta {
     pub job_types: Vec<String>,
     pub message_names: Vec<String>,
     pub partition_id: u16,
+    /// Absent on old apps: treated as "may have work" so they keep being polled.
+    pub active_instances: Option<u64>,
 }
 
 pub struct Reply {
@@ -27,16 +29,46 @@ pub struct Reply {
 pub struct Backend {
     pub url: String,
     meta: RwLock<Option<Meta>>,
+    /// Kept for key routes and fan-out, excluded from instance creation and deployments.
+    draining: AtomicBool,
+    /// Backends from the pulled list that vanished stay in the (append-only) list, disabled,
+    /// so indices held across awaits remain valid.
+    enabled: AtomicBool,
+    pulled: bool,
 }
 
 impl Backend {
     pub fn meta(&self) -> Option<Meta> {
+        if !self.enabled.load(Ordering::Relaxed) {
+            return None;
+        }
         self.meta.read().unwrap().clone()
+    }
+
+    pub fn draining(&self) -> bool {
+        self.draining.load(Ordering::Relaxed)
     }
 }
 
+/// `{version, backends:[{url, partitionId, draining}]}` from the control plane.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BackendList {
+    #[serde(default)]
+    backends: Vec<ListedBackend>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedBackend {
+    url: String,
+    #[serde(default)]
+    draining: bool,
+}
+
 pub struct Backends {
-    list: Vec<Backend>,
+    list: RwLock<Vec<Arc<Backend>>>,
+    etag: Mutex<Option<String>>,
     client: Client<HttpConnector, Full<Bytes>>,
     rr: AtomicUsize,
 }
@@ -44,26 +76,59 @@ pub struct Backends {
 impl Backends {
     pub fn new(urls: &[String]) -> Self {
         Self {
-            list: urls
-                .iter()
-                .map(|u| Backend {
-                    url: u.clone(),
-                    meta: RwLock::new(None),
-                })
-                .collect(),
+            list: RwLock::new(urls.iter().map(|u| Self::entry(u, false)).collect()),
+            etag: Mutex::new(None),
             client: Client::builder(TokioExecutor::new()).build_http(),
             rr: AtomicUsize::new(0),
         }
     }
 
-    pub fn all(&self) -> &[Backend] {
-        &self.list
+    fn entry(url: &str, pulled: bool) -> Arc<Backend> {
+        Arc::new(Backend {
+            url: url.to_string(),
+            meta: RwLock::new(None),
+            draining: AtomicBool::new(false),
+            enabled: AtomicBool::new(true),
+            pulled,
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.list.read().unwrap().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn meta_of(&self, idx: usize) -> Option<Meta> {
+        self.list.read().unwrap()[idx].meta()
+    }
+
+    pub fn url(&self, idx: usize) -> String {
+        self.list.read().unwrap()[idx].url.clone()
+    }
+
+    fn snapshot(&self) -> Vec<Arc<Backend>> {
+        self.list.read().unwrap().clone()
     }
 
     /// Indices of backends whose meta passes `pred`; backends with no meta yet never match.
     pub fn matching(&self, pred: impl Fn(&Meta) -> bool) -> Vec<usize> {
-        (0..self.list.len())
-            .filter(|&i| self.list[i].meta().is_some_and(|m| pred(&m)))
+        self.matching_where(|_, m| pred(m))
+    }
+
+    /// Like `matching`, minus draining backends (instance creation, deployments).
+    pub fn matching_open(&self, pred: impl Fn(&Meta) -> bool) -> Vec<usize> {
+        self.matching_where(|b, m| !b.draining() && pred(m))
+    }
+
+    fn matching_where(&self, pred: impl Fn(&Backend, &Meta) -> bool) -> Vec<usize> {
+        self.snapshot()
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.meta().is_some_and(|m| pred(b, &m)))
+            .map(|(i, _)| i)
             .collect()
     }
 
@@ -80,7 +145,7 @@ impl Backends {
     }
 
     pub async fn refresh(&self) {
-        for (i, b) in self.list.iter().enumerate() {
+        for (i, b) in self.snapshot().into_iter().enumerate() {
             let fetched = match self
                 .send(
                     i,
@@ -99,6 +164,59 @@ impl Backends {
         }
     }
 
+    /// Poll the control plane's backend list (plain `http://`: the gateway has no TLS client).
+    /// Returns true when the list changed. `304` and any failure keep the current list.
+    pub async fn pull(&self, url: &str, token: Option<&str>) -> bool {
+        let mut req = axum::http::Request::builder().method(Method::GET).uri(url);
+        if let Some(t) = token {
+            req = req.header("authorization", format!("Bearer {t}"));
+        }
+        if let Some(e) = self.etag.lock().unwrap().clone() {
+            req = req.header("if-none-match", e);
+        }
+        let Ok(req) = req.body(Full::new(Bytes::new())) else {
+            return false;
+        };
+        let Ok(resp) = self.client.request(req).await else {
+            return false;
+        };
+        let (parts, body) = resp.into_parts();
+        if !parts.status.is_success() {
+            return false;
+        }
+        let Ok(body) = body.collect().await.map(|b| b.to_bytes()) else {
+            return false;
+        };
+        let Ok(list) = serde_json::from_slice::<BackendList>(&body) else {
+            return false;
+        };
+        self.apply(&list);
+        *self.etag.lock().unwrap() = parts
+            .headers
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        true
+    }
+
+    fn apply(&self, l: &BackendList) {
+        let mut list = self.list.write().unwrap();
+        for b in list.iter().filter(|b| b.pulled) {
+            let listed = l.backends.iter().find(|x| trim(&x.url) == b.url);
+            b.enabled.store(listed.is_some(), Ordering::Relaxed);
+            b.draining
+                .store(listed.is_some_and(|x| x.draining), Ordering::Relaxed);
+        }
+        for x in &l.backends {
+            let u = trim(&x.url);
+            if !list.iter().any(|b| b.url == u) {
+                let e = Self::entry(&u, true);
+                e.draining.store(x.draining, Ordering::Relaxed);
+                list.push(e);
+            }
+        }
+    }
+
     pub async fn send(
         &self,
         idx: usize,
@@ -107,9 +225,11 @@ impl Backends {
         headers: &HeaderMap,
         body: Bytes,
     ) -> Result<Reply, String> {
-        let mut req = axum::http::Request::builder()
-            .method(method)
-            .uri(format!("{}{}", self.list[idx].url, path_and_query));
+        let mut req = axum::http::Request::builder().method(method).uri(format!(
+            "{}{}",
+            self.url(idx),
+            path_and_query
+        ));
         // Only what the C8 API needs; hop-by-hop and host headers must not be forwarded.
         for name in ["content-type", "authorization", "accept"] {
             if let Some(v) = headers.get(name) {
@@ -126,4 +246,8 @@ impl Backends {
             body,
         })
     }
+}
+
+fn trim(u: &str) -> String {
+    u.trim().trim_end_matches('/').to_string()
 }
