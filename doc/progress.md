@@ -1,5 +1,29 @@
 # Progress
 
+## 2026-12-02 — pin-project-lite 0.2.19
+
+`pin-project-lite` 0.2.17 was yanked, which fails `cargo audit --deny warnings` in Conformance (Rust). Both lockfiles move to 0.2.19.
+
+## 2026-12-01 — wasm: ed25519-dalek 3 (RUSTSEC-2026-0620)
+
+`wasm/crates/contract` moves to `ed25519-dalek` 3, which pulls `curve25519-dalek` 5.1 and clears RUSTSEC-2026-0620 (AVX-512 scalar multiplication bug in 4.x) that failed the Wasm workers audit step.
+
+## 2026-12-01 — Fly appliance for Wasm workers (M1/T1–T3)
+
+The builder's `/healthz` returns `ok <version>` (#345). `wasm/examples/fly/` adds a multi-stage `Dockerfile` and `start.sh` that run reebe, builder and host and exit when one dies (#346), and `fly.toml` plus `deploy.sh` that create the app, volume and secrets (ed25519 key and builder token) and deploy (#347). Only the builder is public: reebe has no auth, so it stays private (the host uses 127.0.0.1; reach it with `fly proxy 8080`). Not yet run against Fly; the smoke run is #348.
+
+## 2026-12-01 — engine: inclusive gateway join
+
+A converging inclusive gateway in `@bpmnkit/engine` now waits until no other token in its scope can still reach one of its untaken incoming flows, then fires once per wave (BPMN 2.0.2 Table 13.3, same check as reebe's `join.rs`). A waiting join keeps the instance active. Before, each token passed through and downstream ran once per token (#340).
+
+## 2026-12-01 — check that workspace imports are declared or built first
+
+`scripts/check-test-deps.mjs` fails when a package's `tests/` or `src/` import a `@bpmnkit/*` workspace package that it neither declares nor builds first via `test.dependsOn: ["<pkg>#build"]` in its `turbo.json`. Runs in `pnpm lint` (bosun's lint gate), `pnpm check` and CI; it would have caught #350 in under a second (#352).
+
+## 2026-12-01 — flow tests build the engine first
+
+`packages/flow/turbo.json`: `test` depends on `@bpmnkit/engine#build`, as patterns does since #357. `tests/flow.test.ts` and `tests/loop.test.ts` import `@bpmnkit/engine`, which flow does not declare, so bosun's bare `turbo test` on main ran them before the engine was built (main red, #350).
+
 ## 2026-12-01 — patterns tests build the engine first
 
 `packages/patterns/turbo.json`: `test` depends on `@bpmnkit/engine#build`. Three pattern tests import `@bpmnkit/engine/testing/vitest`, but patterns does not declare the engine, so a bare `turbo test` (bosun's gate on main) ran them before the engine was built; `ci.yml` builds everything first and hid it.

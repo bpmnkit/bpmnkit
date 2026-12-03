@@ -1,0 +1,38 @@
+# One machine: reebe (REST 8080), builder API (8787) and the worker host, see start.sh.
+# Only the builder is public. Reebe has no auth, so it stays private: the host reaches it on
+# 127.0.0.1, and you reach it with `fly proxy 8080 -a <app>`.
+# Deploy with deploy.sh (build context is the repo root).
+app = "bpmnkit-wasm"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[mounts]
+  source = "bpmnkit_data"
+  destination = "/data"
+
+[[services]]
+  # Builder API; every endpoint but /healthz needs the bearer token.
+  protocol = "tcp"
+  internal_port = 8787
+  # Fly stops the machine when no external request comes in, which also pauses the worker host
+  # and reebe timers. Fine for a demo; for long-running work set min_machines_running = 1.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]
+
+  [[services.http_checks]]
+    path = "/healthz"
+    method = "get"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10m" # --warm builds the dependency set before the listener binds
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "4gb"

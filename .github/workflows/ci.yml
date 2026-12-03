@@ -39,6 +39,10 @@ jobs:
       - name: check-casen
         run: node scripts/check-casen.mjs
 
+      # Tests/src may only import workspace packages they declare or build first via turbo.json (#352).
+      - name: check-test-deps
+        run: node scripts/check-test-deps.mjs
+
       # spec/ is the single source for shared data; generated TS and Rust may not drift from it.
       - name: spec-gen
         run: node scripts/spec-gen.mjs --check
