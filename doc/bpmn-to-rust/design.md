@@ -264,3 +264,8 @@ or path deps under `--rt-path <dir with the crates>`; `tokio` with `rt-multi-thr
   {..}}`; EOF ends with `waiting`. Exit code 0 except `failed` (1) and usage errors (2).
 - CLI `bpmnkit compile <bpmn> --out DIR [--process ID] [--dmn F]... [--rt-path P] [--check]`: diagnostics
   → exit 2; `--check` drift → exit 1 (shared `write::check`).
+- Built (emit/cli): the rt re-exports `serde`/`serde_json`, so generated crates depend only on the rt, tokio (+ dmn); the node enum uses `#[serde(crate = "bpmnkit_process_rt::serde")]`. `emit` returns `Err(Vec<Diag>)` for every failure (several processes without `--process`, unknown process, decision without a `--dmn` file, call activity, generator bugs).
+- Built: a multi-instance task that waits (user task, catch) also gets a `<X>Done` variant (body continuation, returns `End`). Event-gateway arms are `static RACE_<n>` tables (a `Wait` holding `&Expr` cannot be promoted in a `step` body). Handler stubs are `async fn`; the trait uses `-> impl Future + Send`. Generated `process.rs` has `#![allow(dead_code, unused_variables, unused_mut)]`; `handlers.rs` is parsed and pretty-printed too (so its comments are `///` docs).
+- Known gap: `Instance::run` awaits pending timers, so the CLI cannot read stdin (user task, message) while a timer is pending; an event gateway racing a long timer against a message only ends when the timer fires. Needs a select between `run` and an input reader (phase 4 with `http`).
+- Known gap: user-task output mappings, catch-event input mappings on event-gateway arms and sub-process output mappings are ignored.
+

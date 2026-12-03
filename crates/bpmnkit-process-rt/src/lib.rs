@@ -3,6 +3,8 @@
 
 pub mod api;
 mod boundary;
+pub mod cli;
+pub mod io;
 mod job;
 mod join;
 mod multi;
@@ -15,3 +17,5 @@ mod wait;
 pub use api::*;
 pub use sched::{Instance, Status, UserTask};
 pub use store::{JsonFileStore, MemoryStore, Snapshot, Store};
+/// Re-exported so generated crates need no direct dependency on them.
+pub use {serde, serde_json};

@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — BPMN → Rust, phase 3 (part): emitter and runtime CLI
+
+`bpmnkit_codegen::process::emit` turns a `ProcessIr` (+ DMN files) into a standalone crate: `Cargo.toml`, `src/main.rs`, `src/process.rs` (Node enum, FEEL statics, tables, `Handlers` trait, `impl Process`), `src/handlers.rs` (written once), `resources/*.dmn`; sources go through syn + prettyplease. Call activities are an `Unsupported` diagnostic. `bpmnkit-process-rt` gains `io` (ioMapping helpers) and `cli` (`run`/`resume`, JSON on stdout, stdin for user tasks and messages, `--state-dir`). 16 insta goldens in `tests/process_emit.rs`; every OK case plus patched samples were built (zero warnings) and run in a scratch workspace. The `bpmnkit compile` command and the e2e harness are still open. Deviations: design.md §7.
+
 ## 2026-12-02 — bpmnkit-process-rt: runtime for compiled BPMN (phase 1)
 
 New crate `crates/bpmnkit-process-rt` (deps: tokio, serde, serde_json, bpmnkit-feel). Contract `src/api.rs` (`Process`, `Step`, `Tables`, `Wait`, `MultiSpec`, `Fault`); `Instance` runs tokens concurrently on a `JoinSet` with single-writer variables: sequence/XOR/loops, parallel and inclusive joins, scopes + terminate, timers (duration/date/cycle), messages, user tasks, event-gateway races, interrupting/non-interrupting boundaries, BPMN errors, job retries, multi-instance (parallel/sequential, output collection, completion condition), snapshots (`MemoryStore`, `JsonFileStore`). 59 tests with hand-written processes under paused tokio time. Decisions and contract deltas: design.md §5. `http` feature deferred to phase 4.

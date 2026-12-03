@@ -1,0 +1,5 @@
+---
+source: crates/bpmnkit-codegen/tests/process_emit.rs
+expression: "run(\"call-activity\")"
+---
+unsupported: call: call activity of "child": the runtime has no cross-process call yet
