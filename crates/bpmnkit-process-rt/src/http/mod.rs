@@ -5,17 +5,23 @@
 //! | Endpoint | |
 //! |---|---|
 //! | `GET /v2/topology`, `GET /actuator/health`, `GET /v2/status` | one broker and partition |
-//! | `POST /v2/deployments` | verifies the process id, 400 `recompile` otherwise |
+//! | `POST /v2/deployments` | accepts the embedded BPMN document (or, without one, the process id); 400 `recompile` otherwise |
 //! | `POST /v2/process-instances` | `processDefinitionId`, `variables`, `awaitCompletion`, `requestTimeout` |
 //! | `GET /v2/process-instances/{key}`, `POST .../{key}/cancellation` | |
 //! | `POST /v2/jobs/activation`, `POST /v2/jobs/{key}/completion\|failure\|error` | external jobs |
 //! | `POST /v2/messages/publication\|correlation` | |
 //! | `POST /v2/user-tasks/search`, `POST /v2/user-tasks/{key}/completion\|assignment` | |
-//! | `GET /_bpmnkit/meta` | process ids, job types seen, message names, partition (for a gateway) |
+//! | `POST /v2/process-definitions\|process-instances\|element-instances\|variables\|incidents\|jobs/search` | in-memory `filter` / `sort` / `page{from,limit,after,before}`; operators `$eq $neq $in $exists $like $gt $gte $lt $lte` |
+//! | `GET /v2/process-definitions/{key}`, `.../{key}/xml` | the one definition; the embedded BPMN document (404 without) |
+//! | `GET /_bpmnkit/meta` | process ids, job types seen, message names, partition, `activeInstances`, `nextTimerAt`, `definitionHash` (for a gateway) |
+//!
+//! Terminal instances stay readable up to `BPMNKIT_RETAIN_TERMINAL` (default 1000); the oldest
+//! are evicted from memory and from the state dir.
 
 mod instances;
 mod jobs;
 mod messages;
+mod search;
 mod system;
 mod tasks;
 mod util;
@@ -70,6 +76,23 @@ pub fn router_with<P: Process>(engine: Arc<Engine<P>>) -> Router {
             post(tasks::complete::<P>),
         )
         .route("/v2/user-tasks/{key}/assignment", post(tasks::assign::<P>))
+        .route(
+            "/v2/process-definitions/search",
+            post(search::definitions::<P>),
+        )
+        .route(
+            "/v2/process-definitions/{key}",
+            get(search::definition_get::<P>),
+        )
+        .route(
+            "/v2/process-definitions/{key}/xml",
+            get(search::definition_xml::<P>),
+        )
+        .route("/v2/process-instances/search", post(search::instances::<P>))
+        .route("/v2/element-instances/search", post(search::elements::<P>))
+        .route("/v2/variables/search", post(search::variables::<P>))
+        .route("/v2/incidents/search", post(search::incidents::<P>))
+        .route("/v2/jobs/search", post(search::jobs::<P>))
         .fallback(system::not_found_any)
         .method_not_allowed_fallback(system::method_not_allowed)
         .with_state(engine)

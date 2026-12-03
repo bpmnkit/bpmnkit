@@ -12,6 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -124,6 +125,22 @@ pub struct View {
     pub vars: Vars,
     pub start_ms: i64,
     pub end_ms: Option<i64>,
+    /// Earliest pending timer of the instance as wall-clock epoch milliseconds (the scheduler
+    /// holds a monotonic `Instant`; it is converted when the view is published).
+    pub next_timer_ms: Option<i64>,
+}
+
+/// A monotonic instant as wall-clock epoch milliseconds, relative to now.
+fn instant_ms(t: Instant) -> i64 {
+    // Rounded: the instant was derived from a wall-clock target through two clock reads, so
+    // truncating would turn 12:00:00.000 into 11:59:59.999.
+    let ms = |d: Duration| ((d.as_micros() + 500) / 1000) as i64;
+    let now = Instant::now();
+    if t >= now {
+        now_ms() + ms(t - now)
+    } else {
+        now_ms() - ms(now - t)
+    }
 }
 
 fn make_view<P: Process>(inst: &Instance<P>, start_ms: i64, prev_end: Option<i64>) -> View {
@@ -140,7 +157,139 @@ fn make_view<P: Process>(inst: &Instance<P>, start_ms: i64, prev_end: Option<i64
         vars: inst.vars().clone(),
         start_ms,
         end_ms,
+        next_timer_ms: if state == State::Active {
+            inst.next_timer().map(instant_ms)
+        } else {
+            None
+        },
     }
+}
+
+// --- element history and incidents -----------------------------------------------------------
+
+/// One element instance of an instance's history. Keys are allocated when the element first
+/// shows up in the trace; after a restart the history is rebuilt from the snapshot trace with
+/// new keys and the restart time as start (snapshots record neither).
+#[derive(Clone, Debug)]
+pub struct ElementRec {
+    pub key: i64,
+    pub instance: i64,
+    pub element_id: &'static str,
+    pub state: State,
+    pub start_ms: i64,
+    pub end_ms: Option<i64>,
+    /// Set by [`Core::elements`] while the instance has an incident at this element.
+    pub incident_key: Option<i64>,
+}
+
+/// An incident as search sees it; its key is allocated once, when the incident appears.
+#[derive(Clone, Debug)]
+pub struct IncidentInfo {
+    pub key: i64,
+    pub instance: i64,
+    pub element_key: i64,
+    pub element_id: &'static str,
+    pub error_type: &'static str,
+    pub message: String,
+    pub created_ms: i64,
+}
+
+#[derive(Default)]
+struct Hist {
+    elements: Vec<ElementRec>,
+    /// How much of the scheduler trace is already recorded.
+    trace_len: usize,
+    incident: Option<IncidentInfo>,
+}
+
+fn error_type(f: &Fault) -> &'static str {
+    match f {
+        Fault::Job(JobError::Fail { .. }) => "JOB_NO_RETRIES",
+        Fault::Job(JobError::Bpmn { .. }) => "UNHANDLED_ERROR_EVENT",
+        Fault::Incident(_) => "UNKNOWN",
+    }
+}
+
+/// An external job as search sees it.
+#[derive(Clone, Debug)]
+pub struct JobInfo {
+    pub key: i64,
+    pub instance: i64,
+    pub job_type: &'static str,
+    pub element_id: &'static str,
+    pub retries: u32,
+    /// Set once a worker activated the job.
+    pub worker: Option<String>,
+    pub deadline_ms: Option<i64>,
+}
+
+/// BPMN element types and names found in the embedded document, by element id. A tag scan, not
+/// a parse: the document is the one `bpmnkit compile` embedded, and a dependency is not worth it.
+#[derive(Default)]
+struct XmlIndex {
+    types: HashMap<String, String>,
+    names: HashMap<String, String>,
+}
+
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    for quote in ['"', '\''] {
+        let pat = format!("{name}={quote}");
+        let mut from = 0;
+        while let Some(i) = tag[from..].find(&pat) {
+            let at = from + i;
+            if tag[..at].ends_with(char::is_whitespace) {
+                let rest = &tag[at + pat.len()..];
+                return rest.find(quote).map(|j| &rest[..j]);
+            }
+            from = at + pat.len();
+        }
+    }
+    None
+}
+
+/// `serviceTask` to `SERVICE_TASK`.
+fn upper_snake(camel: &str) -> String {
+    let mut out = String::with_capacity(camel.len() + 4);
+    let mut prev_lower = false;
+    for c in camel.chars() {
+        if c.is_ascii_uppercase() && prev_lower {
+            out.push('_');
+        }
+        prev_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
+        out.push(c.to_ascii_uppercase());
+    }
+    out
+}
+
+fn scan_xml(xml: &str) -> XmlIndex {
+    let mut idx = XmlIndex::default();
+    for (at, _) in xml.match_indices('<') {
+        let rest = &xml[at + 1..];
+        let Some(end) = rest.find('>') else { break };
+        let tag = &rest[..end];
+        if tag.starts_with(['/', '?', '!']) {
+            continue;
+        }
+        let name = tag
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()
+            .unwrap_or("");
+        let local = name.rsplit(':').next().unwrap_or("");
+        // Diagram interchange shapes carry ids too, but describe no element.
+        if local.is_empty() || local.starts_with("BPMN") || local == "definitions" {
+            continue;
+        }
+        let Some(id) = attr(tag, "id") else { continue };
+        idx.types
+            .entry(id.to_owned())
+            .or_insert_with(|| upper_snake(local));
+        if let Some(n) = attr(tag, "name") {
+            idx.names
+                .entry(id.to_owned())
+                .or_insert_with(|| n.to_owned());
+        }
+    }
+    idx
 }
 
 // --- external jobs ---------------------------------------------------------------------------
@@ -431,7 +580,16 @@ pub struct Core {
     buffered: watch::Sender<u64>,
     tasks: Mutex<TaskIndex>,
     dir: Option<PathBuf>,
+    history: Mutex<BTreeMap<i64, Hist>>,
+    /// Terminal instances kept readable; the oldest beyond this are evicted.
+    retain: AtomicUsize,
+    def_hash: String,
+    bpmn_xml: Option<&'static str>,
+    xml: XmlIndex,
 }
+
+/// Default for `BPMNKIT_RETAIN_TERMINAL`.
+pub const DEFAULT_RETAIN_TERMINAL: usize = 1000;
 
 impl Core {
     pub fn partition(&self) -> u32 {
@@ -449,6 +607,227 @@ impl Core {
 
     pub fn next_key(&self) -> i64 {
         self.keys.next()
+    }
+
+    /// Hex definition hash of the compiled process.
+    pub fn definition_hash(&self) -> &str {
+        &self.def_hash
+    }
+
+    /// The embedded BPMN document, if the process carries one.
+    pub fn bpmn_xml(&self) -> Option<&'static str> {
+        self.bpmn_xml
+    }
+
+    /// The process's `name` attribute, else its id.
+    pub fn process_name(&self) -> &str {
+        self.xml
+            .names
+            .get(self.process_id)
+            .map_or(self.process_id, String::as_str)
+    }
+
+    /// `UPPER_SNAKE` BPMN element type (`SERVICE_TASK`), `UNSPECIFIED` when unknown.
+    pub fn element_type(&self, element_id: &str) -> &str {
+        self.xml
+            .types
+            .get(element_id)
+            .map_or("UNSPECIFIED", String::as_str)
+    }
+
+    pub fn element_name(&self, element_id: &str) -> Option<&str> {
+        self.xml.names.get(element_id).map(String::as_str)
+    }
+
+    /// How many terminal instances are kept (see `BPMNKIT_RETAIN_TERMINAL`).
+    pub fn set_retain_terminal(&self, n: usize) {
+        self.retain.store(n, Ordering::Relaxed);
+        self.evict_terminal();
+    }
+
+    /// Every instance with its current view, by key.
+    pub fn views(&self) -> Vec<(i64, View)> {
+        lock(&self.instances)
+            .iter()
+            .map(|(k, h)| (*k, h.view.borrow().clone()))
+            .collect()
+    }
+
+    /// Element instances of every instance, the PROCESS element first.
+    pub fn elements(&self) -> Vec<ElementRec> {
+        let views = self.views();
+        let hist = lock(&self.history);
+        let mut out = Vec::new();
+        for (k, v) in views {
+            let h = hist.get(&k);
+            let inc = h
+                .and_then(|h| h.incident.as_ref())
+                .filter(|_| v.incident.is_some());
+            out.push(ElementRec {
+                key: k,
+                instance: k,
+                element_id: self.process_id,
+                state: v.state,
+                start_ms: v.start_ms,
+                end_ms: v.end_ms,
+                incident_key: inc.map(|i| i.key),
+            });
+            for r in h.map(|h| h.elements.as_slice()).unwrap_or_default() {
+                let mut r = r.clone();
+                r.incident_key = inc.filter(|i| i.element_key == r.key).map(|i| i.key);
+                out.push(r);
+            }
+        }
+        out
+    }
+
+    /// Open incidents: an incident ends with its instance's cancellation.
+    pub fn incidents(&self) -> Vec<IncidentInfo> {
+        let hist = lock(&self.history);
+        self.views()
+            .into_iter()
+            .filter(|(_, v)| v.state == State::Active && v.incident.is_some())
+            .filter_map(|(k, _)| hist.get(&k)?.incident.clone())
+            .collect()
+    }
+
+    /// Live external jobs, pending first. Completed jobs are not retained.
+    pub fn jobs_snapshot(&self) -> Vec<JobInfo> {
+        let q = lock(&self.queue.inner);
+        let info = |j: &QJob, worker: Option<&str>, deadline: Option<Instant>| JobInfo {
+            key: j.key,
+            instance: j.instance,
+            job_type: j.job.job_type,
+            element_id: j.job.element_id,
+            retries: j.job.retries,
+            worker: worker.map(str::to_owned),
+            deadline_ms: deadline.map(instant_ms),
+        };
+        q.pending
+            .iter()
+            .map(|j| info(j, None, None))
+            .chain(
+                q.active
+                    .values()
+                    .map(|a| info(&a.j, Some(&a.worker), Some(a.deadline))),
+            )
+            .collect()
+    }
+
+    /// Records new trace entries as ACTIVE elements and closes the ones no token holds any more.
+    fn sync_history<P: Process>(&self, key: i64, inst: &Instance<P>) {
+        let now = now_ms();
+        let status = inst.status();
+        let mut all = lock(&self.history);
+        let h = all.entry(key).or_default();
+        let trace = inst.trace();
+        for id in &trace[h.trace_len.min(trace.len())..] {
+            h.elements.push(ElementRec {
+                key: self.keys.next(),
+                instance: key,
+                element_id: id,
+                state: State::Active,
+                start_ms: now,
+                end_ms: None,
+                incident_key: None,
+            });
+        }
+        h.trace_len = trace.len();
+        let close_as = match status {
+            Status::Completed => Some(State::Completed),
+            Status::Terminated => Some(State::Terminated),
+            Status::Waiting => None,
+            // A failed instance keeps its elements: only cancelling is left.
+            Status::Failed(_) => Some(State::Active),
+        };
+        if close_as != Some(State::Active) {
+            let element_id = inst.process.tables().element_id;
+            let mut live: HashMap<&str, usize> = HashMap::new();
+            for t in inst.tokens.values() {
+                *live.entry(element_id(t.node)).or_default() += 1;
+            }
+            let mut open: HashMap<&'static str, Vec<usize>> = HashMap::new();
+            for (i, r) in h.elements.iter().enumerate() {
+                if r.state == State::Active {
+                    open.entry(r.element_id).or_default().push(i);
+                }
+            }
+            for (id, idxs) in open {
+                let keep = if close_as.is_some() {
+                    0
+                } else {
+                    live.get(id).copied().unwrap_or(0)
+                };
+                // The newest records stay open: they are the ones tokens still hold.
+                for &i in &idxs[..idxs.len().saturating_sub(keep)] {
+                    h.elements[i].state = close_as.unwrap_or(State::Completed);
+                    h.elements[i].end_ms = Some(now);
+                }
+            }
+        }
+        match status {
+            Status::Failed(f) if h.incident.is_none() => {
+                let at = h
+                    .elements
+                    .iter()
+                    .rev()
+                    .find(|r| r.state == State::Active)
+                    .or(h.elements.last());
+                h.incident = Some(IncidentInfo {
+                    key: self.keys.next(),
+                    instance: key,
+                    element_key: at.map_or(key, |r| r.key),
+                    element_id: at.map_or(self.process_id, |r| r.element_id),
+                    error_type: error_type(&f),
+                    message: f.to_string(),
+                    created_ms: now,
+                });
+            }
+            Status::Failed(_) => {}
+            _ => h.incident = None,
+        }
+    }
+
+    /// A cancelled instance ends every open element as TERMINATED and loses its incident.
+    fn close_history(&self, key: i64) {
+        let now = now_ms();
+        if let Some(h) = lock(&self.history).get_mut(&key) {
+            for r in h.elements.iter_mut().filter(|r| r.state == State::Active) {
+                r.state = State::Terminated;
+                r.end_ms = Some(now);
+            }
+            h.incident = None;
+        }
+    }
+
+    /// Drops the oldest terminal instances beyond the retention count from memory and disk.
+    fn evict_terminal(&self) {
+        let retain = self.retain.load(Ordering::Relaxed);
+        let mut ended: Vec<(i64, i64)> = lock(&self.instances)
+            .iter()
+            .filter_map(|(k, h)| {
+                let v = h.view.borrow();
+                (v.state != State::Active).then(|| (v.end_ms.unwrap_or(0), *k))
+            })
+            .collect();
+        if ended.len() <= retain {
+            return;
+        }
+        ended.sort_unstable();
+        let n = ended.len() - retain;
+        for &(_, k) in &ended[..n] {
+            lock(&self.instances).remove(&k);
+            lock(&self.history).remove(&k);
+            {
+                let mut idx = lock(&self.tasks);
+                for t in idx.by_instance.remove(&k).unwrap_or_default() {
+                    idx.by_key.remove(&t);
+                }
+            }
+            if let Some(d) = &self.dir {
+                let _ = std::fs::remove_file(d.join(format!("{k}.json")));
+            }
+        }
     }
 
     pub fn view(&self, key: i64) -> Option<View> {
@@ -701,13 +1080,29 @@ impl<P: Process> Engine<P> {
     /// restored instance's start time is the restart time (snapshots do not record it), and its
     /// job and user-task keys are new: the waiting step is entered again.
     pub fn start(process: Arc<P>, partition: u32, state_dir: Option<PathBuf>) -> Arc<Self> {
+        let retain = std::env::var("BPMNKIT_RETAIN_TERMINAL")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(DEFAULT_RETAIN_TERMINAL);
+        Self::start_with(process, partition, state_dir, retain)
+    }
+
+    /// [`start`](Self::start) with an explicit number of terminal instances to keep readable.
+    pub fn start_with(
+        process: Arc<P>,
+        partition: u32,
+        state_dir: Option<PathBuf>,
+        retain_terminal: usize,
+    ) -> Arc<Self> {
         let keys = Arc::new(Keys::open(partition, state_dir.as_deref()));
         let queue = Arc::new(Queue {
             keys: keys.clone(),
             inner: Mutex::new(QInner::default()),
             notify: Notify::new(),
         });
-        let hash = u64::from_str_radix(&definition_hash(&*process), 16).unwrap_or(0);
+        let def_hash = definition_hash(&*process);
+        let hash = u64::from_str_radix(&def_hash, 16).unwrap_or(0);
+        let bpmn_xml = process.bpmn_xml();
         let core = Arc::new(Core {
             partition,
             process_id: P::ID,
@@ -720,6 +1115,11 @@ impl<P: Process> Engine<P> {
             buffered: watch::channel(0).0,
             tasks: Mutex::new(TaskIndex::default()),
             dir: state_dir.clone(),
+            history: Mutex::new(BTreeMap::new()),
+            retain: AtomicUsize::new(retain_terminal),
+            def_hash,
+            bpmn_xml,
+            xml: bpmn_xml.map(scan_xml).unwrap_or_default(),
         });
         let engine = Arc::new(Engine { process, core });
         if let Some(dir) = state_dir {
@@ -782,6 +1182,7 @@ impl<P: Process> Engine<P> {
         let live = view.state == State::Active;
         self.core
             .sync_tasks(key, &inst.tasks(), TaskState::Completed);
+        self.core.sync_history(key, &inst);
         let (view_tx, view_rx) = watch::channel(view);
         lock(&self.core.instances).insert(
             key,
@@ -801,6 +1202,8 @@ impl<P: Process> Engine<P> {
                 key,
                 start_ms,
             ));
+        } else {
+            self.core.evict_terminal();
         }
     }
 
@@ -880,6 +1283,10 @@ impl<P: Process> Process for Keyed<P> {
     fn isolated(&self, node: Self::Node) -> bool {
         self.inner.isolated(node)
     }
+
+    fn bpmn_xml(&self) -> Option<&'static str> {
+        self.inner.bpmn_xml()
+    }
 }
 
 // --- the driver ------------------------------------------------------------------------------
@@ -894,7 +1301,12 @@ fn publish<P: Process>(
     let prev_end = tx.borrow().end_ms;
     let view = make_view(inst, start_ms, prev_end);
     core.sync_tasks(key, &inst.tasks(), TaskState::Completed);
+    core.sync_history(key, inst);
+    let ended = view.state != State::Active;
     tx.send_replace(view);
+    if ended {
+        core.evict_terminal();
+    }
 }
 
 /// A snapshot that restores as terminated. `Snapshot`'s fields are private to `store`, so this
@@ -925,6 +1337,7 @@ fn cancel<P: Process>(
         }
     }
     core.sync_tasks(key, &[], TaskState::Canceled);
+    core.close_history(key);
     let prev = tx.borrow().clone();
     tx.send_replace(View {
         state: State::Terminated,
@@ -932,7 +1345,9 @@ fn cancel<P: Process>(
         vars: prev.vars,
         start_ms,
         end_ms: Some(now_ms()),
+        next_timer_ms: None,
     });
+    core.evict_terminal();
 }
 
 /// Applies one command; true when the instance was cancelled and the driver must stop.

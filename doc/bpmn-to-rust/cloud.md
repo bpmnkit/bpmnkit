@@ -217,3 +217,26 @@ InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes job
 4. **Secrets:** a Fly deploy token scoped to that org as a Worker secret (created by the user, never in the repo).
 5. **Tenancy:** single tenant is assumed. A public multi-user service changes the builder isolation and auth design.
 6. **Phase 17 spike** (Workers + Durable Objects runtime): run it or drop it.
+
+## 9. Phase 9 — runtime operate API: decisions and assumptions
+
+- `Process::bpmn_xml()` (default `None`) was added to `api.rs`, outside the phase's file list: the plan names the
+  method and the trait lives there. Generated code returns `include_str!("../resources/process.bpmn")`.
+- `ProcessOptions` gained `bpmn: Option<String>` (contract for phase 14's wasm codegen: pass the BPMN text, or `None`
+  for unchanged output). The CLI always passes it. Cargo is now always called with `--profile <name>`.
+- Meta: `nextTimerAt` is epoch **milliseconds** (number) or `null`, ready for a Durable Object `setAlarm`; rounded, a
+  few ms off. `activeInstances` counts ACTIVE instances, incidents included. `definitionHash` is the structural
+  `definition_hash` (same value snapshots check), not a hash of the XML bytes.
+- `POST /v2/deployments` accepts a body only if it contains the embedded document (CRLF→LF, trimmed); otherwise
+  400 `INVALID_ARGUMENT` (recompile). No SHA dependency added.
+- Retention: `BPMNKIT_RETAIN_TERMINAL` (default 1000); eviction drops the oldest terminal instances by end time from
+  memory and deletes `<state>/<key>.json`.
+- Element instances: one `PROCESS` record per instance (key = instance key) plus one per trace entry; element type
+  from a scan of the embedded XML (`UNSPECIFIED` without it). After a restart history is rebuilt from the snapshot
+  trace with new keys and start = restart time.
+- Jobs search lists live jobs only; pending and activated both report `CREATED` (activated adds `worker`,
+  `deadline`). Incidents: `JOB_NO_RETRIES`, `UNHANDLED_ERROR_EVENT` or `UNKNOWN`; removed from search on cancel.
+  Variable keys are synthetic (`encode(partition, fnv1a(instance, name))`). `versionTag` carries the definition hash.
+- Search bodies: `{filter, page: {from, limit, after, before}, sort: [{field, order}]}`; cursors are base-10 offsets;
+  `limit` default 100, max 10000. Results: `{items, page: {totalItems, startCursor, endCursor}}`
+  (`bpmnkit_c8_types::search`), for the gateway's fan-out (phase 10).

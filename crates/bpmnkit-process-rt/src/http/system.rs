@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::util::{not_found, problem, ApiError, Res, TENANT};
 use crate::api::Process;
-use crate::engine::Engine;
+use crate::engine::{Engine, State as InstState};
 
 pub(super) async fn topology<P: Process>(
     State(e): State<Arc<Engine<P>>>,
@@ -82,7 +82,20 @@ pub(super) async fn deployments<P: Process>(
     b: Bytes,
 ) -> Res<Json<DeploymentResponse>> {
     let text = String::from_utf8_lossy(&b);
-    if !process_ids(&text).contains(&P::ID) {
+    if let Some(xml) = e.bpmn_xml() {
+        // Multipart bodies may carry CRLF where the embedded document has LF.
+        let norm = |s: &str| s.replace("\r\n", "\n");
+        if !norm(&text).contains(norm(xml).trim()) {
+            return Err(problem(
+                StatusCode::BAD_REQUEST,
+                "INVALID_ARGUMENT",
+                format!(
+                    "the deployed content differs from the BPMN document this app was compiled from (process {:?}); recompile to deploy another definition",
+                    P::ID
+                ),
+            ));
+        }
+    } else if !process_ids(&text).contains(&P::ID) {
         return Err(problem(
             StatusCode::BAD_REQUEST,
             "INVALID_ARGUMENT",
@@ -112,11 +125,21 @@ pub(super) async fn deployments<P: Process>(
 
 /// What a gateway needs to route to this app.
 pub(super) async fn meta<P: Process>(State(e): State<Arc<Engine<P>>>) -> Json<Value> {
+    let live: Vec<_> = e
+        .views()
+        .into_iter()
+        .filter(|(_, v)| v.state == InstState::Active)
+        .collect();
+    let active = live.len();
+    let next_timer = live.iter().filter_map(|(_, v)| v.next_timer_ms).min();
     Json(json!({
         "processIds": [P::ID],
         "jobTypes": e.job_types(),
         "messageNames": e.message_names(),
         "partitionId": e.partition(),
+        "activeInstances": active,
+        "nextTimerAt": next_timer,
+        "definitionHash": e.definition_hash(),
     }))
 }
 

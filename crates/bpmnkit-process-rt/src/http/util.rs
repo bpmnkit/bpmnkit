@@ -12,6 +12,7 @@ use crate::vars::Vars;
 pub(super) const TENANT: &str = "<default>";
 
 /// Every error of the API is an RFC 9457 `ProblemDetail`.
+#[derive(Debug)]
 pub(super) struct ApiError(pub ProblemDetail);
 
 pub(super) type Res<T> = Result<T, ApiError>;

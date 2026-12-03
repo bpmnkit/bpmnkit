@@ -199,9 +199,11 @@ async fn topology_health_status_meta() {
     let (s, _) = call(&app, "GET", "/v2/status", json!(null)).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (_, v) = call(&app, "GET", "/_bpmnkit/meta", json!(null)).await;
+    let hash = v["definitionHash"].as_str().unwrap().to_owned();
     assert_eq!(
         v,
-        json!({"processIds": ["slow"], "jobTypes": [], "messageNames": [], "partitionId": 3})
+        json!({"processIds": ["slow"], "jobTypes": [], "messageNames": [], "partitionId": 3,
+               "activeInstances": 0, "nextTimerAt": null, "definitionHash": hash})
     );
     let key = create(&app, "slow", json!({})).await;
     assert_eq!(key::partition_of(key.parse().unwrap()), 3);

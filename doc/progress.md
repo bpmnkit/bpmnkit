@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — BPMN → Rust, cloud phase 9: operate read API, meta, embedded BPMN
+
+`bpmnkit-process-rt` (`http`): `/_bpmnkit/meta` adds `activeInstances`, `nextTimerAt` (epoch ms or null) and `definitionHash`; terminal instances are kept up to `BPMNKIT_RETAIN_TERMINAL` (1000), oldest evicted with their snapshot; element-instance history from the trace. New C8 search routes (`process-definitions` search/`{key}`/`{key}/xml`, `process-instances`, `element-instances`, `variables`, `incidents`, `jobs`) with `$eq/$neq/$in/$exists/$like/$gt…` filters, sort and `from`/`limit`/cursor paging in memory; DTOs in `bpmnkit-c8-types::search`. `POST /v2/deployments` compares against the embedded BPMN. `Process::bpmn_xml()`; codegen emits `resources/process.bpmn` (`ProcessOptions::bpmn`) and `[profile.cloud]`; `bpmnkit compile --profile <name>`. Assumptions: `doc/bpmn-to-rust/cloud.md` §9.
+
 ## 2026-12-03 — BPMN → Rust: cloud flow design (browser → build → deploy → operate)
 
 New `doc/bpmn-to-rust/cloud.md`: decision (Cloudflare Worker control plane with D1/R2/Durable Objects, Fly Machine builder with a baked warm `target/`, native musl binary as one Fly app per process version behind `bpmnkit-gateway`, scale to zero with a timer wake alarm; Workers + Durable Objects runtime only as a spike), trade-offs, control-plane API, cost/latency estimates, open decisions. `plan.md` gains phases 9–17 with file ownership, test commands (local emulation only) and models. Design only: no code, no cloud resources; account inventory not done live.

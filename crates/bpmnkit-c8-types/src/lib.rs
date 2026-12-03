@@ -11,5 +11,6 @@ pub mod messages;
 pub mod page;
 pub mod problem;
 pub mod process_instances;
+pub mod search;
 pub mod system;
 pub mod user_tasks;
