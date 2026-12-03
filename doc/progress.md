@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — Fly appliance: first deploy fixes
+
+The first `deploy.sh` run failed: the image did not copy the root `Cargo.toml` that `crates/*` inherit from, and the build context was the whole repo (2.7 GB) because Fly's Depot builder ignores `--ignorefile`. The Dockerfile copies `Cargo.toml`/`Cargo.lock`; the ignore file is now `Dockerfile.dockerignore` (BuildKit reads it next to the Dockerfile) and no longer drops `*.md` (`bpmnkit-worker` embeds its README). Fly caps the check grace at 1m, so `deploy.sh` waits up to 20m for the first boot's `--warm`.
+
 ## 2026-12-02 — pin-project-lite 0.2.19
 
 `pin-project-lite` 0.2.17 was yanked, which fails `cargo audit --deny warnings` in Conformance (Rust). Both lockfiles move to 0.2.19.
