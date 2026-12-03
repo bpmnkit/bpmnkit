@@ -12,7 +12,15 @@ import {
 	updateDeployment,
 } from "../db/deployments.js"
 import { getEnvRow } from "../db/envs.js"
-import { type Ops, destroyResources, flyOf, opsOf, sleepOf, waitHealthy } from "../deploy/ops.js"
+import {
+	type Ops,
+	backendTarget,
+	destroyResources,
+	flyOf,
+	opsOf,
+	sleepOf,
+	waitHealthy,
+} from "../deploy/ops.js"
 import { vmGuest } from "../fly/index.js"
 import { HttpError, json } from "../http.js"
 import type { Ctx, Route } from "../router.js"
@@ -204,15 +212,15 @@ async function servingState(ops: Ops, row: DeploymentRow): Promise<"active" | "d
 }
 
 async function bringUp(ops: Ops, row: DeploymentRow): Promise<void> {
-	const { fly_app: app, fly_machine_id: machine, url } = row
-	if (app === null || machine === null || url === null) {
+	const { fly_app: app, fly_machine_id: machine } = row
+	if (app === null || machine === null) {
 		throw new HttpError(409, `deployment ${row.id} has no machine`)
 	}
 	try {
 		const state = (await ops.fly.getMachine(app, machine)).state
 		if (state !== "started") await ops.fly.startMachine(app, machine)
 		await ops.fly.waitMachine(app, machine, "started", { timeoutSec: 60 })
-		await waitHealthy(ops, url)
+		await waitHealthy(ops, await backendTarget(ops.env.DB, row.env, app))
 	} catch (err) {
 		throw new HttpError(
 			502,

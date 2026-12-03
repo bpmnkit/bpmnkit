@@ -58,14 +58,15 @@ beforeEach(() => {
 	e = env = testEnv({
 		WAKER: ns.asBinding(),
 		GATEWAY_TOKEN: GW,
-		BACKENDS: stubBuilder((r) => {
+		GATEWAY: stubBuilder((r) => {
 			const path = new URL(r.url).pathname
-			backendCalls.push(`${r.method} ${r.url}`)
-			if (path === "/actuator/health") return health()
-			if (path === "/_bpmnkit/meta") return meta()
+			backendCalls.push(`${r.method} ${r.url} ${r.headers.get("authorization")}`)
+			if (path.endsWith("/actuator/health")) return health()
+			if (path.endsWith("/_bpmnkit/meta")) return meta()
 			return new Response("?", { status: 404 })
 		}),
 	})
+	env.DB.exec("UPDATE envs SET gateway_url = 'http://gw.test/' WHERE name = 'default'")
 	app = createApp(deps)
 })
 
@@ -129,7 +130,9 @@ describe("POST /deployments: new partition", () => {
 			BPMNKIT_PARTITION_ID: "1",
 			ARTIFACT_URL: `http://cloud.test/internal/artifacts/${sha}`,
 		})
-		expect(backendCalls).toContain("GET http://bk-default-order-1.flycast:8080/actuator/health")
+		expect(backendCalls).toContain(
+			`GET http://gw.test/_bpmnkit/backends/bk-default-order-1/actuator/health Bearer ${GW}`,
+		)
 	})
 
 	it("mints an artifact token the runner can download with, and only for its artifact", async () => {
@@ -226,6 +229,17 @@ describe("POST /deployments: new partition", () => {
 		// the partition is burnt, not reused
 		await deploy("b1")
 		expect((await view("d2")).partitionId).toBe(2)
+	})
+
+	it("fails with a clear error when the environment has no gateway", async () => {
+		env.DB.exec("UPDATE envs SET gateway_url = NULL WHERE name = 'default'")
+		await seedBuild(env, { id: "b1" })
+		await deploy("b1")
+		const d = await view("d1")
+		expect(d.status).toBe("failed")
+		expect(d.error).toContain("environment default has no gateway")
+		expect(backendCalls).toHaveLength(0)
+		expect(fly.apps.size).toBe(0)
 	})
 
 	it("fails when the machine never starts", async () => {

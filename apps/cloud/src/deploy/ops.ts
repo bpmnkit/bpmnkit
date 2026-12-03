@@ -10,6 +10,7 @@ import {
 	nextVersion,
 	updateDeployment,
 } from "../db/deployments.js"
+import { getEnvRow } from "../db/envs.js"
 import type { Deps } from "../deps.js"
 import type { Env } from "../env.js"
 import {
@@ -51,21 +52,51 @@ export function flyOf(deps: Deps, env: Env): FlyApi {
 
 export const opsOf = (deps: Deps, env: Env): Ops => ({ env, deps, fly: flyOf(deps, env) })
 
-/** A request to a deployment's Flycast url: through the BACKENDS binding when present. */
-export function backendFetch(env: Env, url: string, init: RequestInit = {}): Promise<Response> {
-	const req = new Request(url, { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
-	return env.BACKENDS ? env.BACKENDS.fetch(req) : fetch(req)
+/** Where a process app is reached: through its environment's gateway, never directly. */
+export interface BackendTarget {
+	/** The environment's public gateway URL. */
+	gatewayUrl: string
+	/** The process app's Fly app name. */
+	app: string
+}
+
+/** Resolves the gateway of `envName`; throws when the environment has none (nothing can be reached). */
+export async function backendTarget(
+	db: D1Database,
+	envName: string,
+	app: string,
+): Promise<BackendTarget> {
+	const gatewayUrl = (await getEnvRow(db, envName))?.gateway_url
+	if (!gatewayUrl) throw new Error(`environment ${envName} has no gateway`)
+	return { gatewayUrl, app }
+}
+
+/**
+ * A request to a process app via the gateway's token-protected pass-through. The Worker cannot
+ * resolve Flycast addresses (they are private to Fly), so the gateway dials them for it.
+ */
+export function backendFetch(
+	env: Env,
+	target: BackendTarget,
+	path: string,
+	init: RequestInit = {},
+): Promise<Response> {
+	const url = `${target.gatewayUrl.replace(/\/+$/, "")}/_bpmnkit/backends/${target.app}${path}`
+	const headers = new Headers(init.headers)
+	if (env.GATEWAY_TOKEN) headers.set("authorization", `Bearer ${env.GATEWAY_TOKEN}`)
+	const req = new Request(url, { ...init, headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+	return env.GATEWAY ? env.GATEWAY.fetch(req) : fetch(req)
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 /** Bounded retries: a freshly started machine needs a moment before its listener is up. */
-export async function waitHealthy(ops: Ops, url: string): Promise<void> {
+export async function waitHealthy(ops: Ops, target: BackendTarget): Promise<void> {
 	let last = "no attempt"
 	for (let i = 0; i < HEALTH_ATTEMPTS; i++) {
 		try {
 			// The runtime serves `/actuator/health` (Camunda-compatible); there is no bare `/health`.
-			const res = await backendFetch(ops.env, `${url}/actuator/health`)
+			const res = await backendFetch(ops.env, target, "/actuator/health")
 			if (res.ok) return
 			last = `HTTP ${res.status}`
 		} catch (err) {
@@ -91,7 +122,11 @@ export function appName(env: string, processId: string, partition: number): stri
 	return `${head}${slug}${tail}`
 }
 
-/** `template` (env `FLYCAST_URL_TEMPLATE`, contains `{app}`) lets a local relay stand in for Flycast. */
+/**
+ * The address the gateway dials for this app; stored as the deployment `url` and published via
+ * /internal/backends. The Worker itself never fetches it. `template` (env `FLYCAST_URL_TEMPLATE`,
+ * contains `{app}`) lets a local relay stand in for Flycast.
+ */
 export const flycastUrl = (app: string, template?: string) =>
 	template
 		? template.replaceAll("{app}", app).replace(/\/+$/, "")
@@ -200,6 +235,8 @@ export async function deployNew(ops: Ops, id: string): Promise<void> {
 	const region = row.region ?? "fra"
 	let url: string
 	try {
+		// First, so an environment without a gateway fails before any Fly resource exists.
+		const target = await backendTarget(db, row.env, app)
 		// The raw token only ever lives in the machine's env; D1 keeps the hash the artifact route checks.
 		const token = secret("bkd_")
 		await patch({ artifact_token_hash: await sha256Hex(token), fly_app: app })
@@ -214,7 +251,7 @@ export async function deployNew(ops: Ops, id: string): Promise<void> {
 		await patch({ fly_machine_id: machine.id, machine_state: machine.state })
 		await ops.fly.waitMachine(app, machine.id, "started", { timeoutSec: 60 })
 		url = flycastUrl(app, ops.env.FLYCAST_URL_TEMPLATE)
-		await waitHealthy(ops, url)
+		await waitHealthy(ops, target)
 	} catch (err) {
 		const current = (await getDeployment(db, id)) ?? row
 		const leftovers = await destroyResources(ops, current)
@@ -258,7 +295,7 @@ export async function deploySwap(ops: Ops, id: string, buildId: string): Promise
 		})
 		if (updated.state !== "started") await ops.fly.startMachine(app, machineId)
 		await ops.fly.waitMachine(app, machineId, "started", { timeoutSec: 60 })
-		await waitHealthy(ops, url)
+		await waitHealthy(ops, await backendTarget(db, row.env, app))
 		await updateDeployment(
 			db,
 			id,

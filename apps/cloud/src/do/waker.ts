@@ -5,7 +5,15 @@
  * polls while instances are active, and stops the machine of a drained deployment.
  */
 import { getDeployment, updateDeployment } from "../db/deployments.js"
-import { type Ops, backendFetch, deployNew, deploySwap, opsOf, pokeWakers } from "../deploy/ops.js"
+import {
+	type Ops,
+	backendFetch,
+	backendTarget,
+	deployNew,
+	deploySwap,
+	opsOf,
+	pokeWakers,
+} from "../deploy/ops.js"
 import { type Deps, defaultDeps } from "../deps.js"
 import type { Env } from "../env.js"
 
@@ -114,7 +122,9 @@ export class Waker implements DurableObject {
 		const now = this.deps.now()
 		let meta: Meta
 		try {
-			const res = await backendFetch(this.env, `${row.url}/_bpmnkit/meta`)
+			if (row.fly_app === null) throw new Error("deployment has no Fly app")
+			const target = await backendTarget(this.env.DB, row.env, row.fly_app)
+			const res = await backendFetch(this.env, target, "/_bpmnkit/meta")
 			if (!res.ok) throw new Error(`meta returned HTTP ${res.status}`)
 			meta = parseMeta(await res.json())
 		} catch (err) {

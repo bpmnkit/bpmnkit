@@ -9,7 +9,7 @@ import { FakeNamespace, stubBuilder } from "./helpers/do.js"
 import { asBootstrap, testEnv } from "./helpers/env.js"
 
 const T0 = 2_000_000
-const URL1 = "http://bk-default-order-1.flycast:8080"
+const META1 = "http://gw.test/_bpmnkit/backends/bk-default-order-1/_bpmnkit/meta"
 
 let clock: number
 let fly: FakeFly
@@ -17,12 +17,14 @@ let ns: FakeNamespace
 let env: ReturnType<typeof testEnv>
 let metaBody: () => Response
 let metaCalls: string[]
+let gatewayAuth: (string | null)[]
 let deps: Deps
 
 beforeEach(async () => {
 	clock = T0
 	fly = new FakeFly()
 	metaCalls = []
+	gatewayAuth = []
 	metaBody = () => Response.json({ activeInstances: 0, nextTimerAt: null })
 	deps = { now: () => clock, id: () => "x", jwks: null, fly: () => fly, sleep: async () => {} }
 	// biome-ignore lint/style/useConst: assigned after the namespace that closes over it
@@ -30,9 +32,10 @@ beforeEach(async () => {
 	ns = new FakeNamespace((state) => new Waker(state as never, e, deps))
 	e = env = testEnv({
 		WAKER: ns.asBinding(),
-		GATEWAY: stubBuilder(() => new Response("{}")),
-		BACKENDS: stubBuilder((r) => {
+		GATEWAY_TOKEN: "gw-secret",
+		GATEWAY: stubBuilder((r) => {
 			metaCalls.push(r.url)
+			gatewayAuth.push(r.headers.get("authorization"))
 			return metaBody()
 		}),
 	})
@@ -98,7 +101,8 @@ describe("Waker alarm scheduling", () => {
 		const timer = T0 + 600_000
 		metaBody = () => Response.json({ activeInstances: 2, nextTimerAt: timer })
 		await refresh("d1")
-		expect(metaCalls).toEqual([`${URL1}/_bpmnkit/meta`])
+		expect(metaCalls).toEqual([META1])
+		expect(gatewayAuth).toEqual(["Bearer gw-secret"])
 		expect(await row("d1")).toMatchObject({ active_instances: 2, next_timer_at: timer })
 		expect(ns.alarmOf("d1")).toBe(timer)
 	})

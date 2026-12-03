@@ -26,8 +26,6 @@ export interface Env {
 
 	/** One Waker per deployment (idFromName(deploymentId)). */
 	WAKER: DurableObjectNamespace
-	/** How the Worker reaches a deployment's Flycast `url`; tests stub it. Absent = global `fetch`. */
-	BACKENDS?: Fetcher
 	/** Image of process machines (the generic `bpmnkit-runner`). */
 	RUNNER_IMAGE: string
 	FLY_API_TOKEN?: string
@@ -36,7 +34,10 @@ export interface Env {
 	FLY_API_URL?: string
 	/** Fly GraphQL endpoint (default `https://api.fly.io/graphql`); set only by the local end-to-end. */
 	FLY_GRAPHQL_URL?: string
-	/** Replaces `http://{app}.flycast:8080` when it contains `{app}` (local relay). */
+	/**
+	 * Replaces `http://{app}.flycast:8080` when it contains `{app}` (local relay). Only shapes the
+	 * stored deployment `url` the gateway dials; the Worker never fetches it.
+	 */
 	FLYCAST_URL_TEMPLATE?: string
 	GATEWAY_TOKEN?: string
 }
