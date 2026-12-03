@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-03 — tests wait for dependencies' wasm builds
+
+`turbo.json`: `test` also depends on `^build:wasm`. `@bpmnkit/reebe-wasm` has only a `build:wasm` task, so `^build` did not wait for it and bosun's bare `turbo test` on main ran the engine's wasm-runner tests before the wasm package existed (main red, #361).
+
 ## 2026-12-03 — Fly appliance: first deploy fixes
 
 The first `deploy.sh` run failed: the image did not copy the root `Cargo.toml` that `crates/*` inherit from, and the build context was the whole repo (2.7 GB) because Fly's Depot builder ignores `--ignorefile`. The Dockerfile copies `Cargo.toml`/`Cargo.lock`; the ignore file is now `Dockerfile.dockerignore` (BuildKit reads it next to the Dockerfile) and no longer drops `*.md` (`bpmnkit-worker` embeds its README). Fly caps the check grace at 1m, so `deploy.sh` waits up to 20m for the first boot's `--warm`.

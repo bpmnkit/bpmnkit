@@ -21,7 +21,7 @@
 			"dependsOn": []
 		},
 		"test": {
-			"dependsOn": ["^build"]
+			"dependsOn": ["^build", "^build:wasm"]
 		}
 	}
 }
