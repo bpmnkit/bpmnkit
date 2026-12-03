@@ -7,6 +7,8 @@ export interface Env {
 	BUILD_SESSION: DurableObjectNamespace
 	/** Service binding to the builder; tests inject a stub. Absent = `fetch(BUILDER_URL)`. */
 	BUILDER?: Fetcher
+	/** Service binding to the environment's gateway; tests inject a stub. Absent = global `fetch` to `envs.gateway_url`. */
+	GATEWAY?: Fetcher
 	BUILDER_URL: string
 	/** Sent as `x-bpmnkit-builder-token` when set (builder-side shared secret). */
 	BUILDER_TOKEN?: string

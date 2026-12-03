@@ -6,8 +6,10 @@ import type { Principal, Scope } from "./auth/types.js"
 import type { Deps } from "./deps.js"
 import type { Env } from "./env.js"
 import { buildRoutes } from "./routes/builds.js"
+import { c8Routes } from "./routes/c8.js"
 import { envRoutes } from "./routes/envs.js"
 import { internalArtifactRoutes } from "./routes/internal-artifacts.js"
+import { internalBackendRoutes } from "./routes/internal-backends.js"
 import { metaRoutes } from "./routes/meta.js"
 import { tokenRoutes } from "./routes/tokens.js"
 
@@ -49,7 +51,9 @@ export const routes: readonly Route[] = [
 	...tokenRoutes,
 	...envRoutes,
 	...internalArtifactRoutes,
-	// Phase 13: ...deploymentRoutes, ...c8Routes, ...internalBackendRoutes
+	...c8Routes,
+	...internalBackendRoutes,
+	// Phase 13: ...deploymentRoutes
 ]
 
 export type Match =
