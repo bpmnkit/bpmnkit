@@ -163,3 +163,133 @@ Tasks: 1 external-job stubs + e2e · 2 `--image` · 3 `run.sh`: `bpmnkit bpmn` �
 
 Test: `cargo test -p bpmnkit-codegen --locked` · `cargo test -p bpmnkit-cli --locked compile` · `tools/compiled-showcase/run.sh` exits 0
 · `docker compose -f tools/compiled-showcase/docker-compose.yml up --build --exit-code-from check`.
+
+## Phases 9–17 — cloud flow (browser → build → deploy → operate)
+
+Design and API contract: [cloud.md](cloud.md). Contracts are fixed there (meta fields §5, control-plane API §4,
+`/internal/*` §4), so phases code against the document, not against each other.
+
+Waves: **A** = 9, 10, 11, 12, 14, 15 in parallel (disjoint files) · **B** = 13 (needs 12) · **C** = 16 (needs all)
+· 17 optional, any time after 9. No phase creates, deploys or deletes real cloud resources; tests use `wrangler dev
+--local` / miniflare, a fake Fly API and stub HTTP servers on ephemeral ports. Each phase ends with the checks of
+its language (Rust: fmt, clippy `-D warnings`, tests; TS: `pnpm biome check .`, `pnpm turbo typecheck test --filter <pkg>`)
+and a `doc/progress.md` entry. New devDependencies go in the root `package.json`.
+
+### Phase 9 — runtime: operate read API, meta, embedded BPMN (opus)
+
+Owns: `crates/bpmnkit-process-rt/src/{engine.rs,http/**}`, `tests/c8_*.rs`; `crates/bpmnkit-c8-types/**` (search DTOs);
+`crates/bpmnkit-codegen/src/process/emit.rs` + goldens (emit `resources/process.bpmn`, `Process::bpmn_xml()`,
+`[profile.cloud]`); `crates/bpmnkit-cli/src/compile.rs`, `tests/compile.rs` (pass BPMN bytes, `--profile cloud`).
+Does not touch: `sched.rs`, `bpmnkit-gateway`.
+
+Tasks: 1 meta: `activeInstances`, `nextTimerAt`, `definitionHash` · 2 terminal-instance retention + element-instance
+history from the trace sink · 3 search routes: process-definitions (`search`, `/{key}`, `/{key}/xml`),
+process-instances, element-instances, variables, incidents, jobs (the filters `apps/studio/src/api/queries.ts` sends)
+· 4 embedded BPMN + content-hash check in `POST /v2/deployments` · 5 `cloud` profile.
+
+Test: `cargo test -p bpmnkit-process-rt --locked --features http` · `cargo test -p bpmnkit-codegen --locked` ·
+`cargo test -p bpmnkit-cli --locked compile`.
+
+### Phase 10 — gateway: token, pulled backends, draining, idle short-circuit (sonnet)
+
+Owns: `crates/bpmnkit-gateway/**`.
+
+Tasks: 1 `BPMNKIT_GATEWAY_TOKEN` bearer check (health exempt) · 2 `BPMNKIT_BACKENDS_URL` poll with ETag, shape
+`{version, backends:[{url, partitionId, draining}]}`; env list still works · 3 `draining`: excluded from instance
+creation and deployments, kept for key routes and fan-out · 4 job activation skips backends whose meta has
+`activeInstances: 0` (absent field = poll, so old apps still work) · 5 fan-out + merge for the phase 9 search routes
+(stub backends serve canned JSON; no dependency on phase 9 code).
+
+Test: `cargo test -p bpmnkit-gateway --locked`.
+
+### Phase 11 — builder agent, runner, images (sonnet)
+
+Owns: `crates/bpmnkit-builder/**`, `crates/bpmnkit-runner/**` (both `publish = false`), their workspace lines,
+`tools/cloud/{builder.Dockerfile,runner.Dockerfile,fly.builder.toml,fly.process.toml,fly.gateway.toml}`.
+
+Tasks: 1 builder `POST /build` (build token; multipart `bpmn`, `dmn`, `profile`, `upload_url`): temp dir, run
+`bpmnkit compile … --build` (executable overridable by `BPMNKIT_BUILDER_CMD`), stream NDJSON `{t,stream,line}` then
+`{status, artifact, definitionHash, processIds, jobTypes, diagnostics}`, `PUT` the binary; one build at a time
+(429 otherwise); exit after `BPMNKIT_IDLE_SECS` so the machine stops · 2 runner: `ARTIFACT_SHA`, `ARTIFACT_URL`,
+`ARTIFACT_TOKEN`; cache in `$BPMNKIT_STATE_DIR/.bin`, sha256 verify, `exec … serve`; keeps the previous binary for
+rollback · 3 builder image: rust + musl target + release `bpmnkit` + a generated sample crate built once with the
+`cloud` profile so `target/` is warm; label with the lock hash · 4 Fly config templates (not applied).
+
+Test: `cargo test -p bpmnkit-builder -p bpmnkit-runner --locked` (stub control plane on an ephemeral port; fake
+compile command; one `#[ignore]` test with the real toolchain) · `docker build -f tools/cloud/builder.Dockerfile .` when docker exists.
+
+### Phase 12 — control plane I: Worker skeleton, auth, builds (opus)
+
+Owns: `apps/cloud/**` except the files phase 13 lists (`src/worker.ts`, `src/router.ts`, `src/auth/**`, `src/db/**`,
+`migrations/0001_init.sql` with all §4 tables, `src/routes/{builds,tokens,envs,internal-artifacts}.ts`,
+`src/do/build-session.ts`, `wrangler.jsonc`, `package.json`, `vitest.config.ts`, `tests/{auth,builds,tokens}.test.ts`).
+Follow `apps/drop` for layout and test setup.
+
+Tasks: 1 scaffold, D1/R2/DO bindings, `ProblemDetail` helper, CORS · 2 auth: Access JWT verifier (JWKS behind an
+interface, faked in tests) + `bk_` tokens with scopes · 3 `POST/GET /builds`, source-hash dedupe · 4 `BuildSession`
+DO: call the builder (`BUILDER_URL`), persist lines, SSE with `Last-Event-ID` replay, final log to R2 ·
+5 artifact upload/download routes with per-build / per-deployment tokens · 6 tokens and envs routes.
+
+Test: `pnpm --filter @bpmnkit/cloud test` (workers pool or miniflare; the builder is a stub `fetch` handler
+injected through a service binding) · `pnpm --filter @bpmnkit/cloud exec wrangler dev --local` smoke.
+
+### Phase 13 — control plane II: deployments, Fly client, C8 proxy, waker (opus)
+
+Needs 12. Owns: `apps/cloud/src/{fly/**,routes/deployments.ts,routes/c8.ts,routes/internal-backends.ts,do/waker.ts}`,
+`apps/cloud/tests/{deployments,c8,waker,fly}.test.ts`; adds its routes to `src/router.ts` (only shared file).
+
+Tasks: 1 `FlyApi` interface (apps, Flycast IP, volumes, machines create/update/start/stop/destroy/wait) with a
+`fetch` implementation and an in-memory fake · 2 deploy state machine (new partition vs in-place swap, health wait,
+previous → `draining`, failure cleanup), `/events` SSE · 3 rollback, stop/start, delete with the
+`activeInstances` guard · 4 `/internal/backends` with version/ETag · 5 `/api/*` (`x-profile: cloud:<env>`) and
+`/c8/:env/v2/*` streaming proxy to the gateway with the service token (long polls must not be buffered) ·
+6 `Waker` DO: poll meta after activity, alarm at `nextTimerAt`, reap drained deployments.
+
+Test: `pnpm --filter @bpmnkit/cloud test` (fake `FlyApi`; gateway and apps as stub handlers; DO alarms driven by the
+test runtime). No request leaves the test process.
+
+### Phase 14 — codegen in the browser (sonnet)
+
+Owns: `crates/bpmnkit-codegen-wasm/**` (wasm-bindgen, as `apps/reebe/crates/reebe-wasm`), `packages/compile-wasm/**`
+(`private: true`; build script, typed wrapper, tests), workspace lines.
+
+Tasks: 1 `check(bpmn, dmn[]) → Diag[]` and `generate(bpmn, dmn[], opts) → {path, content}[]` over
+`bpmnkit_codegen::process` · 2 wasm-pack build wired into turbo, size budget in a test (< 1.5 MB gzip) ·
+3 golden: wasm output equals the native emitter for three phase-2 cases.
+
+Test: `cargo test -p bpmnkit-codegen-wasm --locked` · `pnpm turbo build test --filter @bpmnkit/compile-wasm`.
+
+### Phase 15 — studio: deploy to cloud, operate (sonnet)
+
+Owns: `apps/studio/src/{stores/cloud.ts,api/cloud.ts,components/cloud/**}`; edits `pages/{ModelDetail,Settings}.tsx`,
+`stores/cluster.ts` and `api/client.ts` (profile `cloud:<env>`: base URL = control plane, auth header) only where
+those hooks attach. Codes against cloud.md §4 with a `fetch` stub; uses `@bpmnkit/compile-wasm` behind a dynamic
+import with a typed fallback (diagnostics unavailable) so it does not wait for phase 14.
+
+Tasks: 1 `cloud` Zustand store (endpoint, token, builds, deployments; narrow selectors) + API client with SSE ·
+2 Settings section · 3 ModelDetail: diagnostics, "Deploy to cloud", build drawer (log, status), deployment row
+(rollback, stop) · 4 "Start instance" → InstanceDetail under the cloud profile · 5 mock worker toggle
+(`@bpmnkit/worker-client`) · brand tokens per CLAUDE.md.
+
+Test: `pnpm turbo typecheck test --filter @bpmnkit/studio` (store and client tests with stubbed `fetch`/`EventSource`).
+
+### Phase 16 — local end-to-end emulation, runbook, docs (sonnet)
+
+Needs 9–15. Owns: `tools/cloud/{e2e.sh,fake-fly.mjs,README.md}`, `.github/workflows/cloud-e2e.yml`,
+`apps/landing/src/content/docs/` page "Build and deploy from the browser" (+ docspack build), `doc/features.md`,
+`doc/roadmap.md`, `README.md` line, cloud.md §6 with measured local numbers.
+
+Tasks: 1 `fake-fly.mjs`: Machines API subset that runs "machines" as local processes (runner + artifact) ·
+2 `e2e.sh`: `wrangler dev --local`, builder agent, gateway, fake Fly → `POST /builds` → SSE until succeeded →
+`POST /deployments` → create instance via `/c8/default/v2` → worker completes → assert `COMPLETED` → second version →
+old one drains → rollback · 3 CI job · 4 runbook for the real setup (commands for the user to run: Fly org/apps,
+builder image, `wrangler deploy`, secrets, Access); nothing is applied by the phase · 5 docs.
+
+Test: `tools/cloud/e2e.sh` exits 0 with no outbound requests beyond crates/npm.
+
+### Phase 17 (optional) — spike: wasm32 runtime on Workers + Durable Objects (opus, timeboxed)
+
+Owns: `crates/bpmnkit-process-rt-do/**` (new, `publish = false`), `doc/bpmn-to-rust/workers-spike.md`.
+Tasks: one generated sequence + timer + external-job process running in a DO under miniflare (`workers-rs`, timers
+as alarms, DO storage as store); measure wasm size and list every `sched.rs`/`engine.rs` change a real port needs.
+Deliverable: go/no-go with numbers. Test: `pnpm --filter … exec wrangler dev --local` script in the spike doc.

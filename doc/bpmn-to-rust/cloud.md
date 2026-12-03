@@ -1,0 +1,219 @@
+# BPMN → Rust in the cloud: model, build, deploy and operate from the browser
+
+Follows `speed-and-deploy.md` (phases 5–8: C8 REST v2 server, `bpmnkit-gateway`, `compile --image`, showcase).
+Goal: studio in the browser → Rust project → build → deploy → start instances over the C8 API → watch them.
+No local toolchain. The user runs Cloudflare and Fly.io.
+
+Status 2026-12-03: design only. Nothing was created in either account. Live account inventory was not done
+(the calls need interactive approval), so product availability is an open decision (§8). Prices and platform
+limits below are from memory of public pricing, not from the account: treat them as ±50 % and confirm in phase 16.
+
+## 1. Decision
+
+| Question | Decision | Optional / later |
+|---|---|---|
+| Codegen | Builder runs `bpmnkit compile` from the BPMN (7 ms). Browser runs the same crate as wasm for diagnostics and a Rust preview only. | — |
+| Build | **Fly Machine builder**: one app, prebuilt image with the dependency `target/` baked in, started by Fly proxy autostart, stopped when idle. | GitHub Actions for self-hosters without Fly. |
+| Runtime | **Native musl binary, one Fly app per process version**, volume for snapshots, scale to zero with proxy autostart + a wake alarm for timers. | wasm32 on Workers + Durable Objects: timeboxed spike (phase 17). |
+| Control plane | **Cloudflare Worker** (`apps/cloud`): auth, D1 registry, R2 artifacts, Durable Objects for build logs and timer wake. It is the only public origin. | — |
+| C8 routing | Existing **`bpmnkit-gateway` on Fly** (private, token-checked) behind the Worker. Routing and fan-out logic stay in Rust, written once. | — |
+| Browser auth | Cloudflare Access in front of studio and the API for people; hashed API tokens (`bk_…`) for job workers and scripts. | — |
+
+Scope assumption: **single tenant** (the user's own accounts and team). The builder compiles only code that
+`bpmnkit compile` generated from BPMN/DMN; hand-written `handlers.rs` is not accepted in v1, so no untrusted Rust,
+`build.rs` or proc macro runs on the builder. Service tasks are completed by C8 job workers (phase 8 stubs).
+
+## 2. Trade-offs
+
+### 2.1 Where the build runs
+
+| Option | For | Against | Verdict |
+|---|---|---|---|
+| Fly Machine builder | 4 dedicated vCPUs on demand, per-second billing, stopped = storage cost only; full control of the image, so the warm `target/` is a layer; same vendor as the runtime | ~2–5 s machine start; 1.5–2 GB image to maintain per runtime release | **Primary** |
+| Fly volume or sccache-in-R2 as cache | Survives runtime bumps without an image rebuild | A volume pins builds to one machine (no concurrency); sccache cannot cache proc-macro/link steps and adds R2 round trips. The dependency set is fixed by the pinned `Cargo.lock`, so a baked layer already hits 100 % | Rejected |
+| Cloudflare Containers | One vendor fewer for the build; Worker binding instead of HTTP | Ephemeral disk only, smaller instance types, slower cold start for a multi-GB image, beta-grade limits; no gain over Fly, which the user already runs | Rejected (revisit if Fly is dropped) |
+| GitHub Actions | No infrastructure | 20–60 s queue + cache restore before cargo starts, poor log streaming, needs a repo and a GitHub token per user | Optional fallback only |
+| Build in the browser | No builder at all | rustc does not run usefully in wasm | Rejected |
+
+Cache rule: the builder image is rebuilt by CI whenever the codegen `Cargo.lock` template or `bpmnkit-process-rt`
+changes, tagged with the lock hash. A build whose lock hash differs from the image's is still correct, only cold (33–60 s).
+
+Cloud builds use a `cloud` cargo profile (release, `lto = "off"`, `codegen-units = 16`, `strip`): link time matters
+more than the last 10 % of speed for a 7 MB binary. `--release` with thin LTO stays available as `profile: "release"`.
+
+### 2.2 Runtime target
+
+| | (a) Fly Machine, native | (b) Workers + Durable Objects, wasm32 |
+|---|---|---|
+| Runtime changes | Small: two meta fields, operate read API (§5), cloud profile | Large: `sched.rs` off `tokio::task::JoinSet` and `tokio::time` (no timer driver on wasm32-unknown-unknown); timers as DO alarms that re-enter `run_until_idle`; `Store` made async on DO storage; `Engine` (driver task per instance, in-memory job queue, long poll) redesigned as one DO per instance plus an index DO per process for jobs/messages/search; axum served through `workers-rs` without the `tokio` feature |
+| Scale to zero | Fly proxy autostart; cold start ~0.5–1.5 s; needs the wake alarm for timers | Native; ms cold start; timers are durable by construction |
+| State | JSON snapshots on a 1 GB volume per machine (single host) | DO storage, replicated |
+| Limits | None relevant | 128 MB, CPU time per event, script size (FEEL pulls chrono-tz and regex tables), one script upload per version |
+| Risk | Low: it is the showcase topology | A second engine backend, roughly phases 1 and 5 again |
+
+**Primary (a).** (b) is the better end state for cost and durability but is a rewrite of the engine's concurrency
+core; it gets a timeboxed spike after the flow works (phase 17), with a go/no-go on measured wasm size and a
+passing subset of `tests/c8_*.rs`.
+
+Consequences of (a) that the design handles:
+
+- **One Fly app per process version** (`bk-<env>-<process>-<n>`), private (Flycast address, no public IP).
+  Fly's proxy load-balances across all machines of an app, so different processes cannot share one; apps are free.
+- **Scale to zero.** `auto_stop_machines = "stop"`. Two things would otherwise keep a machine up or asleep forever:
+  job-worker long polls (the gateway answers `/v2/jobs/activation` with an empty list for a backend whose cached meta
+  says `activeInstances: 0`, without contacting it) and timers (the app reports `nextTimerAt`; a Durable Object alarm
+  pings its health endpoint at that time, which autostarts it and resumes snapshots). A machine with parked external
+  jobs and polling workers stays up; that is correct.
+- **Versions do not migrate.** A new build with a different definition hash is a new app with a new partition id.
+  The old one is marked `draining`: the gateway sends it no new instances but still routes by key; the control plane
+  destroys it when `activeInstances` reaches 0 (or on request). Same hash = in-place binary swap.
+- **Artifact delivery without a registry.** One generic image `bpmnkit-runner` (static launcher, a few MB): on boot
+  it loads `/state/.bin/<sha256>` or fetches it from the control plane (`ARTIFACT_URL`, deploy token), verifies the
+  hash and `exec`s it. Deploy = Machines API create/update with env; no per-process image build or pull.
+  Rejected: pushing a `FROM scratch` image per build to `registry.fly.io` (registry credentials on the builder,
+  slower deploy) and Machines `files` injection (not meant for multi-MB binaries).
+
+### 2.3 Control plane and gateway
+
+A Worker is the right place for the control plane: it is idle almost always, needs a database, object storage,
+SSE fan-out and alarms, and sits next to Access. The C8 data path is different: `bpmnkit-gateway` already has
+routing by process id and key partition, job-activation fan-out and search merging, and it must reach private
+Fly apps. Reimplementing it in TypeScript would create two routers to keep in step. So the Worker authenticates
+and forwards `/api/*` to the gateway's Fly address with a service token; the gateway stays the router.
+Cost: one extra hop (~10–30 ms) and one always-on shared-cpu-1x machine per environment (it can also autostop).
+
+Rejected: gateway only on Fly as the public endpoint (auth, CORS and token storage would move into Rust and
+the browser would need two origins); routing table in KV (D1 is the source, the gateway pulls it; KV adds
+staleness for no gain).
+
+## 3. Architecture
+
+```
+browser: studio (Access JWT) ──┐                         job workers / CLI (Bearer bk_…)
+                               ▼                                   │
+        Cloudflare Worker  apps/cloud  ◄───────────────────────────┘
+        ├ D1: environments, builds, deployments, tokens
+        ├ R2: sources/<buildId>.tar, artifacts/<sha256>, logs/<buildId>.ndjson
+        ├ DO BuildSession (one per build): calls the builder, stores and streams log lines (SSE)
+        ├ DO Waker (one per deployment): alarm at nextTimerAt → GET health
+        └ Fly Machines API client (create app/volume/machine, update, destroy)
+              │ POST /build (build token)                 │ /v2/* (service token)
+              ▼                                           ▼
+   Fly app bk-builder (performance-4x, autostop)   Fly app bk-<env>-gateway (bpmnkit-gateway)
+   image: rust + musl + bpmnkit CLI + warm target        │ pulls backends from the Worker
+   compile → cargo build → PUT artifact to Worker        ▼  <app>.flycast:8080
+                                                   Fly apps bk-<env>-<process>-<n>
+                                                   image bpmnkit-runner → exec artifact, volume /state
+```
+
+Build: studio `POST /builds` (BPMN + DMN) → row in D1, source in R2 → `BuildSession` DO `fetch`es the builder
+(Fly proxy starts it) → builder runs `bpmnkit compile --build --profile cloud --target x86_64-unknown-linux-musl`,
+streams NDJSON log lines in the response body, `PUT`s the binary to `/internal/artifacts/<sha256>` → DO marks the
+build `succeeded` with `artifact`, `definitionHash`, `processIds`, `jobTypes`.
+
+Deploy: `POST /deployments {buildId, env}` → same definition hash as the active deployment: update its machine's
+`ARTIFACT_SHA` (restart, snapshots resume) → otherwise allocate the next partition id, create app + Flycast IP +
+volume + machine, wait for health, mark the previous deployment `draining`, bump the backend list version.
+The gateway polls `GET /internal/backends` (ETag) and applies it within its refresh interval (set to 2 s here).
+
+Rollback: `POST /deployments/:id/rollback` re-activates the previous deployment if it still exists (flip
+`active`/`draining`), else redeploys its artifact as a new partition. Instances already started stay where they are.
+
+Operate: studio already has Definitions, Instances, Incidents and Tasks pages that call `${proxyUrl}/api/<c8 path>`
+with an `x-profile` header. The Worker serves that surface: `x-profile: cloud:<env>` → gateway `/v2/<path>`.
+The compiled app today lacks the read API those pages need (§5).
+
+Auth: the Worker accepts a valid `Cf-Access-Jwt-Assertion` (team domain and AUD from config, keys cached) or
+`Authorization: Bearer bk_…` (SHA-256 in D1, scopes `build`, `deploy`, `c8:<env>`). Internal routes take
+per-build tokens (single use, 10 min), the gateway service token and per-deployment artifact tokens. Fly API
+token and service tokens are Worker secrets. CORS: studio origin only.
+
+## 4. Control plane API (`apps/cloud`)
+
+JSON; errors are `ProblemDetail`. IDs are ULIDs. `env` defaults to `default`.
+
+| Method, path | Purpose |
+|---|---|
+| `GET /health`, `GET /whoami` | liveness; identity and scopes |
+| `POST /builds` | multipart: `bpmn` (1), `dmn` (0..n), `profile` (`cloud`\|`release`) → `201 {id, status:"queued"}`. Same source hash + toolchain as a succeeded build → `200` with that build (no rebuild) |
+| `GET /builds`, `GET /builds/:id` | `{id, status: queued\|running\|succeeded\|failed, sourceHash, artifact?, definitionHash?, processIds, jobTypes, diagnostics[], startedAt, durationMs}` |
+| `GET /builds/:id/logs` | `text/event-stream`: `event: log` (`{t, stream, line}`), `event: status`; replays from `Last-Event-ID`; closes after the final status. `?format=text` returns the stored log |
+| `GET /builds/:id/source` | the generated crate as tar (preview/download) |
+| `POST /deployments` | `{buildId, env?, region?, vm?}` → `202 {id, status:"creating"}` |
+| `GET /deployments?env=`, `GET /deployments/:id` | `{id, env, processId, version, partitionId, buildId, status: creating\|active\|draining\|stopped\|failed\|destroyed, machineState, activeInstances, nextTimerAt, url}` |
+| `GET /deployments/:id/events` | SSE of status changes (creating → active) |
+| `POST /deployments/:id/rollback` · `/stop` · `/start` | see §3; stop/start the machine |
+| `DELETE /deployments/:id?force=` | destroy app and volume; refuses while `activeInstances > 0` unless `force` |
+| `GET /envs`, `PUT /envs/:env` | environment (gateway app, region, default VM size) |
+| `POST /tokens`, `GET /tokens`, `DELETE /tokens/:id` | API tokens; the secret is returned once |
+| `ANY /api/*` (`x-profile: cloud:<env>`) and `ANY /c8/:env/v2/*` | C8 REST v2 through the gateway; the second form is the base URL for job workers and `bpmnkit` profiles |
+| `POST /internal/builds/:id/artifact/:sha256`, `GET /internal/artifacts/:sha256`, `GET /internal/backends?env=` | builder upload; runner download; gateway backend list `{version, backends:[{url, partitionId, draining}]}` |
+
+D1 tables: `envs`, `builds`, `deployments` (unique `(env, partition_id)`), `tokens`, `partition_seq`.
+
+## 5. Changes to existing code
+
+- **Runtime (`bpmnkit-process-rt`, `http` feature):** `/_bpmnkit/meta` adds `activeInstances`, `nextTimerAt`,
+  `definitionHash`; operate read API from the instance registry and trace: `process-definitions/search`, `/{key}`,
+  `/{key}/xml`, `process-instances/search`, `element-instances/search`, `variables/search`, `incidents/search`,
+  `jobs/search` (filters studio uses; in-memory paging). Completed instances are kept as terminal snapshots with
+  a retention count.
+- **Codegen/CLI:** emit `resources/process.bpmn` and embed it (`include_str!`) for `/xml`; this also provides the
+  content hash that `POST /v2/deployments` could not check (speed-and-deploy §7). `compile --profile cloud`.
+- **Gateway:** `BPMNKIT_GATEWAY_TOKEN` bearer check; `BPMNKIT_BACKENDS_URL` pull with ETag; `draining` backends
+  (no new instances); idle short-circuit of job activation; fan-out for the new search routes.
+- **New:** `crates/bpmnkit-builder` (HTTP agent), `crates/bpmnkit-runner` (launcher), `crates/bpmnkit-codegen-wasm`
+  + `packages/compile-wasm` (browser diagnostics/preview), `apps/cloud` (Worker), studio cloud store/UI.
+
+Studio UI (minimal): Settings → "Cloud" (control plane URL, token or Access); ModelDetail → "Deploy to cloud"
+button with live diagnostics from wasm codegen (unsupported elements block the button), a build drawer (SSE log,
+status), deployment row (status, version, rollback, stop), "Start instance" (variables JSON) → existing
+InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes jobs from the browser with
+`@bpmnkit/worker-client` so a process with service tasks can be demonstrated without any local process.
+
+## 6. Cost and latency (estimates; confirm in phase 16)
+
+| Step | Estimate | Basis |
+|---|---|---|
+| Codegen diagnostics in the browser | < 50 ms | 4–7 ms native |
+| Build, builder stopped (usual case) | 15–25 s | 2–5 s start + upload + ~10–15 s `cloud` profile on 4 vCPU (13–20 s measured for thin-LTO musl release, cache warm) + artifact upload |
+| Build, builder still running | 8–15 s | same without the start |
+| Build, lock hash ≠ image (after a runtime release, before the image rebuild) | 40–70 s | 33 s measured cold release + start |
+| Repeat build of unchanged source | < 1 s | dedupe on source hash |
+| First deploy of a process version | 8–15 s | app + IP + volume + machine create, runner fetch (7 MB), health |
+| In-place redeploy (same definition hash) | 3–6 s | machine update + restart |
+| Cold start from scale-to-zero | 0.5–1.5 s | Fly autostart + exec (5 ms) + snapshot resume |
+| C8 call, machine running | 30–80 ms | Worker → gateway → app |
+| Edit in studio → new version running | ~25–40 s | sum of the above |
+
+| Cost | Estimate |
+|---|---|
+| One build (performance-4x, ~30 s incl. idle tail) | < $0.01; 100 builds/month ≈ $0.50 |
+| Builder stopped (≈2 GB rootfs) | ≈ $0.30/month |
+| Process app, shared-cpu-1x 256 MB + 1 GB volume | ≈ $2/month always on; ≈ $0.20–0.50/month mostly stopped |
+| Gateway per environment, shared-cpu-1x 256 MB | ≈ $2/month always on (less with autostop) |
+| Cloudflare | Workers Paid $5/month recommended (Durable Objects, higher D1/R2 limits); Access free ≤ 50 users; R2/D1 usage inside included tiers at this scale |
+| Typical demo (3 processes, 1 env, 100 builds) | **≈ $8–12/month**, of which $5 is the Workers plan |
+
+## 7. Risks
+
+- Fly autostop with long-lived connections and the idle short-circuit must be proven on real machines (phase 16);
+  the fallback is `min_machines_running = 1` per deployment (cost ×5–10 for idle processes, still small).
+- `JsonFileStore` on a single-host volume: a host failure loses in-flight instances of that partition. Accepted for
+  v1; the `Store` trait is the extension point (Postgres/Tigris), and (b) removes it.
+- The operate read API is new surface in the runtime and the largest piece of real engineering here (phase 9).
+- Builder trust rests on "BPMN in, generated code only". Accepting user Rust later needs per-build isolated machines.
+- Partition ids are 13 bits in the key layout; one per process version per environment. Destroyed partitions are
+  never reused; enough for ~8000 versions per environment.
+
+## 8. Open decisions for the user
+
+1. **Spend and plans:** confirm Workers Paid ($5/month) and Fly usage of roughly $5–10/month, and that R2, D1 and
+   Durable Objects are enabled on the Cloudflare account (not checked live).
+2. **Domain and Access:** which zone/hostname for studio and the API (e.g. `cloud.bpmnkit.com`), and whether
+   Cloudflare Access (which identity provider, which emails) is acceptable; otherwise v1 ships with API tokens only.
+3. **Fly org and region:** new org or the existing personal org (it already holds unrelated apps; many `bk-*` apps
+   will appear); default region (assumed `fra`).
+4. **Secrets:** a Fly deploy token scoped to that org as a Worker secret (created by the user, never in the repo).
+5. **Tenancy:** single tenant is assumed. A public multi-user service changes the builder isolation and auth design.
+6. **Phase 17 spike** (Workers + Durable Objects runtime): run it or drop it.
