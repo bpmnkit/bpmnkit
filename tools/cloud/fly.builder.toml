@@ -1,0 +1,24 @@
+# Template, not applied. App name and secrets are set by the control plane / operator (phase 16).
+#   fly launch --no-deploy --copy-config --config tools/cloud/fly.builder.toml
+#   fly secrets set BPMNKIT_BUILD_TOKEN=... --app bk-builder
+app = "bk-builder"
+primary_region = "fra"
+
+[build]
+  dockerfile = "builder.Dockerfile"
+
+[env]
+  PORT = "8080"
+  BPMNKIT_IDLE_SECS = "120"
+
+# Fly proxy starts the machine on a request; the agent exits when idle and the machine stops.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  size = "performance-4x"
+  memory = "8gb"
