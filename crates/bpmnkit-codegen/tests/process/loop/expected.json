@@ -1,0 +1,17 @@
+{
+  "status": "completed",
+  "trace": [
+    "s",
+    "t",
+    "x",
+    "t",
+    "x",
+    "t",
+    "x",
+    "e"
+  ],
+  "vars": {
+    "n": 3,
+    "retry": false
+  }
+}

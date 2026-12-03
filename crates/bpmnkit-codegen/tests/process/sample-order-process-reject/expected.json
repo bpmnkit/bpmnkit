@@ -1,0 +1,19 @@
+{
+  "status": "completed",
+  "trace": [
+    "start",
+    "validate",
+    "gw-check",
+    "reject",
+    "gw-merge",
+    "notify",
+    "end"
+  ],
+  "vars": {
+    "notified": "rejected",
+    "orderId": 2,
+    "outcome": "rejected",
+    "valid": false,
+    "validated": true
+  }
+}

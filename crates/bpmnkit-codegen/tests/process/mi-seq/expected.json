@@ -1,0 +1,19 @@
+{
+  "status": "completed",
+  "trace": [
+    "s",
+    "t",
+    "t",
+    "t",
+    "t",
+    "e"
+  ],
+  "vars": {
+    "items": [
+      1,
+      2,
+      3
+    ],
+    "total": 6
+  }
+}

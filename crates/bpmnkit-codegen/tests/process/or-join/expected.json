@@ -1,0 +1,14 @@
+{
+  "status": "completed",
+  "trace": [
+    "s",
+    "fork",
+    "a",
+    "join",
+    "e"
+  ],
+  "vars": {
+    "x": true,
+    "y": false
+  }
+}

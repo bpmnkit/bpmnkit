@@ -1,0 +1,23 @@
+{
+  "status": "completed",
+  "trace": [
+    "start",
+    "prepare",
+    "split",
+    "mgr-approve",
+    "legal-review",
+    "finance-check",
+    "join",
+    "join",
+    "join",
+    "finalize",
+    "end"
+  ],
+  "vars": {
+    "docs": "ok",
+    "finalized": true,
+    "finance": true,
+    "legal": true,
+    "mgr": true
+  }
+}

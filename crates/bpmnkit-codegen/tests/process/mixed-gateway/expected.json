@@ -1,0 +1,15 @@
+{
+  "status": "completed",
+  "trace": [
+    "s1",
+    "s2",
+    "g",
+    "g",
+    "g#fork",
+    "a",
+    "b",
+    "e1",
+    "e2"
+  ],
+  "vars": {}
+}

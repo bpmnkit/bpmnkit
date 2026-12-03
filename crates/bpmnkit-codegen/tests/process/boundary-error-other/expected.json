@@ -1,0 +1,13 @@
+{
+  "error": "incident: uncaught BPMN error E1",
+  "status": "failed",
+  "trace": [
+    "s",
+    "t",
+    "ball",
+    "fail"
+  ],
+  "vars": {
+    "code": "E2"
+  }
+}
