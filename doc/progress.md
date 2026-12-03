@@ -12,6 +12,9 @@ Added `bpmnkit-build-agent` (`POST /build`, NDJSON log stream, artifact upload, 
 ## 2026-12-03 — BPMN → Rust cloud, phase 12: control plane I (`apps/cloud`)
 
 New Worker `@bpmnkit/cloud`: flat route table (`src/router.ts`, phase 13 spreads its modules in), `ProblemDetail` errors, studio-only CORS, D1 migration with every cloud.md §4 table. Auth: Cloudflare Access RS256 JWT verifier (JWKS cached behind an interface), hashed `bk_` API tokens with scopes (`admin`, `build`, `deploy`, `c8:<env>`), bootstrap secret. Routes: `/health`, `/whoami`, `/tokens`, `/envs`, `POST/GET /builds` (multipart, source-hash dedupe), `/builds/:id/{source,logs}`, builder upload (`bkb_` single-use token, sha256 verified) and runner download (`bkd_` deployment token). `BuildSession` Durable Object: alarm-driven builder call, NDJSON log persistence, SSE with `Last-Event-ID` replay, final log to R2. 58 Node tests (node:sqlite D1, fake R2/DO, stub builder); `wrangler dev --local` smoke. Notes in cloud.md "Phase 12". `turbo typecheck` fails to spawn in this container for every package (Exec format error); `tsc` passes directly.
+## 2026-12-03 — BPMN → Rust, phase 14: codegen as wasm for the browser
+
+New crate `bpmnkit-codegen-wasm` (`publish = false`; wasm-bindgen exports `check` / `generate` over `bpmnkit_codegen::process`, JSON in and out) and private package `@bpmnkit/compile-wasm` (build script, typed `loadCompiler()` wrapper, tests). Native golden test: wasm entry points equal the native emitter byte for byte for three phase-2 cases. Size 459 KB gzip (budget 1.5 MB, asserted in the vitest suite). Build uses `cargo build --target wasm32-unknown-unknown` + `wasm-bindgen` (no wasm-pack).
 
 ## 2026-12-03 — BPMN → Rust: cloud flow design (browser → build → deploy → operate)
 

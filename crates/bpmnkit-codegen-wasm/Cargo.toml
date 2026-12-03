@@ -1,0 +1,20 @@
+[package]
+name = "bpmnkit-codegen-wasm"
+description = "bpmnkit-codegen compiled to WebAssembly: diagnostics and generated Rust project files in the browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+# Consumed by @bpmnkit/compile-wasm only.
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bpmnkit-bpmn = { workspace = true }
+bpmnkit-codegen = { path = "../bpmnkit-codegen", version = "0.9.0" }
+serde_json = { workspace = true }
+wasm-bindgen = "0.2"
