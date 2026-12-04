@@ -90,4 +90,4 @@ jobs:
       - name: Audit
         run: |
           cargo install cargo-audit --locked
-          cargo audit --file wasm/Cargo.lock --deny warnings
+          node scripts/cargo-drift.mjs gate wasm

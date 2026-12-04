@@ -15,7 +15,7 @@
 			"persistent": true
 		},
 		"typecheck": {
-			"dependsOn": ["^build"]
+			"dependsOn": ["^build", "^build:wasm"]
 		},
 		"check": {
 			"dependsOn": []
