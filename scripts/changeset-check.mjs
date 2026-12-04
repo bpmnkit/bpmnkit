@@ -12,7 +12,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { PUBLISHED } from "./published-packages.mjs"
 
-const TEST_OR_DOC = /(^|\/)(__tests__|test|tests)\/|\.(test|spec)\.[cm]?[jt]sx?$|\.md$/
+// `*_tests.rs`: crates keep unit tests in `#[cfg(test)] #[path = "x_tests.rs"]` modules, never shipped.
+const TEST_OR_DOC = /(^|\/)(__tests__|test|tests)\/|\.(test|spec)\.[cm]?[jt]sx?$|_tests\.rs$|\.md$/
 
 /** npm packages ship `src/`. */
 const npmRuntime = (dir, f) => f.startsWith(`${dir}/src/`)
