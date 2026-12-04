@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-04 — feel: stable timing in the long-`for` linearity test
+
+Test only. The 5k baseline ran ~2 ms, so CI jitter flaked it (124 ms vs 96 ms limit). Now 10k (best of 5) vs 100k, limit 30x with a 2 ms floor: linear is ~10x, the quadratic `partial` copy ~100x (measured 14 s vs 0.6 s limit, so it still fails).
+
 ## 2026-12-04 — feel (TS): `list replace`, `range()`, zoned date-time subtraction (#365)
 
 `packages/feel`: added the `list replace` built-in (position or match function) and `range(string)`; `-` on two date-times compares real instants, so IANA zones count at their own offset. `spec/feel-builtins.json` lists both new built-ins (regenerate Rust with `node scripts/spec-gen.mjs`). A null range bound still gives an unknown `in` result, as `[null..10]` does.
