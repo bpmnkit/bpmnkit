@@ -39,6 +39,11 @@ fn membership_in_range_values() {
     is_true("1000 in range(\"[1..null)\")");
     is_true("-5 in range(\"(..3]\")");
     is_true("not(4 in range(\"(..3]\"))");
+    is_true("5 in range(\"(null..9]\")");
+    is_true("1000 in range(\"[1..)\")");
+    is_true("not(0 in range(\"[1..null)\"))");
+    is_true("1000 in range(\"[1e3..2e3]\")");
+    is_true("-5 in range(\"[-10..-1]\")");
 }
 
 #[test]

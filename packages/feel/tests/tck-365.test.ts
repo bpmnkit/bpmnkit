@@ -37,9 +37,21 @@ describe("range()", () => {
 		expect(ev('3 in range("[1..3)")')).toBe(false)
 		expect(ev('4 in range("[1..3]")')).toBe(false)
 	})
-	it("keeps a null bound unknown, as a range literal does", () => {
+	it("keeps a closed null bound unknown, as a range literal does", () => {
 		expect(ev('5 in range("[1..null]")')).toBeNull()
-		expect(ev('5 in range("(null..9]")')).toBeNull()
+		expect(ev('5 in range("[null..9]")')).toBeNull()
+	})
+	it("treats an open null or omitted end as unbounded", () => {
+		expect(ev('5 in range("(null..9]")')).toBe(true)
+		expect(ev('-5 in range("(..3]")')).toBe(true)
+		expect(ev('1000 in range("[1..null)")')).toBe(true)
+		expect(ev('1000 in range("[1..)")')).toBe(true)
+		expect(ev('0 in range("[1..null)")')).toBe(false)
+	})
+	it("evaluates endpoints as FEEL literals", () => {
+		expect(ev('1000 in range("[1e3..2e3]")')).toBe(true)
+		expect(ev('-5 in range("[-10..-1]")')).toBe(true)
+		expect(ev('range("[1..]")')).not.toBe("PARSE_ERROR")
 	})
 	it("takes date endpoints", () =>
 		expect(ev('@"2021-01-02" in range("[date(\\"2021-01-01\\")..date(\\"2021-01-03\\")]")')).toBe(

@@ -1,5 +1,7 @@
 import { FeelNumber, type RoundingMode, isFeelNumber } from "./decimal.js"
+import { evaluate } from "./evaluator.js"
 import { PARAM_SIGNATURES, VARIADIC } from "./generated/builtin-signatures.js"
+import { parseExpression } from "./parser.js"
 import type {
 	FeelContext,
 	FeelDate,
@@ -1182,16 +1184,13 @@ reg("list replace", (list, position, newItem) => {
 	return result
 })
 
-/** One endpoint of a range string: null (unbounded), a number, a string, or a temporal literal. */
+/** One endpoint of a range string: empty/null is unbounded, anything else is a FEEL literal (as the Rust twin). */
 function parseRangeEndpoint(raw: string): { ok: true; v: FeelValue } | { ok: false } {
 	const t = raw.trim()
 	if (t === "" || t === "null") return { ok: true, v: null }
-	if (/^-?\d+(\.\d+)?$/.test(t)) return { ok: true, v: FeelNumber.from(t) }
-	const str = /^"((?:[^"\\]|\\.)*)"$/.exec(t)
-	if (str) return { ok: true, v: str[1] ?? "" }
-	const call = /^(?:date and time|date|time|duration)\s*\(\s*"([^"]*)"\s*\)$/.exec(t)
-	const temporal = parseTemporal(`@"${call ? call[1] : t.replace(/^@"|"$/g, "")}"`)
-	return temporal === null ? { ok: false } : { ok: true, v: temporal }
+	const { ast, errors } = parseExpression(t)
+	if (!ast || errors.length > 0) return { ok: false }
+	return { ok: true, v: evaluate(ast, { vars: {} }) }
 }
 
 reg("range", (from) => {
