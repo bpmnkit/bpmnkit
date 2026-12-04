@@ -7,7 +7,7 @@
 #   source ~/.bpmnkit-agent-env           # in later shells
 #
 # Why each step:
-# - Node: CI runs `lts/*`. isolated-vm (apps/proxy) needs Node >= 26 and ships prebuilds for it
+# - Node: CI runs `lts/*` (bump node_version + both checksums with it). isolated-vm (apps/proxy) needs Node >= 26 and ships prebuilds for it
 #   only, so an older image Node falls back to node-gyp and fails the install.
 # - pnpm: a global pnpm whose version differs from `packageManager` self-switches into
 #   ~/.local/share/pnpm/.tools, whose `bin/pnpm` is a shebang-less placeholder; turbo execs it
@@ -19,12 +19,21 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$HOME/.bpmnkit-agent-env"
 
-lts="$(curl -fsSL https://nodejs.org/dist/index.json |
-  node -e 'const a=JSON.parse(require("fs").readFileSync(0));process.stdout.write(a.find(x=>x.lts).version)')"
-node_dir="$HOME/.local/node-$lts"
+# Pinned with checksums like docs/setup-script.sh's tools: a moving LTS would make sessions differ.
+node_version=v26.14.0
+case "$(uname -m)" in
+  x86_64 | amd64) node_arch=x64 node_sha=9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1 ;;
+  aarch64 | arm64) node_arch=arm64 node_sha=99064162db575e6a4cf77a6c34ea278b41d535808078766ec6ebd833915e872b ;;
+  *) echo "agent-setup: unsupported arch $(uname -m)" >&2 && exit 1 ;;
+esac
+node_dir="$HOME/.local/node-$node_version"
 if [ ! -x "$node_dir/bin/node" ]; then
+  tarball="$(mktemp)"
+  curl -fsSL -o "$tarball" "https://nodejs.org/dist/$node_version/node-$node_version-linux-$node_arch.tar.xz"
+  echo "$node_sha  $tarball" | sha256sum -c --quiet
   mkdir -p "$node_dir"
-  curl -fsSL "https://nodejs.org/dist/$lts/node-$lts-linux-x64.tar.xz" | tar xJ -C "$node_dir" --strip-components=1
+  tar xJf "$tarball" -C "$node_dir" --strip-components=1
+  rm -f "$tarball"
 fi
 export PATH="$node_dir/bin:$HOME/.cargo/bin:$PATH"
 
