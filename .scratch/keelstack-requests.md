@@ -1,6 +1,6 @@
 # keelstack change requests from bpmnkit/bpmnkit (bosun 0.25.0, gatekeeper mode, 2026-12-04)
 
-Context: bpmnkit adopted bosun in #342 (2026-11-28). Goal: the owner only adds requirements and answers questions. From 11-28 to 12-04 the owner stepped in 8× with `/bosun approve`, 2× with a mainfix label, 1× merged by hand, 1× closed 3 main-red/lesson/process-fix issues by hand, and ran `bosun gate main-open` locally. These requests remove the toil that the repo cannot fix itself.
+Context (11 requests): bpmnkit adopted bosun in #342 (2026-11-28). Goal: the owner only adds requirements and answers questions. From 11-28 to 12-04 the owner stepped in 8× with `/bosun approve`, 2× with a mainfix label, 1× merged by hand, 1× closed 3 main-red/lesson/process-fix issues by hand, and ran `bosun gate main-open` locally. These requests remove the toil that the repo cannot fix itself.
 
 ## K1. pull_request_target is blocked by default on public repos: risk and main-open never start
 - Problem: since GitHub's change of 2026-12-02 ([changelog](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2)), `risk.yml` and `main-open.yml` end in `startup_failure` ("GitHub restricts pull_request_target on public repositories by default. To allow the event trigger, configure an Actions policy."). That gave 50 startup_failures out of 100 pull_request_target runs since 11-28, the first at 2026-12-02 23:07Z. The required `risk-check` and `main-open` statuses then never post. bosun's templates, doctor and adopt docs do not mention the policy.
@@ -60,3 +60,8 @@ Context: bpmnkit adopted bosun in #342 (2026-11-28). Goal: the owner only adds r
 - Problem: CHANGELOG.md on keelstackhq/bosun main stops at 0.21.0 while npm has 0.27.0. Owners cannot judge the pin bump that doctor asks for (`bosun pin --latest --pr`).
 - Proposed change: publish CHANGELOG entries or GitHub release notes for every npm release.
 - Acceptance: each npm version has a changelog section before `doctor` recommends it.
+
+## K11. `bosun pin` 0.27.0 cannot pin a repo set up with `bosun adopt`
+- Problem: `bosun pin --to 0.27.0` (and `--tool bosun`) fails with "docs/setup-script.sh: BOSUN_SHA512= must appear exactly once". Neither the 0.25.0 nor the 0.27.0 adopt template writes a `BOSUN_SHA512` line. `doctor`'s own fix (`bosun pin --latest --pr`) therefore never works on adopt repos. Workaround used on `claude/autonomy-bosun`: delete `docs/setup-script.sh`, rerun `bosun adopt --no-remote --bosun-version 0.27.0`, and set `.bosun/version` by hand. That rerun also left the `.bosun/version` hash in `.bosun/adopt.toml` stale. The 0.27 template of `main-health.yml` also changed (it watches `ci` too); adopt keeps the old one silently and gives no notice of what the upgrade would change.
+- Proposed change: either the template carries `BOSUN_SHA512`/`BOSUN_LINUX_*_SHA512` (and setup-script verifies them), or `pin` treats their absence as "add them". `adopt` on an upgrade refreshes the hashes of the files it rewrites and lists template diffs of kept files.
+- Acceptance: on a repo adopted with 0.25.0, `bosun pin --to 0.27.0` exits 0 and touches `.bosun/version`, `docs/setup-script.sh` and `.bosun/adopt.toml` consistently. `bosun doctor` then shows no update warning.
