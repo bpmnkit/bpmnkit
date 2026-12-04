@@ -5,8 +5,9 @@ name: cargo-drift
 # reebe.yml and wasm-workers.yml only warn about drift, so it cannot fail unrelated PRs; this job
 # runs `cargo update -p` for each flagged crate and opens (or refreshes) one bosun:kind/mainfix PR.
 #
-# A PR opened with GITHUB_TOKEN starts no workflows, so CI would never judge it. Set the repo
-# secret DRIFT_PR_TOKEN (contents + pull-requests write) for the PR's checks to run.
+# A PR opened with GITHUB_TOKEN starts no workflows, so CI would never judge it: the PR needs the
+# repo secret DRIFT_PR_TOKEN (contents + pull-requests write). Without it the job files the
+# `cargo update -p` commands as one issue (refreshed, never duplicated) instead.
 on:
   schedule:
     - cron: "41 4 * * *"
@@ -50,6 +51,17 @@ jobs:
           HAS_TOKEN: ${{ secrets.DRIFT_PR_TOKEN != '' }}
         run: |
           if git diff --quiet -- '*Cargo.lock'; then echo "no lockfile change"; exit 0; fi
+          # Without the token a PR would never be checked: file the commands as one issue instead.
+          if [ "$HAS_TOKEN" != "true" ]; then
+            title="cargo drift: lockfile updates needed"
+            body="$(printf 'Found by .github/workflows/cargo-drift.yml. Run, then open a bosun:kind/mainfix PR:\n\n```sh\n%s\n```\n\nSet the DRIFT_PR_TOKEN secret to have the workflow open the PR itself.' \
+              "$(sed -nE 's/^([a-z]+): (cargo update .*)/\2   # \1/p' "$RUNNER_TEMP/drift.log")")"
+            n="$(gh api "repos/$REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+              --jq "[.[] | select(.title == \"$title\")][0].number // empty")"
+            if [ -n "$n" ]; then gh api -X PATCH "repos/$REPO/issues/$n" -f body="$body" >/dev/null
+            else n="$(gh api "repos/$REPO/issues" -f title="$title" -f body="$body" --jq .number)"; fi
+            echo "issue #$n"; exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
@@ -59,11 +71,9 @@ jobs:
           owner="${REPO%%/*}"
           n="$(gh api "repos/$REPO/pulls?state=open&head=$owner:$BRANCH" --jq '.[0].number // empty')"
           if [ -z "$n" ]; then
-            note=""
-            [ "$HAS_TOKEN" = "true" ] || note=$'\n\nOpened with GITHUB_TOKEN, so no workflow runs on it: set the DRIFT_PR_TOKEN secret.'
             n="$(gh api "repos/$REPO/pulls" -f title="fix(deps): cargo drift (yanked crates / RustSec advisories)" \
               -f head="$BRANCH" -f base=main \
-              -f body="Automated by .github/workflows/cargo-drift.yml: \`cargo update -p\` for every crate \`cargo audit --deny warnings\` flags in the lockfiles CI audits. Lockfile-only.${note}" \
+              -f body="Automated by .github/workflows/cargo-drift.yml: \`cargo update -p\` for every crate \`cargo audit --deny warnings\` flags in the lockfiles CI audits. Lockfile-only." \
               --jq .number)"
           fi
           gh api "repos/$REPO/issues/$n/labels" -f "labels[]=bosun:kind/mainfix" >/dev/null

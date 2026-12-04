@@ -25,7 +25,7 @@
 		"verify:rust": "cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && bash crates/bpmnkit-render/scripts/check-features.sh && node scripts/spec-gen.mjs --check && pnpm --filter @bpmnkit/viewer-lite build && node scripts/viewer-assets.mjs --check && pnpm conformance:record && git diff --exit-code conformance/",
 		"bench:rs": "node scripts/bench-rs.mjs",
 		"changeset": "changeset",
-		"version-packages": "changeset version && node scripts/crates-version.mjs && pnpm format",
+		"version-packages": "changeset version && node scripts/crates-version.mjs && node scripts/generate-ecosystem.mjs && pnpm format",
 		"release": "pnpm turbo build && changeset publish",
 		"fix-bpmn": "node scripts/fix-bpmn.mjs",
 		"update-connectors": "node scripts/update-connectors.mjs",
