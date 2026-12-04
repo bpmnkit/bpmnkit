@@ -23,6 +23,7 @@ const BUILTIN_NAMES = new Set([
 	"substring after",
 	"string join",
 	"list contains",
+	"list replace",
 	"insert before",
 	"index of",
 	"distinct values",
