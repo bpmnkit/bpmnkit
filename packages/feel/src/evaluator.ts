@@ -259,10 +259,9 @@ function subtractValues(a: FeelValue, b: FeelValue): FeelValue {
 		return addDuration(a, { type: "years-months-duration", months: -b.months })
 	}
 	if (isFeelDateTime(a) && isFeelDateTime(b)) {
-		const whole = (dt: import("./types.js").FeelDateTime) =>
-			dateTimeToEpochSeconds({ ...dt, time: { ...dt.time, second: 0 } })
-		const diff = exactSeconds(whole(a), a.time.second, -whole(b), -b.time.second)
-		return { type: "days-time-duration", seconds: diff }
+		// By real instants, so a named zone counts at its own offset; null when one is local.
+		const diff = compareValues(a, b)
+		return diff === null ? null : { type: "days-time-duration", seconds: diff }
 	}
 	if (isFeelDateTime(a) && isFeelDayTimeDuration(b)) {
 		return addDuration(a, { type: "days-time-duration", seconds: -b.seconds })

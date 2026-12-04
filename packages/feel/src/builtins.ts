@@ -16,6 +16,7 @@ import {
 	isFeelDate,
 	isFeelDateTime,
 	isFeelDayTimeDuration,
+	isFeelFunction,
 	isFeelList,
 	isFeelRange,
 	isFeelTime,
@@ -1159,6 +1160,59 @@ reg("insert before", (list, pos, newItem) => {
 	const result = [...list]
 	result.splice(idx, 0, newItem ?? null)
 	return result
+})
+
+reg("list replace", (list, position, newItem) => {
+	if (!isFeelList(list)) return null
+	if (isFeelFunction(position)) {
+		// A match function replaces every item it accepts, in one pass.
+		return list.map((item) => {
+			const hit = position.call([item ?? null, newItem ?? null])
+			return hit === true ? (newItem ?? null) : (item ?? null)
+		})
+	}
+	const n = toJsNum(position)
+	if (n === null) return null
+	const p = Math.trunc(n)
+	// 1-based; negative counts from the end. Out of bounds (and 0) is an error.
+	const idx = p > 0 ? p - 1 : list.length + p
+	if (p === 0 || idx < 0 || idx >= list.length) return null
+	const result = [...list]
+	result[idx] = newItem ?? null
+	return result
+})
+
+/** One endpoint of a range string: null (unbounded), a number, a string, or a temporal literal. */
+function parseRangeEndpoint(raw: string): { ok: true; v: FeelValue } | { ok: false } {
+	const t = raw.trim()
+	if (t === "" || t === "null") return { ok: true, v: null }
+	if (/^-?\d+(\.\d+)?$/.test(t)) return { ok: true, v: FeelNumber.from(t) }
+	const str = /^"((?:[^"\\]|\\.)*)"$/.exec(t)
+	if (str) return { ok: true, v: str[1] ?? "" }
+	const call = /^(?:date and time|date|time|duration)\s*\(\s*"([^"]*)"\s*\)$/.exec(t)
+	const temporal = parseTemporal(`@"${call ? call[1] : t.replace(/^@"|"$/g, "")}"`)
+	return temporal === null ? { ok: false } : { ok: true, v: temporal }
+}
+
+reg("range", (from) => {
+	if (typeof from !== "string") return null
+	const s = from.trim()
+	const open = s[0]
+	const close = s[s.length - 1]
+	if (open === undefined || close === undefined || !"[(]".includes(open) || !"])[".includes(close))
+		return null
+	const sep = s.indexOf("..")
+	if (sep < 0) return null
+	const lo = parseRangeEndpoint(s.slice(1, sep))
+	const hi = parseRangeEndpoint(s.slice(sep + 2, -1))
+	if (!lo.ok || !hi.ok) return null
+	return {
+		type: "range",
+		start: lo.v,
+		startIncluded: open === "[",
+		end: hi.v,
+		endIncluded: close === "]",
+	}
 })
 
 reg("remove", (list, pos) => {
