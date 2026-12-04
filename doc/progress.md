@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-04 — main red: regenerate landing ecosystem.ts
+
+`apps/landing/src/generated/ecosystem.ts` was stale (`pnpm` never runs the landing prebuild), so the landing ecosystem test saw old versions such as `plugins-cli/casen-report 0.1.13`. Regenerated with `scripts/generate-ecosystem.mjs`.
+
 ## 2026-12-04 — main red: tasks wait for dependencies' wasm builds (#361)
 
 `turbo.json`: `test` and `typecheck` also depend on `^build:wasm`; `@bpmnkit/reebe-wasm` has only a `build:wasm` task, so `^build` did not wait for it and engine tests failed to resolve it. `packages/flow` and `packages/patterns` typecheck wait for the engine build. `scripts/check-test-deps.mjs` now also catches tasks that do not wait for a dependency's non-build producer, and typecheck-time imports.
