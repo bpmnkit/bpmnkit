@@ -7,6 +7,11 @@
 			"signatures": [["from"]]
 		},
 		{
+			"name": "range",
+			"group": "range",
+			"signatures": [["from"]]
+		},
+		{
 			"name": "number",
 			"group": "conversion",
 			"signatures": [
@@ -292,6 +297,14 @@
 			"name": "insert before",
 			"group": "list",
 			"signatures": [["list", "position", "newItem"]]
+		},
+		{
+			"name": "list replace",
+			"group": "list",
+			"signatures": [
+				["list", "position", "newItem"],
+				["list", "match", "newItem"]
+			]
 		},
 		{
 			"name": "remove",
