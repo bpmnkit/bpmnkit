@@ -2,7 +2,7 @@
 
 ## 2026-12-04 — autonomous agent loop: CI robustness and bosun 0.27
 
-- Timing tests use work counts or relative timing (feel, drop, worker gRPC), so loaded runners no longer fail them.
+- Timing tests use work counts or relative timing (feel, drop, worker gRPC), so loaded runners no longer fail them; the feel `for` test uses 5k/50k loops so its repeated runs fit the 5 s timeout.
 - `scripts/cargo-drift.mjs`: cargo audit fails a PR only when it changed that lockfile; nightly `cargo-drift.yml` opens mainfix PRs (needs `DRIFT_PR_TOKEN`). reebe pin-project-lite 0.2.19.
 - `scripts/agent-setup.sh --gates`: cloud agents get Node 26 (pinned, sha256-checked, x64/arm64), a working pnpm, and run bosun's gates; landing `ecosystem.ts` regenerated on version.
 - `scripts/changeset-check.mjs` treats crates' `*_tests.rs` unit-test modules as tests (no changeset needed).
