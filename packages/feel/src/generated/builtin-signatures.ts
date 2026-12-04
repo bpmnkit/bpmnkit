@@ -3,6 +3,7 @@
 /** Parameter names of every built-in, one list per signature, in declaration order. */
 export const PARAM_SIGNATURES: Readonly<Record<string, readonly (readonly string[])[]>> = {
 	"string": [["from"]],
+	"range": [["from"]],
 	"number": [["from"], ["from", "grouping separator"], ["from", "grouping separator", "decimal separator"]],
 	"context": [["entries"]],
 	"date": [["from"], ["year", "month", "day"]],
@@ -55,7 +56,6 @@ export const PARAM_SIGNATURES: Readonly<Record<string, readonly (readonly string
 	"to json": [["value"]],
 	"from json": [["value"]],
 	"list contains": [["list", "element"]],
-	"range": [["from"]],
 	"count": [["list"]],
 	"min": [["list"]],
 	"max": [["list"]],

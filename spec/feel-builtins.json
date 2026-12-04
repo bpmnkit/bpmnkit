@@ -7,6 +7,11 @@
 			"signatures": [["from"]]
 		},
 		{
+			"name": "range",
+			"group": "range",
+			"signatures": [["from"]]
+		},
+		{
 			"name": "number",
 			"group": "conversion",
 			"signatures": [
@@ -204,11 +209,6 @@
 			"name": "list contains",
 			"group": "list",
 			"signatures": [["list", "element"]]
-		},
-		{
-			"name": "range",
-			"group": "range",
-			"signatures": [["from"]]
 		},
 		{
 			"name": "count",

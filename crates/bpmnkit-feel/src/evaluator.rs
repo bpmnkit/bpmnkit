@@ -739,16 +739,23 @@ fn test_includes(test: &Value, val: &Value) -> Option<bool> {
         // [[1,2,3,4], [1,2,3]] rather than of its elements.
         Value::List(_) if matches!(val, Value::List(_)) => Some(ops::deep_equals(test, val)),
         Value::Range(r) => {
-            let (cs, ce) = (ops::compare(val, &r.start)?, ops::compare(val, &r.end)?);
-            let start_ok = if r.start_included {
-                cs != Ordering::Less
-            } else {
-                cs == Ordering::Greater
+            // An open Null endpoint is an unbounded side, as `range("[1..null)")` makes;
+            // a closed one (`[null..10]`) stays a comparison with null.
+            let start_ok = match &r.start {
+                Value::Null if !r.start_included => true,
+                s => match ops::compare(val, s)? {
+                    Ordering::Less => false,
+                    Ordering::Equal => r.start_included,
+                    Ordering::Greater => true,
+                },
             };
-            let end_ok = if r.end_included {
-                ce != Ordering::Greater
-            } else {
-                ce == Ordering::Less
+            let end_ok = match &r.end {
+                Value::Null if !r.end_included => true,
+                e => match ops::compare(val, e)? {
+                    Ordering::Greater => false,
+                    Ordering::Equal => r.end_included,
+                    Ordering::Less => true,
+                },
             };
             Some(start_ok && end_ok)
         }

@@ -24,6 +24,7 @@ pub fn lookup(name: &str) -> Option<BuiltinFn> {
         "append" => append,
         "concatenate" => concatenate,
         "insert before" => insert_before,
+        "list replace" => list_replace,
         "remove" => remove,
         "reverse" => reverse,
         "index of" => index_of,
@@ -319,6 +320,42 @@ fn remove(args: &[Value]) -> Value {
     let idx = position(list.len(), p);
     if idx < out.len() {
         out.remove(idx);
+    }
+    Value::List(out)
+}
+
+/// `list replace(list, position | match, newItem)`: a numeric position (1-based,
+/// negative from the end) or a `function(item, newItem)` that picks the items to swap.
+fn list_replace(args: &[Value]) -> Value {
+    let (Some(list), Some(new_item)) = (as_list(args.first()), args.get(2)) else {
+        return Value::Null;
+    };
+    let mut out = list.to_vec();
+    match args.get(1) {
+        Some(Value::Number(p)) => {
+            let p = p.trunc();
+            let len = Decimal::from(out.len());
+            let idx = if p > Decimal::ZERO {
+                p - Decimal::ONE
+            } else {
+                len + p
+            };
+            if idx < Decimal::ZERO || idx >= len || p == Decimal::ZERO {
+                return Value::Null;
+            }
+            let at = js_index(out.len(), idx);
+            out[at] = new_item.clone();
+        }
+        Some(Value::Function(f)) => {
+            for item in &mut out {
+                match f.call(&[item.clone(), new_item.clone()]) {
+                    Value::Boolean(true) => *item = new_item.clone(),
+                    Value::Boolean(false) => {}
+                    _ => return Value::Null,
+                }
+            }
+        }
+        _ => return Value::Null,
     }
     Value::List(out)
 }
