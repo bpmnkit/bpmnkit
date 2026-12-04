@@ -64,12 +64,15 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          # checkout fetched only main, so a bare lease would expect the branch to be absent and reject
+          # every run after the first: lease on the remote tip read here (empty = must not exist yet).
+          lease="$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)"
           git checkout -B "$BRANCH"
           git commit -qam "fix(deps): cargo update yanked/advisory crates (cargo-drift)" \
             -m "$(grep -E '^[a-z]+: cargo update' "$RUNNER_TEMP/drift.log" || true)"
           # Bot-owned branch, rewritten each run from fresh main. --force-with-lease (not -f) refuses
           # to clobber commits a person pushed to it since this job fetched.
-          git push --force-with-lease origin "$BRANCH"
+          git push --force-with-lease="$BRANCH:$lease" origin "$BRANCH"
           owner="${REPO%%/*}"
           n="$(gh api "repos/$REPO/pulls?state=open&head=$owner:$BRANCH" --jq '.[0].number // empty')"
           if [ -z "$n" ]; then
