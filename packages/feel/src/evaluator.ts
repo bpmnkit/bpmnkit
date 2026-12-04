@@ -259,10 +259,9 @@ function subtractValues(a: FeelValue, b: FeelValue): FeelValue {
 		return addDuration(a, { type: "years-months-duration", months: -b.months })
 	}
 	if (isFeelDateTime(a) && isFeelDateTime(b)) {
-		const whole = (dt: import("./types.js").FeelDateTime) =>
-			dateTimeToEpochSeconds({ ...dt, time: { ...dt.time, second: 0 } })
-		const diff = exactSeconds(whole(a), a.time.second, -whole(b), -b.time.second)
-		return { type: "days-time-duration", seconds: diff }
+		// By real instants, so a named zone counts at its own offset; null when one is local.
+		const diff = compareValues(a, b)
+		return diff === null ? null : { type: "days-time-duration", seconds: diff }
 	}
 	if (isFeelDateTime(a) && isFeelDayTimeDuration(b)) {
 		return addDuration(a, { type: "days-time-duration", seconds: -b.seconds })
@@ -829,11 +828,15 @@ function testIncludes(test: FeelValue, val: FeelValue): FeelValue {
 	// [[1,2,3,4], [1,2,3]] rather than of its elements.
 	if (isFeelList(test) && isFeelList(val)) return deepEqual(test, val)
 	if (isFeelRange(test)) {
-		const cmpStart = compareValues(val, test.start)
-		const cmpEnd = compareValues(val, test.end)
+		// An open null endpoint is unbounded (what range("(..3]") makes); a closed
+		// one ([null..10]) stays a comparison with null, hence unknown.
+		const startOpenNull = test.start === null && !test.startIncluded
+		const endOpenNull = test.end === null && !test.endIncluded
+		const cmpStart = startOpenNull ? 0 : compareValues(val, test.start)
+		const cmpEnd = endOpenNull ? 0 : compareValues(val, test.end)
 		if (cmpStart === null || cmpEnd === null) return null
-		const startOk = test.startIncluded ? cmpStart >= 0 : cmpStart > 0
-		const endOk = test.endIncluded ? cmpEnd <= 0 : cmpEnd < 0
+		const startOk = startOpenNull || (test.startIncluded ? cmpStart >= 0 : cmpStart > 0)
+		const endOk = endOpenNull || (test.endIncluded ? cmpEnd <= 0 : cmpEnd < 0)
 		return startOk && endOk
 	}
 	if (isFeelList(test)) {

@@ -239,7 +239,12 @@ fn subtract_values(a: &Value, b: &Value) -> Option<Value> {
             );
         }
         (Value::DateTime(x), Value::DateTime(y)) => {
-            dt_dur(date_time_to_epoch_seconds(x).checked_sub(date_time_to_epoch_seconds(y)))
+            // Zones count as the instants they name; local vs zoned has no common clock.
+            let (dx, dy) = (date_to_epoch_days(&x.date), date_to_epoch_days(&y.date));
+            if !same_time_kind(&x.time, &y.time, dx, dy) {
+                return None;
+            }
+            dt_dur(date_time_to_seconds(x).checked_sub(date_time_to_seconds(y)))
         }
         (Value::DaysTimeDuration(x), Value::DaysTimeDuration(y)) => {
             dt_dur(x.seconds.checked_sub(y.seconds))
