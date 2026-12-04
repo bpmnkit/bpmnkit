@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-04 — CI minors from #366/#367
+
+`install-wasm-pack.sh` verifies a pinned sha256 per arch (x86_64, aarch64) and falls back to `cargo install` on an unknown arch or mismatch. `cargo-drift.mjs` exits non-zero when the RustSec DB did not load instead of reporting no drift. The cargo-drift workflow pushes its bot branch with `--force-with-lease`. CI's `generated` job fails when `apps/landing/src/generated/` is stale.
+
 ## 2026-12-04 — autonomous agent loop: CI robustness and bosun 0.27
 
 - Timing tests use work counts or relative timing (feel, drop, worker gRPC), so loaded runners no longer fail them; the feel `for` test uses 5k/50k loops so its repeated runs fit the 5 s timeout.

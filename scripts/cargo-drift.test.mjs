@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { baseSha, enforce, flagged } from "./cargo-drift.mjs"
+import { baseSha, enforce, flagged, parseReport } from "./cargo-drift.mjs"
 
 test("flagged lists vulnerable and warned crates once, as cargo update specs", () => {
 	const report = {
@@ -31,4 +31,14 @@ test("baseSha reads the PR base or the push's previous head, never a zero sha", 
 	assert.equal(baseSha("push", { before: "def" }), "def")
 	assert.equal(baseSha("push", { before: "0000000000" }), null)
 	assert.equal(baseSha("schedule", {}), null)
+})
+
+test("parseReport refuses a report that never loaded the advisory DB", () => {
+	assert.throws(() => parseReport("", "fetch failed", "Cargo.lock"), /no report/)
+	assert.throws(
+		() => parseReport('{"vulnerabilities":{"list":[]},"warnings":{}}', "", "Cargo.lock"),
+		/advisory database/,
+	)
+	const ok = parseReport('{"database":{"advisory-count":1},"warnings":{}}', "", "Cargo.lock")
+	assert.deepEqual(flagged(ok), [])
 })

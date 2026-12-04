@@ -67,7 +67,9 @@ jobs:
           git checkout -B "$BRANCH"
           git commit -qam "fix(deps): cargo update yanked/advisory crates (cargo-drift)" \
             -m "$(grep -E '^[a-z]+: cargo update' "$RUNNER_TEMP/drift.log" || true)"
-          git push -f origin "$BRANCH"
+          # Bot-owned branch, rewritten each run from fresh main. --force-with-lease (not -f) refuses
+          # to clobber commits a person pushed to it since this job fetched.
+          git push --force-with-lease origin "$BRANCH"
           owner="${REPO%%/*}"
           n="$(gh api "repos/$REPO/pulls?state=open&head=$owner:$BRANCH" --jq '.[0].number // empty')"
           if [ -z "$n" ]; then
