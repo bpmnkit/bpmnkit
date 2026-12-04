@@ -40,7 +40,7 @@ test("crates need a changeset for src, build.rs and Cargo.toml", () => {
 	}
 })
 test("crates ignore tests, benches, examples, scripts and docs", () => {
-	const files = ["tests/a.rs", "src/grpc_tests.rs", "benches/b.rs", "examples/c.rs", "scripts/d.sh", "README.md"]
+	const files = ["tests/a.rs", "benches/b.rs", "examples/c.rs", "scripts/d.sh", "README.md"]
 	const changed = files.map((f) => `crates/bpmnkit-xml/${f}`)
 	assert.equal(missingChangesets(changed, [], crates).length, 0)
 })

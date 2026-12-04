@@ -31,9 +31,7 @@ primary_region = "fra"
     method = "get"
     interval = "30s"
     timeout = "5s"
-    # Fly caps the grace at 1m. On a cold volume, --warm builds the dependency set before the
-    # listener binds (minutes), so deploy.sh waits longer for this check; later boots reuse /data/target.
-    grace_period = "1m"
+    grace_period = "10m" # --warm builds the dependency set before the listener binds
 
 [[vm]]
   size = "shared-cpu-2x"

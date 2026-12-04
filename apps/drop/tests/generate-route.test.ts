@@ -662,9 +662,8 @@ describe("POST /drop/api/generate — hedged", () => {
 		expect(ai.calls.map((c) => c.model)).toEqual([MODEL, FALLBACK])
 		expect(text(evs)).toBe(OTHER.join(""))
 		expect(evs.at(-1)).toEqual({ done: true, cached: false })
-		// The primary's queued start (400 ms) finishes, then sees it was cancelled: wait for that
-		// rather than a fixed 450 ms, which a slow runner can overrun.
-		await vi.waitFor(() => expect(ai.cancelled).toContain(MODEL), { timeout: 5000, interval: 20 })
+		await sleep(450) // the primary's queued start finishes, then sees it was cancelled
+		expect(ai.cancelled).toContain(MODEL)
 		// Both calls are charged: the fallback's usage, and the primary's prompt at least.
 		expect(await getBudgetSpent(env.DB, DAY)).toBeGreaterThan(
 			neuronsFor(FALLBACK, { promptTokens: 420, completionTokens: 160 }),
@@ -678,27 +677,19 @@ describe("POST /drop/api/generate — hedged", () => {
 		const evs = await events(await handleGenerate(post(DESCRIPTION), hedged(ai), NOW))
 		expect(ai.calls.map((c) => c.model)).toEqual([MODEL, FALLBACK])
 		expect(text(evs)).toBe(ANSWER.join(""))
-		await vi.waitFor(() => expect(ai.cancelled).toContain(FALLBACK), {
-			timeout: 5000,
-			interval: 20,
-		})
+		await sleep(450)
+		expect(ai.cancelled).toContain(FALLBACK)
 	})
 
 	it("asks the fallback at once when the primary fails, without waiting for the hedge", async () => {
 		const ai = fakeAi(ANSWER, {
 			byModel: { [MODEL]: { throws: true }, [FALLBACK]: { chunks: OTHER } },
 		})
-		// A hedge far past the test timeout: waiting for it fails the test, however slow the runner.
-		const HEDGE_MS = 600_000
 		const started = Date.now()
 		const evs = await events(
-			await handleGenerate(
-				post(DESCRIPTION),
-				hedged(ai, { AI_GENERATE_HEDGE_MS: String(HEDGE_MS) }),
-				NOW,
-			),
+			await handleGenerate(post(DESCRIPTION), hedged(ai, { AI_GENERATE_HEDGE_MS: "5000" }), NOW),
 		)
-		expect(Date.now() - started).toBeLessThan(HEDGE_MS)
+		expect(Date.now() - started).toBeLessThan(1000)
 		expect(text(evs)).toBe(OTHER.join(""))
 	})
 

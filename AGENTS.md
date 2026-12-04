@@ -51,11 +51,6 @@ npm i -D @bpmnkit/docspack
 
 - pnpm workspaces + Turborepo; TypeScript strict; Biome for lint and format; Vitest.
 - Verify with `pnpm turbo build typecheck check test`.
-- Cloud agent sessions: run `bash scripts/agent-setup.sh --gates` once (then `source
-  ~/.bpmnkit-agent-env` in new shells) before pushing. It installs the Node LTS CI uses, the
-  `packageManager` pnpm, and wasm-pack, then runs bosun's fmt/lint/typecheck/test gates. Without
-  it `pnpm install` fails on isolated-vm/better-sqlite3 and turbo fails with "Exec format error".
-  Rust gates: `pnpm verify:rust`.
 - After editing `apps/landing/src/content/docs/`, rebuild the docs pack:
   `pnpm --filter @bpmnkit/docspack build`.
 

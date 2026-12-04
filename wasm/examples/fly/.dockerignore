@@ -16,3 +16,5 @@ apps/drop
 apps/proxy
 packages
 **/dist
+**/*.md
+!wasm/crates/sdk/**/*.md

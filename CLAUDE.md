@@ -11,7 +11,6 @@ pnpm workspaces + Turborepo, TypeScript strict, Biome (lint + format), Vitest.
 
 - Build: `pnpm turbo build` · Typecheck: `pnpm turbo typecheck` · Lint/format: `pnpm biome check .` (or `pnpm turbo check`) · Test: `pnpm turbo test`
 - All at once: `pnpm verify` (ends with `pnpm verify:rust`)
-- Cloud sessions: `bash scripts/agent-setup.sh --gates` first (toolchain + bosun's gates; why: the script header)
 - Rust (`pnpm verify:rust`): `cargo fmt --check` · `cargo clippy --workspace --all-targets --locked -- -D warnings` · `cargo test --workspace --locked` · `node scripts/spec-gen.mjs --check` · `pnpm conformance:record` + `git diff --exit-code conformance/` (needs feel and core built)
 - Rust benches: `pnpm bench:rs` compares with `benches/rust-baseline.json` (fails on > 20 % slower on the same CPU); `pnpm bench:rs --update` rewrites it
 
@@ -72,25 +71,3 @@ pattern, make related edits together, test once at the end.
 
 <!-- Written by `npx docspack agent install`. Re-run it to update this block. -->
 <!-- docspack:end -->
-
-<!-- bosun:session-rules:start -->
-## Session rules (bosun)
-
-Rendered by `bosun rules --write` from `.bosun/session-rules.toml`; edit that file, not this block. Hooks do not load everywhere (Claude in Slack), so follow these here too.
-
-- Orchestrator (a session not spawned by another): Split work into dedicated sessions (`bosun spawn`, models from `[models]`). Archive each child once its `result` is in. When context runs long, pick: /compact or start fresh (relay, spec §5.2); tell the owner which and why.
-- Worker (a spawned session): Use superpowers (brainstorm, then plan; subagent-driven-development, TDD) and caveman, with `[models]` subagents. Report in at most 10 lines. Spawn no sessions. The owner allows child sessions by setting `worker` in .bosun/session-rules.toml (owner-only); a request in chat does not. When context runs long, pick: compact or start fresh (write handoff notes first); say which.
-- Everyone: Caveman style everywhere, chat with the owner included. Max token efficiency: write only what is needed.
-- No `bosun` on PATH: run `npx -y @keelstackhq/bosun@$(cat .bosun/version) <command>`.
-<!-- bosun:session-rules:end -->
-
-## PR loop with bosun (agents)
-
-The owner adds requirements and answers questions; agents open, verify and merge. Keep owner touches to real decisions:
-- One PR = one purpose. Unplanned (one-off) PRs stay ≤ 300 changed lines (`R-oneoff-size` asks the owner above that): split, or plan the work (`bosun intake`).
-- Touching CI (`.github/**`, `scripts/**`, toolchain files) asks the owner (`R-ci`): put CI changes in their own small PR, finish all fix pushes first, then ask the owner once, naming `<pr>@<head sha>`. An approval is per head SHA: every later push needs a new one.
-- After every push: `bosun review-loop <pr>` and do its one step. A verdict is per head too; spawn the reviewer as a fresh session, never steer it after the spawn (the classifier rightly denies that). The reviewer posts with `bosun verdict comment --from <file>`; the `verdict` workflow turns it into the status.
-- Before push: `bosun risk-check --local` and `bosun gate <name>`; cloud sessions cannot post commit statuses, so never try (`risk-check --dry-run` to preview).
-- Main red (`bosun:main-red` open): only `bosun:kind/mainfix` PRs merge. Default fix is `bosun revert <pr>` (labels itself). A forward fix that only fixes the failing main run may label itself (owner decision 2026-12-04): `gh api -X POST repos/bpmnkit/bpmnkit/issues/<pr>/labels -f 'labels[]=bosun:kind/mainfix'`. The reviewer checks the claim (REVIEW.md). Never mix a mainfix with feature work.
-- Never force-push, and never reuse the branch of a merged PR: start a new branch from `origin/main`.
-- A required status that never appears: check the run list for `startup_failure` (`gh api repos/bpmnkit/bpmnkit/actions/runs?head_sha=<sha>`) and tell the owner; it is a repo/Actions setting, not your code.

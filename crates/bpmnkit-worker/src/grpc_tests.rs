@@ -480,13 +480,7 @@ async fn worker_reconnects_over_real_grpc_and_completes_every_job() {
     let handler = |_: ActivatedJob| async { Ok::<_, JobError>(Complete::new()) };
     let report = Worker::new(Arc::clone(&client), cfg, handler)
         .stream(Arc::new(source(&addr, Credentials::None)))
-        // Until all three jobs are completed, not a fixed 800 ms window a slow runner can overrun;
-        // the deadline only bounds a real hang.
-        .run(all_completed(
-            Arc::clone(&client),
-            3,
-            Duration::from_secs(30),
-        ))
+        .run(tokio::time::sleep(Duration::from_millis(800)))
         .await;
     assert!(report.abandoned.is_empty());
     let mut done: Vec<_> = client
@@ -500,20 +494,4 @@ async fn worker_reconnects_over_real_grpc_and_completes_every_job() {
     done.sort();
     assert_eq!(done, ["1", "2", "3"]);
     assert!(mock.opens.load(Ordering::SeqCst) >= 2);
-}
-
-/// Resolves once `client` has `n` completions, or at `deadline`, whichever comes first.
-async fn all_completed(client: Arc<FakeClient>, n: usize, deadline: Duration) {
-    let until = tokio::time::Instant::now() + deadline;
-    while tokio::time::Instant::now() < until {
-        let done = client
-            .commands()
-            .iter()
-            .filter(|c| matches!(c, Call::Complete(..)))
-            .count();
-        if done >= n {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
 }

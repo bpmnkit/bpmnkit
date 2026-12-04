@@ -10,31 +10,30 @@ if [ -f scripts/proxy-ca.sh ]; then bash scripts/proxy-ca.sh install || echo "se
 # Pinned tool versions; the bosun channel moves them with its own versions (a reviewed PR).
 NODE_MAJOR=24
 PNPM_VERSION=12.15.0
-SPLICE_VERSION=0.26.1
+SPLICE_VERSION=0.24.0
 # npm's dist.integrity (sha512) of each tool's launcher and linux binary packages, from
 # `npm view @keelstackhq/<package>@<version> dist.integrity`; move them with the version.
-SPLICE_SHA512=LocLZuFPRIm0UyMxT2naV7aVGnEIR96m+JpZ+loxpBlyfh3qiRlAqemN3jMaxFPgqryYzxhJZ6Trw+e//i3Siw==
-SPLICE_LINUX_X64_SHA512=ZXNE18VKT6+qKd6ec+YGDgVw3bflOo73AEOe0/UZBvc+p6SeIvDJxV8DHFGOH3B3kOzLTrT7oNqmH0BmoyNveQ==
-SPLICE_LINUX_ARM64_SHA512=vz132OHt4lBG7zGa+HWoNgiQnIFHnaCEHyEJsEmlZtQeFB20d88RirkSi0Kv3/lgAlDpJEBtiwyCY3YXGDvuvA==
-HOIST_VERSION=0.26.1
-HOIST_SHA512=AMoIDUw7q1R/1vTLo1lgAjahhlWxCT4n8OvJEfhQ+E4R/PDPptu/UxPmuN1bJiH7cgkQnfmbTpsMy2NEKCIfgQ==
-HOIST_LINUX_X64_SHA512=DWi8cQAmzXSUVGDHUBc+WzO9NbEov1+7uGaIcqcUkYaD2/rHOUeofF59XcRNYNr+oDGUmgt+9hABl0v9FyurYw==
-HOIST_LINUX_ARM64_SHA512=APplUgpBoi2OLfsHoVqqKsGlEYBVTyaNpLTwRbZKlIJjw76P0hKOwnHektNSiJ/Z+S1A1cDaBnqWlpRo2osthw==
-BERTH_VERSION=0.26.1
-BERTH_SHA512=DsidZRfB9Dw+lBa5ezUYHLsWX+Tvz3rA9WNA73mo0DeBtKFov4XMqg8Yg+87vKhDXwoLBLUKbrqaRH5IXbsBPA==
-BERTH_LINUX_X64_SHA512=INPgxGaH5wpRpfomCdw/38Uu28eDvDon487jhEYIQMMpbeF3pe9yekE9/2m3Vtucbr2gJgiPNh2vbnGdZxMykQ==
-BERTH_LINUX_ARM64_SHA512=6d9YFLFPzVbuDQ+WITL4P2oC8RdHUEq2bVns+wEPjQ/uPwXuzrAOJQEO2S9WFHEaSVIMhjp8RECBt8g5J3AEbw==
+SPLICE_SHA512=bpKo3v/MN/+3O7brdggIJZJZ7Kv0DTZC7CmF+SVkmM/nG14m+4mtmBsc/PxmWN51RCEJqFiy5ORbQWOSyA8xgw==
+SPLICE_LINUX_X64_SHA512=B3xnc51gXMA1nJpTNMjIR5gDVCbQZl+Rdbbe66SIjqx1IACkxX8ggo56NmoeOjFJ7n79q2reK0HCme6Pc0YcRw==
+SPLICE_LINUX_ARM64_SHA512=K8GTzZEPIe0TwTNQ7thRPT7wFq1ZWRO0+7YuCcBwE4/p8cMBmFEvjpHttB3Gjzp5Xs2ii/c3VbwXNPGW+Zw2+Q==
+HOIST_VERSION=0.24.0
+HOIST_SHA512=yZTJPD6BcrGwDzc6MMdT1Fagc0IqkpKaBtx1Tey5TaBC77ny+kpFbPTqaWkiRMTsP5KvbFcTms3DTSSWPwK7BA==
+HOIST_LINUX_X64_SHA512=XzaKk6FMeS8vdtvsnHaVom283nLi/7TmzA4fewJXJf7WKIT5FqimDvVU4lr5MZAflovSlDhuLTHstv1zLuHdtA==
+HOIST_LINUX_ARM64_SHA512=l8ugaCwBe1He/lWqodtBQC58Eso+qQyB3cHkNvOyOFsB5xQdM1cEQlj4e9LVy4APhcdz30zdJ7LWNblLNomjow==
+BERTH_VERSION=0.24.0
+BERTH_SHA512=Yo0pa4sFMWofSG7tHxh1jfctPHJGVebGKd+/0cMtvcTjtDO97KtHcY6H88rFKC0TrrgYwIlShQlNOna4yOscVQ==
+BERTH_LINUX_X64_SHA512=ZabJC/CanKtlzCjHFlxM0Yx3PtJl/LfeJAqPkRB2MM5zO8QTMm5exOVWe87nr5aKw5RCTkZcnooIzgvxnyFiBw==
+BERTH_LINUX_ARM64_SHA512=Xg7eV11tO14ZHMIQ6bvazkq786y8xsnHGudH4id30e9pSh0x50h/ZcMwR1haoy6mlXplk1iWzuNbE1g0VUkD9g==
 # cargo-deny's prebuilt binary as npm packages (@keelstackhq/cargo-deny, its launcher, and
 # cargo-deny-linux-<arch>), pinned like the tools above. Empty until their first publish: then the
-# Rust step installs the checksummed release binary below instead.
+# Rust step builds it with `cargo install --locked cargo-deny` (minutes) instead.
 CARGO_DENY_VERSION=""
 CARGO_DENY_SHA512=""
 CARGO_DENY_LINUX_X64_SHA512=""
 CARGO_DENY_LINUX_ARM64_SHA512=""
-# Prebuilt cargo tools: release tarballs from github.com (served by
-# release-assets.githubusercontent.com), each pinned by the sha256 of the tarball for this machine.
-# A missing pin or checksum, a failed download or a mismatch warns and skips that tool; nothing is
-# ever built from source.
+# Prebuilt cargo tools (cargo install builds them from source: minutes). Release tarballs from
+# github.com (served by release-assets.githubusercontent.com), each pinned by the sha256 of the
+# tarball for this machine; a mismatch or a failed download falls back to `cargo install --locked`.
 # The pins live in .bosun/pins.toml (one source, also read by CI); move a pin there with its checksums.
 PINS=.bosun/pins.toml
 pin() { awk -v s="[$1]" -v k="$2" '$0 == s { on = 1; next } /^\[/ { on = 0 } on && $1 == k && $2 == "=" { gsub(/"/, "", $3); print $3; exit }' "$PINS" 2>/dev/null || true; }
@@ -52,7 +51,7 @@ KEELSTACK_MARKETPLACE_REF=main
 SUPERPOWERS_SHA=22f0b463e7a5e579904dd6211a520321035526f7
 CAVEMAN_SHA=a9cc1f7b82598852e8c6b8e599dde6ac2491b26e
 # The bosun release this repo pins in .bosun/version.
-BOSUN_VERSION=0.27.0
+BOSUN_VERSION=0.25.0
 # Stacks of this checkout: Rust steps run only with a Cargo.toml or a toolchain file, pnpm only
 # with a pnpm-lock.yaml, a pnpm-workspace.yaml or a package.json `packageManager` of pnpm.
 HAS_RUST=""
@@ -65,9 +64,9 @@ for d in "." .; do
 done
 if [ ! -f "$PINS" ] || [ -z "$NEXTEST_VERSION" ] || [ -z "$CARGO_DENY_BIN_VERSION" ]; then
   if [ -n "$HAS_RUST" ]; then
-    echo "setup-script: $PINS is missing or incomplete; the cargo tool without a pin is skipped (restore it: splice update --channel bosun)" >&2
+    echo "setup-script: $PINS is missing or incomplete; cargo-deny and cargo-nextest are skipped (restore it: splice update --channel bosun)" >&2
   fi
-  # A tool without its pin is skipped, the other one still installs.
+  NEXTEST_VERSION="" CARGO_DENY_BIN_VERSION=""
 fi
 
 # Rust is not pinned here: the version is the `channel` of the repo's rust-toolchain.toml (or the
@@ -213,18 +212,22 @@ install_tool splice "$SPLICE_VERSION" "$SPLICE_SHA512" "$SPLICE_LINUX_X64_SHA512
 install_tool hoist "$HOIST_VERSION" "$HOIST_SHA512" "$HOIST_LINUX_X64_SHA512" "$HOIST_LINUX_ARM64_SHA512"
 install_tool berth "$BERTH_VERSION" "$BERTH_SHA512" "$BERTH_LINUX_X64_SHA512" "$BERTH_LINUX_ARM64_SHA512"
 # cargo-deny for the deps gate: the pinned npm packages when their pin is set, else (or when that
-# install fails) its checksummed release binary. cargo-nextest, the test tool, always installs the
-# same way below. Only a verified install (its recorded fingerprint) counts, not another cargo-deny
-# on PATH.
-# cargo_tool <crate> <version> <url> <sha256>: the pinned prebuilt binary in $CARGO_HOME/bin.
-# Warm: skipped only when the binary there has the sha256 recorded at its verified install (a
-# binary that merely prints the version is not trusted). Never fails: it warns and skips.
+# install fails) built by cargo. The test gate's own tool (cargo-nextest) installs below. Only a verified install
+# (its recorded fingerprint) counts, not another cargo-deny on PATH.
+# cargo_tool <crate> <version> <url> <sha256>: the pinned prebuilt binary in $CARGO_HOME/bin, else
+# `cargo install --locked`. Warm: skipped only when the binary there has the sha256 recorded at
+# its verified install (a binary that merely prints the version is not trusted). Never fails.
 cargo_tool() {
   crate="$1" ver="$2" url="$3" sum="$4"
   dest="${CARGO_HOME:-${HOME:-/root}/.cargo}/bin"
   rec="$SETUP_STATE_DIR/$crate@$ver.bin.sha256"
   if [ -z "$sum" ]; then
-    echo "setup-script: no pinned sha256 for $crate $ver on this machine in $PINS; skipping $crate" >&2
+    # No pinned checksum for this machine in .bosun/pins.toml: no prebuilt, build that version.
+    if command -v cargo >/dev/null 2>&1; then
+      cargo install --locked "$crate" --version "$ver" || echo "setup-script: cargo install of $crate failed; continuing without it" >&2
+    else
+      echo "setup-script: no cargo found; skipping $crate" >&2
+    fi
     return 0
   fi
   if [ -f "$rec" ] && [ -x "$dest/$crate" ] &&
@@ -240,8 +243,12 @@ cargo_tool() {
     return 0
   fi
   [ -z "${d:-}" ] || rm -rf "$d"
-  echo "setup-script: $crate $ver download failed or does not match its pinned sha256; skipping $crate" >&2
-  return 0
+  echo "setup-script: prebuilt $crate $ver unavailable or not matching its pinned sha256; building it with cargo (minutes)" >&2
+  if command -v cargo >/dev/null 2>&1; then
+    cargo install --locked "$crate" || echo "setup-script: cargo install of $crate failed; continuing without it" >&2
+  else
+    echo "setup-script: no cargo found; skipping $crate" >&2
+  fi
 }
 # A repo with hull's pins.toml and scripts/pins.mjs (`--shell` prints PIN_X='v') should pin the
 # same nextest and cargo-deny versions as .bosun/pins.toml. A different version has no checksum
@@ -284,8 +291,10 @@ if [ -n "$HAS_RUST" ]; then
       "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_BIN_VERSION}/cargo-deny-${CARGO_DENY_BIN_VERSION}-${DENY_ARCH}-unknown-linux-musl.tar.gz" \
       "$DENY_SUM"
   fi
-  # cargo-nextest always (the repo's CI runs it), from its checksummed release binary.
-  if [ -n "$NEXTEST_VERSION" ]; then
+  # cargo-nextest only while the pinned bosun's test gate runs it (releases before 0.12.0, spec
+  # §7) or a repo profile names it: `cargo install` builds it from source (minutes).
+  if [ -n "$NEXTEST_VERSION" ] && { [ "$(printf '%s\n0.12.0\n' "$BOSUN_VERSION" | sort -V | head -n1)" != 0.12.0 ] ||
+    grep -qs nextest .bosun/profiles/rust.toml; }; then
     cargo_tool cargo-nextest "$NEXTEST_VERSION" \
       "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${NEXTEST_VERSION}/cargo-nextest-${NEXTEST_VERSION}-${DENY_ARCH}-unknown-linux-gnu.tar.gz" \
       "$NEXTEST_SUM"
