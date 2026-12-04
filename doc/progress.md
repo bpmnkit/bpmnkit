@@ -1,5 +1,13 @@
 # Progress
 
+## 2026-12-04 — autonomous agent loop: CI robustness and bosun 0.27
+
+- `scripts/check-test-deps.mjs` also catches tasks that do not wait for a dependency's non-build producer (`^build:wasm`) and typecheck-time imports; 3 races fixed (engine and studio typecheck vs reebe-wasm, flow typecheck vs engine).
+- Timing tests use work counts or relative timing (feel, drop, worker gRPC), so loaded runners no longer fail them.
+- `scripts/cargo-drift.mjs`: cargo audit fails a PR only when it changed that lockfile; nightly `cargo-drift.yml` opens mainfix PRs (needs `DRIFT_PR_TOKEN`). reebe pin-project-lite 0.2.19.
+- `scripts/agent-setup.sh --gates`: cloud agents get Node 26, a working pnpm and run bosun's gates; landing `ecosystem.ts` regenerated on version.
+- bosun pinned to 0.27.0; REVIEW.md makes the reviewer verify mainfix claims; CLAUDE.md documents the PR loop with bosun.
+
 ## 2026-12-03 — tests wait for dependencies' wasm builds
 
 `turbo.json`: `test` also depends on `^build:wasm`. `@bpmnkit/reebe-wasm` has only a `build:wasm` task, so `^build` did not wait for it and bosun's bare `turbo test` on main ran the engine's wasm-runner tests before the wasm package existed (main red, #361).
