@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { FeelNumber } from "../src/decimal.js"
 import { MAX_ITERATIONS, evaluate, evaluateUnaryTests } from "../src/evaluator.js"
 import type { EvalContext } from "../src/evaluator.js"
 import { parseExpression, parseUnaryTests } from "../src/parser.js"
@@ -464,20 +465,35 @@ describe("fuzz regressions", () => {
 	}, 60_000)
 
 	it("refuses a range past MAX_ITERATIONS before stepping through it", () => {
-		const start = Date.now()
-		expect(eval_("for x in 1..1000001 return x")).toBeNull()
-		expect(eval_("for x in 0..-1000000 return x")).toBeNull()
-		expect(eval_('for x in (-16..-332.36 ** 3) return ctx.a + " " + string(82)')).toBeNull()
-		expect(eval_("some x in 1..2000000 satisfies x > 5")).toBeNull()
-		expect(eval_('for d in @"2000-01-01"..@"5000-01-01" return d')).toBeNull()
-		// Each is refused from the span alone (a few ms here); stepping would take minutes.
-		expect(Date.now() - start).toBeLessThan(5000)
+		// Counted work, not wall-clock: stepping would do ~1M additions per range; refusing from the
+		// span alone does a handful.
+		const add = vi.spyOn(FeelNumber.prototype, "add")
+		try {
+			expect(eval_("for x in 1..1000001 return x")).toBeNull()
+			expect(eval_("for x in 0..-1000000 return x")).toBeNull()
+			expect(eval_('for x in (-16..-332.36 ** 3) return ctx.a + " " + string(82)')).toBeNull()
+			expect(eval_("some x in 1..2000000 satisfies x > 5")).toBeNull()
+			expect(add.mock.calls.length).toBeLessThan(100)
+		} finally {
+			add.mockRestore()
+		}
+		// Date ranges step plain day numbers, so compare with stepping a tenth of the limit: on the
+		// same machine, refusing ~1.1M days must cost less than walking 100k of them.
+		const walk = minMs(() => eval_('count(for d in @"2000-01-01"..@"2273-10-16" return d)'))
+		const refuse = minMs(() =>
+			expect(eval_('for d in @"2000-01-01"..@"5000-01-01" return d')).toBeNull(),
+		)
+		expect(refuse).toBeLessThan(walk)
 	})
 
 	it("a long for is linear: partial is bound only when the body reads it", () => {
-		const start = Date.now()
-		expect(eval_("count(for x in 1..200000 return x)")).toBe(200000)
-		expect(Date.now() - start).toBeLessThan(3000)
+		expect(eval_("count(for x in 1..50000 return x)")).toBe(50000)
+		// Relative, not wall-clock: 10x the passes costs ~10x when linear and ~100x when each pass
+		// copies `partial`. Below 40x leaves room for CI noise and still fails a quadratic loop.
+		// 50k, not 200k: minMs runs each size 4 times, which must fit the 5 s test timeout on CI.
+		const small = minMs(() => eval_("count(for x in 1..5000 return x)"))
+		const large = minMs(() => eval_("count(for x in 1..50000 return x)"))
+		expect(large).toBeLessThan(40 * Math.max(small, 0.5))
 		expect(eval_("for i in 1..3 return count(partial)")).toEqual([0, 1, 2])
 		expect(eval_("for i in 1..3 return (function() partial)()")).toEqual([[], [[]], [[], [[]]]])
 	})
@@ -571,10 +587,27 @@ describe("regex cache", () => {
 
 describe("zoned date-time literals in loops", () => {
 	it("does not rebuild the time zone check on every pass", () => {
-		// Uncached, each pass built an Intl.DateTimeFormat: 20 000 passes took over a second.
-		const start = performance.now()
-		const r = eval_('for x in 1..20000 return @"2024-03-31T02:30:00@Europe/Berlin"')
-		expect(Array.isArray(r) && r.length).toBe(20000)
-		expect(performance.now() - start).toBeLessThan(800)
+		// Uncached, each pass built an Intl.DateTimeFormat: count those instead of timing the loop.
+		const built = vi.spyOn(Intl, "DateTimeFormat")
+		try {
+			const r = eval_('for x in 1..20000 return @"2024-03-31T02:30:00@Europe/Berlin"')
+			expect(Array.isArray(r) && r.length).toBe(20000)
+			// One for the zone check and one for its offset, at most; uncached it was 2 per pass.
+			expect(built.mock.calls.length).toBeLessThanOrEqual(2)
+		} finally {
+			built.mockRestore()
+		}
 	})
 })
+
+/** Fastest of a few runs after a warm-up, in ms: the minimum filters scheduler and GC noise. */
+function minMs(run: () => unknown, runs = 3): number {
+	run()
+	let best = Number.POSITIVE_INFINITY
+	for (let i = 0; i < runs; i++) {
+		const start = performance.now()
+		run()
+		best = Math.min(best, performance.now() - start)
+	}
+	return best
+}
