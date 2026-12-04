@@ -1,11 +1,14 @@
 # One image, three processes (see start.sh). Build context is the REPO ROOT:
-#   fly deploy --config wasm/examples/fly/fly.toml --dockerfile wasm/examples/fly/Dockerfile \
-#     --ignorefile wasm/examples/fly/.dockerignore --remote-only
+#   fly deploy --config wasm/examples/fly/fly.toml --dockerfile wasm/examples/fly/Dockerfile --remote-only
+# BuildKit reads Dockerfile.dockerignore next to this file; without it the context is the whole
+# repo (GBs of node_modules and target dirs).
 ARG RUST_VERSION=1.97
 
 FROM rust:${RUST_VERSION}-bookworm AS build
 RUN apt-get update && apt-get install -y --no-install-recommends cmake pkg-config && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
+# crates/* inherit edition, version and dependencies from the root workspace manifest.
+COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY apps/reebe ./apps/reebe
 COPY wasm ./wasm

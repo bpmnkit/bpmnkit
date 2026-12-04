@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-04 — autonomous agent loop: CI robustness and bosun 0.27
+
+- Timing tests use work counts or relative timing (feel, drop, worker gRPC), so loaded runners no longer fail them.
+- `scripts/cargo-drift.mjs`: cargo audit fails a PR only when it changed that lockfile; nightly `cargo-drift.yml` opens mainfix PRs (needs `DRIFT_PR_TOKEN`). reebe pin-project-lite 0.2.19.
+- `scripts/agent-setup.sh --gates`: cloud agents get Node 26 (pinned, sha256-checked, x64/arm64), a working pnpm, and run bosun's gates; landing `ecosystem.ts` regenerated on version.
+- `scripts/changeset-check.mjs` treats crates' `*_tests.rs` unit-test modules as tests (no changeset needed).
+- bosun pinned to 0.27.0; REVIEW.md makes the reviewer verify mainfix claims; CLAUDE.md documents the PR loop with bosun.
+
+## 2026-12-04 — Fly appliance: first deploy fixes
+
+The first `deploy.sh` run failed: the image did not copy the root `Cargo.toml` that `crates/*` inherit from, and the build context was the whole repo (2.7 GB) because Fly's Depot builder ignores `--ignorefile`. The Dockerfile copies `Cargo.toml`/`Cargo.lock`; the ignore file is now `Dockerfile.dockerignore` (BuildKit reads it next to the Dockerfile) and no longer drops `*.md` (`bpmnkit-worker` embeds its README). Fly caps the check grace at 1m, so `deploy.sh` waits up to 20m for the first boot's `--warm`.
+
 ## 2026-12-04 — main red: tasks wait for dependencies' wasm builds (#361)
 
 `turbo.json`: `test` and `typecheck` also depend on `^build:wasm`; `@bpmnkit/reebe-wasm` has only a `build:wasm` task, so `^build` did not wait for it and engine tests failed to resolve it. `packages/flow` and `packages/patterns` typecheck wait for the engine build. `scripts/check-test-deps.mjs` now also catches tasks that do not wait for a dependency's non-build producer, and typecheck-time imports.
