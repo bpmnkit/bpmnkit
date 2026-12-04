@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-04 — main red: tasks wait for dependencies' wasm builds (#361)
+
+`turbo.json`: `test` and `typecheck` also depend on `^build:wasm`; `@bpmnkit/reebe-wasm` has only a `build:wasm` task, so `^build` did not wait for it and engine tests failed to resolve it. `packages/flow` and `packages/patterns` typecheck wait for the engine build. `scripts/check-test-deps.mjs` now also catches tasks that do not wait for a dependency's non-build producer, and typecheck-time imports.
+
 ## 2026-12-02 — pin-project-lite 0.2.19
 
 `pin-project-lite` 0.2.17 was yanked, which fails `cargo audit --deny warnings` in Conformance (Rust). Both lockfiles move to 0.2.19.

@@ -15,13 +15,13 @@
 			"persistent": true
 		},
 		"typecheck": {
-			"dependsOn": ["^build"]
+			"dependsOn": ["^build", "^build:wasm"]
 		},
 		"check": {
 			"dependsOn": []
 		},
 		"test": {
-			"dependsOn": ["^build"]
+			"dependsOn": ["^build", "^build:wasm"]
 		}
 	}
 }
