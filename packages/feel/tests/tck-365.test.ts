@@ -71,4 +71,8 @@ describe("zoned date-time subtraction", () => {
 			type: "days-time-duration",
 			seconds: -3600,
 		}))
+	it("is null when one side is local", () => {
+		expect(ev('@"2021-01-02T10:10:10" - @"2021-01-01T10:10:10@Asia/Dhaka"')).toBeNull()
+		expect(ev('@"2021-01-02T10:10:10" - @"2021-01-01T10:10:10+01:00"')).toBeNull()
+	})
 })

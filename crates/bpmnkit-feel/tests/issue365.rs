@@ -53,3 +53,19 @@ fn zoned_date_time_subtraction_uses_instants() {
         ev("duration(\"P1DT5H\")")
     );
 }
+
+#[test]
+fn local_minus_zoned_date_time_is_null() {
+    assert_eq!(
+        ev(r#"@"2021-01-02T10:10:10" - @"2021-01-01T10:10:10@Asia/Dhaka""#),
+        Value::Null
+    );
+    assert_eq!(
+        ev(r#"@"2021-01-02T10:10:10" - @"2021-01-01T10:10:10+01:00""#),
+        Value::Null
+    );
+    assert_eq!(
+        ev(r#"@"2021-01-02T10:10:10" - @"2021-01-01T10:10:10""#),
+        ev(r#"duration("P1D")"#)
+    );
+}
