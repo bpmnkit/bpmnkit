@@ -1,5 +1,14 @@
 # @bpmnkit/feel
 
+## 2.1.1
+
+### Patch Changes
+
+- b8999e6: A `{` in a regex that does not start a counted repetition (`{}`, `{,2}`, `a{a}`) makes `matches`, `replace` and `extract` return null, as in Java and the Rust twin; whitespace inside `{ 2 , 3 }` is ignored. Days-time duration seconds are now split, added and subtracted exactly: `string(76.542 * @"PT36H")` is `P114DT19H30M43.2S`, and time/date-time differences and time shifts keep fractional seconds exact.
+- d323491: `list contains` compares lists, contexts and dates by value, like `index of` and the Rust evaluator: `list contains([[1]], [1])` is now `true` (was `false`).
+- 8711af9: `sum([])` (and `sum()`) now returns null, as DMN 1.5 (Table 75) and Camunda 8 do, instead of 0. `sum([0])` is still 0.
+- deea32f: Four DMN TCK cases now match (#365): `list replace(list, position, newItem)` and `list replace(list, match, newItem)` exist (1-based, negative positions count from the end, an out-of-range position is null); `range("[18..21]")` parses a range string, so it equals the `[18..21]` literal and works as an `in` test (`2 in range("[1..3]")`), takes FEEL-literal endpoints (`1e3`, `-5`) and treats an open null or omitted end as unbounded (`1000 in range("[1..null)")`), in both engines; and subtracting two date-times resolves named zones to real offsets, so `@"2021-01-02T10:10:10@Europe/Paris" - @"2021-01-01T10:10:10@Asia/Dhaka"` is `P1DT5H` (and is null when one side is local).
+
 ## 2.1.0
 
 ### Minor Changes
