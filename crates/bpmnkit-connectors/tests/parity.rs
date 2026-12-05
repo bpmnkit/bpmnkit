@@ -200,7 +200,7 @@ fn every_catalog_template_binds_like_ts() {
             "{id}: problems"
         );
     }
-    assert_eq!(by_sha, 134);
+    assert_eq!(by_sha, records.len());
     assert!(by_xml >= 15, "{by_xml} stored xml files");
 }
 
