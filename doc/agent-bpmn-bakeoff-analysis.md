@@ -64,7 +64,7 @@ each of those cut time; ours has the same levers.
 ### 3. Things that already work and should be advertised
 
 - Bundled templates: `io.camunda.connectors.HttpJson.v2` v18 and
-  `io.camunda.connectors.agenticai.ai-agent-subprocess.v2` v1 (`connectors/templates/generated.ts`).
+  `io.camunda.connectors.agenticai.ai-agent-subprocess.v2` v5 (`connectors/templates/generated.ts`).
 - `applyTemplateToElement(defs, id, template, values)` — every binding kind incl. `zeebe:adHoc`,
   idempotent, no shell.
 - `lintDiagram` + `analyzeCamundaCompat` (8.0–8.10) and `bpmnkit lint lint --profile deploy`

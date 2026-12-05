@@ -115,7 +115,7 @@ export function buildAiAgentChat(): BpmnDefinitions {
 	const { definitions, problems } = applyTemplates(model, [
 		{
 			elementId: "AI_Agent",
-			template: "io.camunda.connectors.agenticai.ai-agent-subprocess.v2@1",
+			template: "io.camunda.connectors.agenticai.ai-agent-subprocess.v2@5",
 			values: {
 				"provider.type": "openai",
 				"provider.openai.api.type": "responses",

@@ -123,7 +123,7 @@ describe("bake-off: AI Agent Chat With Tools (fixtures/bakeoff/spec.md)", () => 
 
 	it("stamps the template ids and versions", () => {
 		expect(element("AI_Agent").unknownAttributes["zeebe:modelerTemplate"]).toBe(AGENT_TEMPLATE)
-		expect(element("AI_Agent").unknownAttributes["zeebe:modelerTemplateVersion"]).toBe("1")
+		expect(element("AI_Agent").unknownAttributes["zeebe:modelerTemplateVersion"]).toBe("5")
 		for (const id of TOOLS) {
 			expect(element(id).unknownAttributes["zeebe:modelerTemplate"], id).toBe(HTTP_TEMPLATE)
 			expect(element(id).unknownAttributes["zeebe:modelerTemplateVersion"], id).toBe("18")

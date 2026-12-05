@@ -94,6 +94,7 @@ export const CONNECTOR_ALIASES: Readonly<
 		operations: ["input.operationGroup", "input.tableOperation", "input.itemOperation"],
 	},
 	"io.camunda.connectors.EasyPost.v1": { alias: "easypost", operations: ["operationType"] },
+	"io.camunda.connectors.ElevenLabs.v1": { alias: "elevenlabs", operations: ["operationId"] },
 	"io.camunda.connectors.email.v1": {
 		alias: "email",
 		operations: [
@@ -183,6 +184,7 @@ export const CONNECTOR_ALIASES: Readonly<
 	"io.camunda.connectors.agenticai.mcp.client.v0": { alias: "mcp" },
 	"io.camunda.mcp.start-message": { alias: "mcp-message-start" },
 	"io.camunda.connectors.agenticai.mcp.remoteclient.v0": { alias: "mcp-remote" },
+	"io.camunda.connectors.Mixpanel.v1": { alias: "mixpanel", operations: ["operationId"] },
 	"io.camunda.connectors.inbound.MSFT.O365.EmailBoundary.v1": { alias: "o365-email-boundary" },
 	"io.camunda.connectors.inbound.MSFT.O365.EmailIntermediate.v1": { alias: "o365-email-catch" },
 	"io.camunda.connectors.inbound.MSFT.O365.EmailMessageStart.v1": {
@@ -233,6 +235,7 @@ export const CONNECTOR_ALIASES: Readonly<
 	"io.camunda.connectors.inbound.Slack.MessageStartEvent.v1": { alias: "slack-message-start" },
 	"io.camunda.connectors.inbound.Slack.ReceiveTask.v1": { alias: "slack-receive" },
 	"io.camunda.connectors.inbound.Slack.StartEvent.v1": { alias: "slack-start" },
+	"io.camunda.connectors.Snowflake.v1": { alias: "snowflake", operations: ["operationId"] },
 	"io.camunda.connectors.AWSSNS.v1": { alias: "sns" },
 	"io.camunda.connectors.inbound.AWSSNS.Boundary.v1": { alias: "sns-boundary" },
 	"io.camunda.connectors.inbound.AWSSNS.IntermediateCatchEvent.v1": { alias: "sns-catch" },

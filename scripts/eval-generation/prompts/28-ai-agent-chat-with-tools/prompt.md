@@ -22,7 +22,7 @@ process ends.
    retry path, then leads to the agent.
 3. **AI agent** `AI_Agent`, named "AI Agent". It is an ad-hoc sub-process configured with the
    Camunda **AI Agent Sub-process** connector template
-   (`io.camunda.connectors.agenticai.ai-agent-subprocess.v2`, template version 1). Settings:
+   (`io.camunda.connectors.agenticai.ai-agent-subprocess.v2`, template version 5). Settings:
    - Model provider: OpenAI, using the Responses API, with a custom backend.
      - Endpoint: secret `CAMUNDA_PROVIDED_LLM_API_ENDPOINT`.
      - Authentication: API key, from secret `CAMUNDA_PROVIDED_LLM_API_KEY`.

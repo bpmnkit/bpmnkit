@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Target platform for every fixture: `modeler:executionPlatform="Camunda Cloud"`, `executionPlatformVersion` `8.10.0`.
-- Templates: `io.camunda.connectors.HttpJson.v2` version `18`; `io.camunda.connectors.agenticai.ai-agent-subprocess.v2` version `1` (both already bundled in `packages/core/src/connectors/templates/generated.ts`).
+- Templates: `io.camunda.connectors.HttpJson.v2` version `18`; `io.camunda.connectors.agenticai.ai-agent-subprocess.v2` version `5` (both already bundled in `packages/core/src/connectors/templates/generated.ts`).
 - No new runtime or dev dependencies. Dev dependencies go in the root `package.json` only.
 - Zero `tsc` errors, zero Biome findings, all existing tests pass: `pnpm turbo typecheck check test`.
 - Every change adds a line to `doc/progress.md`. Feature additions go in `doc/features.md`.
@@ -264,7 +264,7 @@ Hints exist only during the build. They are not written to the model or the XML.
 - Modify: `plugins-claude/bpmnkit-claude/skills/agent/SKILL.md` and its `references/agentic.md`
 - Modify: `plugins-claude/bpmnkit-claude/skills/connect/SKILL.md` (mention `casen connector apply` and `show --filter`)
 
-- [ ] **Step 1: Replace the v1 job-worker guidance with the v2 sub-process flow.** The flow is `adHocSubProcess` + `applyTemplates`, using `ai-agent-subprocess.v2@1` and job type `io.camunda.agenticai:aiagent:subprocess:2`. Keep v1 as a short "older Camunda" note. Point to the recipe chunk ids from Task 7.
+- [ ] **Step 1: Replace the v1 job-worker guidance with the v2 sub-process flow.** The flow is `adHocSubProcess` + `applyTemplates`, using `ai-agent-subprocess.v2@5` and job type `io.camunda.agenticai:aiagent:subprocess:2`. Keep v1 as a short "older Camunda" note. Point to the recipe chunk ids from Task 7.
 - [ ] **Step 2: Add a gate checklist.** Run `casen lint lint <file> --profile deploy` (0 errors), then `renderBpmnAscii` for a layout check, then tests.
 - [ ] **Step 3: Verify.** `grep -n "aiagent-job-worker" plugins-claude/bpmnkit-claude/skills/agent/SKILL.md` matches only the v1 note.
 - [ ] **Step 4: Commit** `docs(skills): agent skill uses AI Agent sub-process v2`
