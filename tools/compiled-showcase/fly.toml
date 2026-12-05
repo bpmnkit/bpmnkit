@@ -1,0 +1,38 @@
+# Fly.io, one Machine per partition, with a volume. Documented, not deployed by CI or run.sh.
+# One app per process definition (order here); repeat with another name/partition for payment and put
+# bpmnkit-gateway (BPMNKIT_BACKENDS=http://order.internal:8080,...) in front on Fly's private network.
+#
+#   fly launch --no-deploy --copy-config --config tools/compiled-showcase/fly.toml
+#   fly volumes create order_state --size 1 --region fra
+#   fly deploy --config tools/compiled-showcase/fly.toml --dockerfile tools/compiled-showcase/Dockerfile \
+#       --build-target app --build-arg BPMN=order.bpmn --build-arg PROCESS=order .
+app = "bpmnkit-showcase-order"
+primary_region = "fra"
+
+[env]
+  PORT = "8080"
+  BPMNKIT_STATE_DIR = "/state"
+  # Each Machine is its own partition; keys carry it, so it must never change for a volume.
+  BPMNKIT_PARTITION_ID = "1"
+
+[mounts]
+  source = "order_state"
+  destination = "/state"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Instances live in memory (snapshots on the volume): do not scale to zero while they wait.
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/actuator/health"
+    interval = "10s"
+    timeout = "2s"
+    grace_period = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

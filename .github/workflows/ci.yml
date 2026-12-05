@@ -175,8 +175,9 @@ jobs:
           # cached wasm passed it when built).
           key: reebe-wasm-v1-wasm-pack-0.15.0-${{ hashFiles('apps/reebe/**', 'crates/**', 'Cargo.toml', 'rust-toolchain*', 'apps/reebe-wasm/package.json', 'scripts/patch-wasm-pkg.mjs', 'scripts/check-wasm-size.mjs') }}
 
+      # Unconditional: @bpmnkit/compile-wasm builds its wasm on every run (it has no cache), so
+      # it needs the target and wasm-pack even when the reebe-wasm cache hits.
       - name: Add wasm32 target
-        if: steps.wasm-cache.outputs.cache-hit != 'true'
         run: rustup target add wasm32-unknown-unknown
 
       - name: Cache Rust build
@@ -187,7 +188,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install wasm-pack
-        if: steps.wasm-cache.outputs.cache-hit != 'true'
         # Direct download: jetli/wasm-pack-action renames /tmp -> ~/.cargo/bin, which
         # fails with EXDEV when they are on different filesystems. Pinned: v0.9.1's
         # wasm-opt rejects current rustc output.

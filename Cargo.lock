@@ -339,6 +339,7 @@ dependencies = [
  "bpmnkit-ascii",
  "bpmnkit-bpmn",
  "bpmnkit-builder",
+ "bpmnkit-c8-types",
  "bpmnkit-codegen",
  "bpmnkit-compat",
  "bpmnkit-connector-runtime",
@@ -350,6 +351,7 @@ dependencies = [
  "bpmnkit-jobspec",
  "bpmnkit-layout",
  "bpmnkit-lint",
+ "bpmnkit-process-rt",
  "bpmnkit-profiles",
  "bpmnkit-render",
  "bpmnkit-spec",
@@ -383,6 +385,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bpmnkit-build-agent"
+version = "0.9.1"
+dependencies = [
+ "axum",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+]
+
+[[package]]
 name = "bpmnkit-builder"
 version = "0.9.1"
 dependencies = [
@@ -392,6 +408,14 @@ dependencies = [
  "bpmnkit-layout",
  "bpmnkit-xml",
  "indexmap",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bpmnkit-c8-types"
+version = "0.9.1"
+dependencies = [
  "serde",
  "serde_json",
 ]
@@ -429,6 +453,7 @@ name = "bpmnkit-codegen"
 version = "0.9.1"
 dependencies = [
  "bpmnkit-bpmn",
+ "bpmnkit-feel",
  "bpmnkit-jobspec",
  "insta",
  "prettyplease",
@@ -436,6 +461,16 @@ dependencies = [
  "sha2",
  "syn 2.0.119",
  "tempfile",
+]
+
+[[package]]
+name = "bpmnkit-codegen-wasm"
+version = "0.9.1"
+dependencies = [
+ "bpmnkit-bpmn",
+ "bpmnkit-codegen",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -569,6 +604,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bpmnkit-gateway"
+version = "0.9.1"
+dependencies = [
+ "axum",
+ "bpmnkit-c8-types",
+ "bytes",
+ "http-body-util",
+ "hyper-rustls",
+ "hyper-util",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+ "tower",
+]
+
+[[package]]
 name = "bpmnkit-jobspec"
 version = "0.9.1"
 dependencies = [
@@ -608,6 +661,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bpmnkit-process-rt"
+version = "0.9.1"
+dependencies = [
+ "axum",
+ "bpmnkit-c8-types",
+ "bpmnkit-feel",
+ "bpmnkit-worker",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "bpmnkit-profiles"
 version = "0.9.1"
 dependencies = [
@@ -624,6 +692,17 @@ dependencies = [
  "bpmnkit-layout",
  "indexmap",
  "resvg",
+]
+
+[[package]]
+name = "bpmnkit-runner"
+version = "0.9.1"
+dependencies = [
+ "axum",
+ "reqwest 0.12.28",
+ "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -3153,8 +3232,15 @@ dependencies = [
  "serde",
  "serde_spanned",
  "toml_datetime",
+ "toml_write",
  "winnow",
 ]
+
+[[package]]
+name = "toml_write"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
 
 [[package]]
 name = "tonic"

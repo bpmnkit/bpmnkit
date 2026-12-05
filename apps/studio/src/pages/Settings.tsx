@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks"
 import { useProfiles } from "../api/queries.js"
 import { ProfileTag } from "../components/ProfileTag.js"
 import { ThemePicker } from "../components/ThemePicker.js"
+import { CloudSettings } from "../components/cloud/CloudSettings.js"
 import { Button } from "../components/ui/button.js"
 import { useClusterStore } from "../stores/cluster.js"
 import { useModelsStore } from "../stores/models.js"
@@ -177,6 +178,8 @@ export function Settings() {
 				</div>
 				<code className="ds-code mt-2">pnpm proxy</code>
 			</section>
+
+			<CloudSettings />
 
 			{/* Projects */}
 			<section className="mb-6">

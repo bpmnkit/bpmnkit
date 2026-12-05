@@ -1,62 +1,13 @@
-use crate::pagination::PageRequest;
-use serde::{Deserialize, Serialize};
+pub use bpmnkit_c8_types::process_instances::*;
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateProcessInstanceRequest {
-    /// Camunda 8 v2 calls it `processDefinitionId`; `bpmnProcessId` is the older name.
-    #[serde(alias = "processDefinitionId")]
-    pub bpmn_process_id: Option<String>,
-    pub process_definition_key: Option<String>,
-    pub version: Option<i32>,
-    pub variables: Option<serde_json::Value>,
-    pub tenant_id: Option<String>,
-    pub start_instructions: Option<Vec<serde_json::Value>>,
-    pub operation_reference: Option<String>,
+/// Reebe-side filter check, kept out of the shared wire-type crate.
+pub trait ProcessInstanceFilterExt {
+    fn matches(&self, pi: &reebe_db::state::process_instances::ProcessInstance) -> bool;
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateProcessInstanceResponse {
-    pub process_instance_key: String,
-    pub process_definition_key: String,
-    pub bpmn_process_id: String,
-    pub version: i32,
-    pub tenant_id: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchProcessInstancesRequest {
-    pub filter: Option<ProcessInstanceFilter>,
-    pub sort: Option<Vec<serde_json::Value>>,
-    pub page: Option<PageRequest>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessInstanceFilter {
-    pub state: Option<String>,
-    #[serde(alias = "processDefinitionId")]
-    pub bpmn_process_id: Option<String>,
-    pub process_instance_key: Option<String>,
-    pub tenant_id: Option<String>,
-}
-
-impl ProcessInstanceFilter {
-    /// `processInstanceKey`, parsed; the repository search has no key column filter.
-    pub fn instance_key(&self) -> Result<Option<i64>, String> {
-        self.process_instance_key
-            .as_deref()
-            .map(|k| {
-                k.parse()
-                    .map_err(|_| format!("Invalid processInstanceKey: {k}"))
-            })
-            .transpose()
-    }
-
+impl ProcessInstanceFilterExt for ProcessInstanceFilter {
     /// The non-key filters, for an instance fetched by key.
-    pub fn matches(&self, pi: &reebe_db::state::process_instances::ProcessInstance) -> bool {
+    fn matches(&self, pi: &reebe_db::state::process_instances::ProcessInstance) -> bool {
         let eq = |want: &Option<String>, have: &str| want.as_deref().is_none_or(|w| w == have);
         eq(&self.state, &pi.state)
             && eq(&self.bpmn_process_id, &pi.bpmn_process_id)
@@ -64,24 +15,11 @@ impl ProcessInstanceFilter {
     }
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessInstanceDto {
-    pub process_instance_key: String,
-    pub process_definition_key: String,
-    pub process_definition_id: String,
-    /// Older name of `processDefinitionId`, kept for existing clients.
-    pub bpmn_process_id: String,
-    pub version: i32,
-    pub state: String,
-    pub start_date: String,
-    pub end_date: Option<String>,
-    pub tenant_id: String,
-}
-
-impl From<reebe_db::state::process_instances::ProcessInstance> for ProcessInstanceDto {
-    fn from(pi: reebe_db::state::process_instances::ProcessInstance) -> Self {
-        Self {
+pub fn process_instance_dto_from(
+    pi: reebe_db::state::process_instances::ProcessInstance,
+) -> ProcessInstanceDto {
+    {
+        ProcessInstanceDto {
             process_instance_key: pi.key.to_string(),
             process_definition_key: pi.process_definition_key.to_string(),
             process_definition_id: pi.bpmn_process_id.clone(),
@@ -152,7 +90,7 @@ mod tests {
 
     #[test]
     fn dto_carries_the_camunda_8_v2_process_definition_id() {
-        let v = serde_json::to_value(ProcessInstanceDto::from(instance(1, "ACTIVE"))).unwrap();
+        let v = serde_json::to_value(process_instance_dto_from(instance(1, "ACTIVE"))).unwrap();
         assert_eq!(v["processDefinitionId"], "order");
         assert_eq!(v["bpmnProcessId"], "order");
     }

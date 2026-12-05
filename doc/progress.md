@@ -1,5 +1,29 @@
 # Progress
 
+## 2026-12-05 — #360 review round 5: in-place swap only for identical source
+
+`POST /deployments` swaps a binary in place only when the new build has the same model hash as the active one (the BPMN/DMN source minus XML comments, migration 0003 `builds.model_hash`; e.g. a toolchain rebuild), not merely the same structural definition hash: a renamed message or changed condition, timer or job type kept that hash, and resumed instances would wait on the old behaviour forever. Any other source change deploys a new partition. CI: the wasm32 target and wasm-pack are installed on every run (compile-wasm builds even when the reebe-wasm cache hits).
+
+## 2026-12-05 — #360 review round 4: no traffic to removed backends
+
+Gateway search/topology fan-out and the meta refresh skip backends removed from the control-plane list (contacting them autostarted their stopped Fly machines and mixed retired data into results); the unauthenticated `/actuator/health` answers from cached meta. `PUT /envs/:name` refuses a `gatewayUrl` that is not https (http only for localhost), since the Worker sends `GATEWAY_TOKEN` there. In-flight builds older than 30 minutes no longer block a rebuild of the same source.
+
+## 2026-12-05 — #360 review round 3: builder upload token, JWKS miss cooldown
+
+`bpmnkit-build-agent` requires `upload_token` (400 otherwise) instead of sending its shared build token to the caller's `upload_url`. Access JWT verification refetches the JWKS for an unknown kid at most once per 30 s (`CachedJwks.refreshOnMiss`). Runbook §3: everyone the Access policy admits is an admin.
+
+## 2026-12-05 — #360 review round 2: Fly app names, open gateway, artifact binding, CSRF
+
+Fly app names gain the deployment ULID's random tail (`bk-<env>-<process>-<partition>-<id8>`): names are global, and `eu`+`west-order` vs `eu-west`+`order` (or two installs) collided, so a delete could remove another deployment's app. The gateway registers the Flycast pass-through only when `BPMNKIT_GATEWAY_TOKEN` is set. A build succeeds only with the SHA its own upload stored (migration 0003 `builds.uploaded_artifact`). Access-JWT requests with a foreign `Origin` are refused (CSRF); a malformed `%` escape in a path is 404, not 500.
+
+## 2026-12-05 — #360 review fixes: gateway token, scale to zero, deploy race
+
+Gateway no longer forwards `Authorization` (the gateway token) to process apps; the refresh loop bounds each meta read and control-plane pull (3 s) and re-reads an idle backend's meta only after it forwarded traffic there, so stopped Fly machines are not autostarted every refresh; search fan-out cuts the merged page to `page.limit`. `apps/cloud`: migration 0002 (one `creating` deployment per process, unique index) closes the concurrent-deploy race; partitions stop at 4095 (positive keys). Build agent compares its token in constant time. Runbook: B1 resolved, `BUILDER_TOKEN` required.
+
+## 2026-12-05 — #360 merged with main; CI fixes
+
+Merged main (crates 0.9.1). `bpmnkit` facade re-exports `bpmnkit-process-rt` (`process-rt`) and `bpmnkit-c8-types` (`c8-types`); process-rt gets README and licenses; `bpmnkit-codegen-wasm` (publish = false) drops its package.json. `@bpmnkit/compile-wasm` builds with wasm-pack (`--no-pack`, no wasm-opt) instead of a separately installed wasm-bindgen CLI. Compiled showcase `run.sh` job installs wasm-pack. Changeset for the new crates.
+
 ## 2026-12-04 — feel: stable timing in the long-`for` linearity test
 
 Test only. The 5k baseline ran ~2 ms, so CI jitter flaked it (124 ms vs 96 ms limit). Now 10k (best of 5) vs 100k, limit 30x with a 2 ms floor: linear is ~10x, the quadratic `partial` copy ~100x (measured 14 s vs 0.6 s limit, so it still fails).
@@ -54,6 +78,102 @@ A converging inclusive gateway in `@bpmnkit/engine` now waits until no other tok
 ## 2026-12-01 — flow tests build the engine first
 
 `packages/flow/turbo.json`: `test` depends on `@bpmnkit/engine#build`, as patterns does since #357. `tests/flow.test.ts` and `tests/loop.test.ts` import `@bpmnkit/engine`, which flow does not declare, so bosun's bare `turbo test` on main ran them before the engine was built (main red, #350).
+## 2026-12-03 — Cloud: gateway is the only public Fly app
+
+Gateway is the only public Fly app per env; the Worker reaches process apps via gateway pass-through `/_bpmnkit/backends/<app>/…`; gateway pulls `/internal/backends` over https (rustls); `BACKENDS` binding removed; e2e routes the fake Flycast relay behind the gateway.
+
+## 2026-12-03 — cloud e2e: wasm step runs; flaky artifact test
+
+`tools/cloud/e2e-steps.mjs` hands the compile-wasm module bytes to `loadCompiler` (Node's `fetch` cannot read `file://`); the step was skipped where the package was not built. `bpmnkit-cli` `artifact` test server reads the whole request before replying (closing with unread bytes reset the connection).
+
+## 2026-12-03 — cloud phase 16: local end-to-end (`tools/cloud/e2e.sh`)
+
+Whole flow on one machine, ~30 s warm: real Worker (`wrangler dev --local`: D1, R2, DOs), real `bpmnkit-build-agent` + `bpmnkit compile`, real `bpmnkit-runner` and `bpmnkit-gateway`, fake Fly (`tools/cloud/fake-fly.mjs`: Machines REST, GraphQL, Flycast relay with autostart; machines are runner processes). Covers build, dedupe, deploy, C8 via `/c8/default/v2` and `/api` + `x-profile`, job/message/user task, COMPLETED, in-place swap, new partition + draining, rollback, stop/start, delete. Env-driven `FLY_API_URL`, `FLY_GRAPHQL_URL`, `FLYCAST_URL_TEMPLATE`; agent `BPMNKIT_BUILD_TARGET`; CLI `BPMNKIT_RT_PATH` and `artifact.json`. Seven integration bugs fixed: `doc/bpmn-to-rust/phase16-bugs.md`. CI: `.github/workflows/cloud-e2e.yml`.
+
+## 2026-12-03 — BPMN → Rust cloud, phase 13: deployments, Fly client, C8 proxy, waker
+
+`apps/cloud`: `FlyApi` (Machines REST + GraphQL Flycast IP, `fetch`-injected) with `FakeFly`; `POST/GET /deployments`, `/events` SSE, rollback, stop/start, `DELETE` with the `activeInstances` guard; new partition vs in-place swap on the same definition hash, health wait, previous → `draining`, failure cleanup; `/internal/backends` with ETag; `/api/*` (`x-profile: cloud:<env>`) and `/c8/:env/v2/*` streaming proxy with the gateway token; `Waker` DO (deploy job, meta poll, alarm at `nextTimerAt`, reap drained). 130 tests, no network. Notes: `cloud.md` "Phase 13".
+
+## 2026-12-03 — cloud wave A merged (phases 9–12, 14, 15)
+
+`bpmnkit-codegen-wasm` passes the BPMN source as `ProcessOptions.bpmn` (added in phase 9), so browser output equals the CLI's; its golden test compares against the same options. `packages/compile-wasm/turbo.json`: `test` and `typecheck` depend on `build:wasm` (needs `wasm-bindgen-cli` 0.2.130).
+
+## 2026-12-03 — BPMN → Rust, cloud phase 9: operate read API, meta, embedded BPMN
+
+`bpmnkit-process-rt` (`http`): `/_bpmnkit/meta` adds `activeInstances`, `nextTimerAt` (epoch ms or null) and `definitionHash`; terminal instances are kept up to `BPMNKIT_RETAIN_TERMINAL` (1000), oldest evicted with their snapshot; element-instance history from the trace. New C8 search routes (`process-definitions` search/`{key}`/`{key}/xml`, `process-instances`, `element-instances`, `variables`, `incidents`, `jobs`) with `$eq/$neq/$in/$exists/$like/$gt…` filters, sort and `from`/`limit`/cursor paging in memory; DTOs in `bpmnkit-c8-types::search`. `POST /v2/deployments` compares against the embedded BPMN. `Process::bpmn_xml()`; codegen emits `resources/process.bpmn` (`ProcessOptions::bpmn`) and `[profile.cloud]`; `bpmnkit compile --profile <name>`. Assumptions: `doc/bpmn-to-rust/cloud.md` §9.
+## 2026-12-03 — BPMN → Rust cloud, phase 10: gateway token, pulled backends, draining, idle short-circuit
+
+`bpmnkit-gateway`: `BPMNKIT_GATEWAY_TOKEN` bearer check (health exempt); `BPMNKIT_BACKENDS_URL` (+ optional `BPMNKIT_BACKENDS_TOKEN`) polled with ETag, shape `{version, backends:[{url, partitionId, draining}]}`, env list still works; `draining` backends get no new instances/deployments but keep key routes and fan-out; job activation skips backends with `activeInstances: 0` (absent = poll); search fan-out + key routes for process-definitions, element-instances, variables, incidents, jobs. Tests in `tests/cloud.rs`. Notes in `cloud.md` "Phase 10".
+## 2026-12-03 — cloud phase 11: builder agent, runner, images
+
+Added `bpmnkit-build-agent` (`POST /build`, NDJSON log stream, artifact upload, one build at a time, idle exit) and `bpmnkit-runner` (sha256-verified fetch, `.bin` cache with previous kept, exec `serve`), plus `tools/cloud/` Dockerfiles and Fly templates. Notes in `doc/bpmn-to-rust/cloud.md`.
+## 2026-12-03 — BPMN → Rust cloud, phase 12: control plane I (`apps/cloud`)
+
+New Worker `@bpmnkit/cloud`: flat route table (`src/router.ts`, phase 13 spreads its modules in), `ProblemDetail` errors, studio-only CORS, D1 migration with every cloud.md §4 table. Auth: Cloudflare Access RS256 JWT verifier (JWKS cached behind an interface), hashed `bk_` API tokens with scopes (`admin`, `build`, `deploy`, `c8:<env>`), bootstrap secret. Routes: `/health`, `/whoami`, `/tokens`, `/envs`, `POST/GET /builds` (multipart, source-hash dedupe), `/builds/:id/{source,logs}`, builder upload (`bkb_` single-use token, sha256 verified) and runner download (`bkd_` deployment token). `BuildSession` Durable Object: alarm-driven builder call, NDJSON log persistence, SSE with `Last-Event-ID` replay, final log to R2. 58 Node tests (node:sqlite D1, fake R2/DO, stub builder); `wrangler dev --local` smoke. Notes in cloud.md "Phase 12". `turbo typecheck` fails to spawn in this container for every package (Exec format error); `tsc` passes directly.
+## 2026-12-03 — BPMN → Rust, phase 14: codegen as wasm for the browser
+
+New crate `bpmnkit-codegen-wasm` (`publish = false`; wasm-bindgen exports `check` / `generate` over `bpmnkit_codegen::process`, JSON in and out) and private package `@bpmnkit/compile-wasm` (build script, typed `loadCompiler()` wrapper, tests). Native golden test: wasm entry points equal the native emitter byte for byte for three phase-2 cases. Size 459 KB gzip (budget 1.5 MB, asserted in the vitest suite). Build uses `cargo build --target wasm32-unknown-unknown` + `wasm-bindgen` (no wasm-pack).
+## 2026-12-03 — Studio: deploy to cloud, operate (bpmn-to-rust phase 15)
+
+`stores/cloud.ts` + `api/cloud.ts` (control-plane client, SSE build logs with `Last-Event-ID` resume, mock worker),
+Settings → Cloud, ModelDetail cloud panel (diagnostics, Deploy to cloud, build drawer, deployment row with
+rollback/stop/start, Start instance → InstanceDetail, mock-worker toggle), profile `cloud:<env>` in `api/client.ts`
+and `stores/cluster.ts`. Tests stub `fetch`.
+
+## 2026-12-03 — BPMN → Rust: cloud flow design (browser → build → deploy → operate)
+
+New `doc/bpmn-to-rust/cloud.md`: decision (Cloudflare Worker control plane with D1/R2/Durable Objects, Fly Machine builder with a baked warm `target/`, native musl binary as one Fly app per process version behind `bpmnkit-gateway`, scale to zero with a timer wake alarm; Workers + Durable Objects runtime only as a spike), trade-offs, control-plane API, cost/latency estimates, open decisions. `plan.md` gains phases 9–17 with file ownership, test commands (local emulation only) and models. Design only: no code, no cloud resources; account inventory not done live.
+
+## 2026-12-03 — compiled showcase: run.sh hardening
+
+`run.sh` builds the TS CLI with `--concurrency=1` (parallel turbo spawns failed with `Exec format error` on a fresh checkout); README lists the prerequisites (`wasm-pack`, wasm32 target).
+
+## 2026-12-03 — BPMN → Rust, phase 8 (showcase): `tools/compiled-showcase`
+
+Order (service task, message catch, user task) and payment processes, built with `bpmnkit build` from text specs; `worker.mjs` (`@bpmnkit/worker-client`); `run.sh` (build CLI, `compile --http --build`, start, `deploy`, `process-instance create`, worker, message, user task, assert `COMPLETED`; exits 0); `docker-compose.yml` + `Dockerfile` (order and payment as partitions 1 and 2, `bpmnkit-gateway`, worker, `check`); `fly.toml` (documented only); `.github/workflows/compiled-showcase.yml`. New docs page "Deploy a compiled process". Compose found that catch-event message names were missing from `/_bpmnkit/meta` (the gateway answered 404): `Process::message_names()` is now emitted (snapshots updated). Notes in `speed-and-deploy.md` §7.
+
+## 2026-12-03 — BPMN → Rust, phase 8 (Rust part): external-job stubs, `compile --image`
+
+Generated `handlers.rs` stubs now return `job.external().await`, so a compiled `serve` app works with zero Rust and C8 workers complete its jobs (e2e: create instance, activate, complete, `COMPLETED`). `Process::job_types()` (emitted) feeds `/_bpmnkit/meta`. `--http` also emits a `FROM scratch` `Dockerfile`; `bpmnkit compile --image` builds a static musl release binary and runs `docker build` when docker exists (note and exit 0 otherwise). Gateway key decoding moved to `bpmnkit_c8_types::key::partition_of_str`. BPMN content-hash check on deployments not done; notes in `speed-and-deploy.md` §7.
+
+## 2026-12-03 — BPMN → Rust, phase 5: Camunda 8 REST v2 server in compiled apps
+
+New crate `bpmnkit-c8-types` (serde only): C8 REST v2 DTOs (jobs, process instances, messages, user tasks, deployments, topology, paging), `ProblemDetail` and the Zeebe key codec (`key::encode`/`partition_of`, string serde). `reebe-api` re-exports them (`From<reebe_db…>` impls became free functions). `bpmnkit-process-rt` feature `http` now serves a C8 subset instead of `/instances`: topology, health, deployments (process-id verify), process instances (create with `awaitCompletion`, get, cancel), job activation (long poll, activation timeout) and completion/failure/error, message publication (TTL buffer) and correlation, user-task search/completion/assignment, `GET /_bpmnkit/meta`; unknown routes answer `ProblemDetail`. Backed by a new multi-instance `Engine` (driver task per instance, keys `partition << 51 | counter` reserved in `<state-dir>/.keys`, resume of every snapshot on start). `Job::external()` parks a handler's job for C8 workers. `router`/`serve`/`main` keep their signatures; `serve` reads `PORT`, `BPMNKIT_STATE_DIR`, `BPMNKIT_PARTITION_ID`. Tests: `tests/c8_*.rs` (oneshot) plus one test driving `bpmnkit-worker` on a bound port. Decisions: speed-and-deploy.md §4. Note: `cargo test -p reebe-api` alone already failed to compile (argon2 `OsRng` needs the workspace-wide feature set); verified with `--workspace`.
+
+## 2026-12-03 — BPMN → Rust, phase 6: `bpmnkit-gateway`
+
+New crate `crates/bpmnkit-gateway` (axum + hyper-util client): one Camunda 8 REST v2 endpoint in front of several compiled apps. Config by `BPMNKIT_BACKENDS` or TOML; meta discovery from `GET /_bpmnkit/meta` with periodic refresh; routing by process id (instance creation round-robin, deployments), by key partition (`key >> 51`), fan-out for job activation, messages and user-task/process-instance search; aggregate `/v2/topology`, `/actuator/health`; `ProblemDetail` errors. Tested against stub backends on ephemeral ports. Assumptions in `speed-and-deploy.md` §4.
+
+## 2026-12-03 — BPMN → Rust, phase 7: fast path (`compile --run/--build/--release/--target/--watch`)
+
+Generated crates now carry a pinned `Cargo.lock` (template `process/templates/Cargo.lock`, once-only, freshness test `process_lock`) and `[profile.dev] debug = "line-tables-only"`, `[profile.release] strip, lto = "thin"` (goldens updated). `bpmnkit compile` gains `--run [-- args]`, `--build`, `--release`, `--target`, `--watch` and a default `--out ./<process-id>`; builds share `$BPMNKIT_HOME/target` (default `~/.cache/bpmnkit/target`). `pnpm bench:compile` measures every target row and fails on a miss; results: compile 4 ms, first build 15.2 s, new project 1.7 s, edit→running 540 ms, no-op run 89 ms, musl release 13.3 s, binary 6.4 MB (all within target). Docs: `cli/compile.md`, speed-and-deploy.md §1 and phase 7 notes.
+
+## 2026-12-03 — BPMN → Rust: speed measurements and deployment design
+
+`doc/bpmn-to-rust/speed-and-deploy.md`: measurements on generated crates (`compile` 7 ms; cold debug build 19.8 s with `--http`, 3.5 s with a shared target dir, incremental 0.6 s; release 32.8 s, 6.3 MB stripped), speed decisions (shared `CARGO_TARGET_DIR`, emitted `Cargo.lock` + profiles, `compile --run/--build/--release/--watch`) with targets, and the deployment architecture: static musl binary / scratch image per process definition serving a Camunda 8 REST v2 subset (replacing the bespoke `http` API; DTOs shared with reebe via `bpmnkit-c8-types`), external jobs through `/v2/jobs/activation`, `bpmnkit-gateway` routing by process id and key partition, scaling by partitions. `plan.md` gains phases 5–8 with file ownership. Docs only, no code.
+## 2026-12-03 — BPMN → Rust: deterministic traces in generated apps
+
+Generated `main.rs` uses `#[tokio::main(flavor = "current_thread")]` (tokio feature `rt`, not `rt-multi-thread`). On a multi-thread runtime the trace order of parallel branches varied, and `process_e2e` (`mixed-gateway`) failed about 1 run in 6 under load.
+
+## 2026-12-03 — BPMN → Rust, phase 4: call activities, output mappings, resume, HTTP
+
+`compile --rt-path` is now made absolute (a relative path broke the generated Cargo.toml). Call activities are inlined as sub-scopes (`process/inline.rs`); user-task, catch-event and sub-process output mappings are applied (`Process::output_map`). Snapshots carry a definition hash (FNV-1a over process id, node ids and tables); `resume` refuses a changed process (exit 2). The CLI now reads stdin while timers are pending (`run_until_idle`), so `boundary-timer` and `event-gw` run in e2e; a kill-and-resume e2e test covers `JsonFileStore`. Feature `http` of `bpmnkit-process-rt` (axum: `POST /instances`, `GET /instances/{id}`, `GET /tasks`, `POST /tasks/{id}/complete`, `POST /messages`) and `bpmnkit compile --http` (`serve [--addr] [--state-dir]`), tested with `tower::oneshot`. Cut: event sub-process, escalation, signal, link events and the FEEL fast path. Decisions: design.md §8.
+
+## 2026-12-03 — BPMN → Rust, phase 3 (part): emitter and runtime CLI
+
+`bpmnkit_codegen::process::emit` turns a `ProcessIr` (+ DMN files) into a standalone crate: `Cargo.toml`, `src/main.rs`, `src/process.rs` (Node enum, FEEL statics, tables, `Handlers` trait, `impl Process`), `src/handlers.rs` (written once), `resources/*.dmn`; sources go through syn + prettyplease. Call activities are an `Unsupported` diagnostic. `bpmnkit-process-rt` gains `io` (ioMapping helpers) and `cli` (`run`/`resume`, JSON on stdout, stdin for user tasks and messages, `--state-dir`). 16 insta goldens in `tests/process_emit.rs`; every OK case plus patched samples were built (zero warnings) and run in a scratch workspace. `bpmnkit compile <bpmn> --out DIR [--process] [--dmn]... [--rt-path] [--check]` (crates/bpmnkit-cli/src/compile.rs; diagnostics `element_id: kind: msg` → exit 2, `--check` drift → exit 1, `handlers.rs` kept) writes the crate with the shared `write`/`check`. `tests/process_e2e.rs` emits 18 cases (the process goldens plus `bpmn-samples/order-process.bpmn` and `parallel-approval.bpmn`, which gained Zeebe task definitions and an XOR condition/default) into one scratch workspace under `target/process-e2e/`, builds them with one offline `cargo build`, runs each binary and compares status/vars/trace to `expected.json` (`PROCESS_E2E_BLESS=1` rewrites them); user-task and message cases are fed through stdin. Deviations: design.md §7.
+
+## 2026-12-02 — bpmnkit-process-rt: runtime for compiled BPMN (phase 1)
+
+New crate `crates/bpmnkit-process-rt` (deps: tokio, serde, serde_json, bpmnkit-feel). Contract `src/api.rs` (`Process`, `Step`, `Tables`, `Wait`, `MultiSpec`, `Fault`); `Instance` runs tokens concurrently on a `JoinSet` with single-writer variables: sequence/XOR/loops, parallel and inclusive joins, scopes + terminate, timers (duration/date/cycle), messages, user tasks, event-gateway races, interrupting/non-interrupting boundaries, BPMN errors, job retries, multi-instance (parallel/sequential, output collection, completion condition), snapshots (`MemoryStore`, `JsonFileStore`). 59 tests with hand-written processes under paused tokio time. Decisions and contract deltas: design.md §5. `http` feature deferred to phase 4.
+
+## 2026-12-02 — BPMN → Rust, phase 2: lowering to `ProcessIr`
+
+`bpmnkit-codegen::process` (`lower`, `ProcessIr`, `Diag`): BPMN definitions (+ DMN sources) lower to a deterministic token-graph IR with FEEL parse-checks, gateway split/join classification, inclusive-join upstream sets, scopes, boundaries, multi-instance and call-activity resolution; all diagnostics are collected (`Unsupported`/`Invalid`). 18 insta cases in `tests/process_ir.rs`, corpus no-panic test over `conformance/`. `bpmnkit-bpmn`/`bpmnkit-feel` are now regular deps of the crate. Assumptions in `design.md` §5.
+
+## 2026-12-02 — BPMN → standalone Rust app: design and plan
+
+`doc/bpmn-to-rust/design.md` and `plan.md`: compile BPMN (+ DMN/FEEL) into a runnable cargo project with no engine at runtime. Token state machine generated by a new `process` module in `bpmnkit-codegen`, a small `bpmnkit-process-rt` scheduler crate, `bpmnkit compile` in the CLI; four phases. Docs only, no code.
 
 ## 2026-12-01 — patterns tests build the engine first
 

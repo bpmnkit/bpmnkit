@@ -25,6 +25,7 @@ argon2 = { workspace = true }
 sqlx = { version = "0.9", features = ["runtime-tokio", "chrono", "uuid", "json"] }
 metrics = { workspace = true }
 metrics-exporter-prometheus = { workspace = true }
+bpmnkit-c8-types = { workspace = true }
 reebe-protocol = { workspace = true }
 reebe-engine = { workspace = true, default-features = false, features = ["full-feel", "zeebe-validate"] }
 reebe-db = { workspace = true, default-features = false }
