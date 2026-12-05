@@ -102,6 +102,12 @@
 		"elementType": "bpmn:ServiceTask"
 	},
 	{
+		"id": "io.camunda.connectors.ElevenLabs.v1",
+		"name": "ElevenLabs Outbound Connector",
+		"taskType": "io.camunda:http-json:1",
+		"elementType": "bpmn:ServiceTask"
+	},
+	{
 		"id": "io.camunda.connectors.EmbeddingsVectorDB.v1",
 		"name": "Embeddings Vector DB Outbound Connector",
 		"taskType": "io.camunda:embeddings-vector-database:1",
@@ -198,6 +204,12 @@
 		"elementType": "bpmn:ServiceTask"
 	},
 	{
+		"id": "io.camunda.connectors.Mixpanel.v1",
+		"name": "Mixpanel Outbound Connector",
+		"taskType": "io.camunda:http-json:1",
+		"elementType": "bpmn:ServiceTask"
+	},
+	{
 		"id": "io.camunda.connectors.OpenAI.v1",
 		"name": "OpenAI Outbound Connector",
 		"taskType": "io.camunda:http-json:1",
@@ -249,6 +261,12 @@
 		"id": "io.camunda.connectors.Slack.v1",
 		"name": "Slack Outbound Connector",
 		"taskType": "io.camunda:slack:1",
+		"elementType": "bpmn:ServiceTask"
+	},
+	{
+		"id": "io.camunda.connectors.Snowflake.v1",
+		"name": "Snowflake Outbound Connector",
+		"taskType": "io.camunda:http-json:1",
 		"elementType": "bpmn:ServiceTask"
 	},
 	{
