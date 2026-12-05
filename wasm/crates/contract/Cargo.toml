@@ -20,7 +20,7 @@ registry = ["signing"]
 [dependencies]
 bpmnkit-bpmn = { path = "../../../crates/bpmnkit-bpmn" }
 bpmnkit-jobspec = { path = "../../../crates/bpmnkit-jobspec" }
-ed25519-dalek = { version = "2", optional = true }
+ed25519-dalek = { version = "3", optional = true }
 semver = { version = "1", features = ["serde"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

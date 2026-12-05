@@ -1,5 +1,59 @@
 # Progress
 
+## 2026-12-04 — feel: stable timing in the long-`for` linearity test
+
+Test only. The 5k baseline ran ~2 ms, so CI jitter flaked it (124 ms vs 96 ms limit). Now 10k (best of 5) vs 100k, limit 30x with a 2 ms floor: linear is ~10x, the quadratic `partial` copy ~100x (measured 14 s vs 0.6 s limit, so it still fails).
+
+## 2026-12-04 — CI minors from #366/#367
+
+`install-wasm-pack.sh` verifies a pinned sha256 per arch (x86_64, aarch64) and falls back to `cargo install` on an unknown arch or mismatch. `cargo-drift.mjs` exits non-zero when the RustSec DB did not load instead of reporting no drift. The cargo-drift workflow pushes its bot branch with `--force-with-lease`. CI's `generated` job fails when `apps/landing/src/generated/` is stale.
+
+## 2026-12-04 — feel (TS): `list replace`, `range()`, zoned date-time subtraction (#365)
+
+`packages/feel`: added the `list replace` built-in (position or match function) and `range(string)`; `-` on two date-times compares real instants, so IANA zones count at their own offset. `spec/feel-builtins.json` lists both new built-ins (regenerate Rust with `node scripts/spec-gen.mjs`). A null range bound still gives an unknown `in` result, as `[null..10]` does.
+
+## 2026-12-04 — autonomous agent loop: CI robustness and bosun 0.27
+
+- Timing tests use work counts or relative timing (feel, drop, worker gRPC), so loaded runners no longer fail them; the feel `for` test uses 5k/50k loops so its repeated runs fit the 5 s timeout.
+- `scripts/cargo-drift.mjs`: cargo audit fails a PR only when it changed that lockfile; nightly `cargo-drift.yml` opens mainfix PRs (needs `DRIFT_PR_TOKEN`). reebe pin-project-lite 0.2.19.
+- `scripts/agent-setup.sh --gates`: cloud agents get Node 26 (pinned, sha256-checked, x64/arm64), a working pnpm, and run bosun's gates; landing `ecosystem.ts` regenerated on version.
+- `scripts/changeset-check.mjs` treats crates' `*_tests.rs` unit-test modules as tests (no changeset needed).
+- bosun pinned to 0.27.0; REVIEW.md makes the reviewer verify mainfix claims; CLAUDE.md documents the PR loop with bosun.
+
+## 2026-12-04 — Fly appliance: first deploy fixes
+
+The first `deploy.sh` run failed: the image did not copy the root `Cargo.toml` that `crates/*` inherit from, and the build context was the whole repo (2.7 GB) because Fly's Depot builder ignores `--ignorefile`. The Dockerfile copies `Cargo.toml`/`Cargo.lock`; the ignore file is now `Dockerfile.dockerignore` (BuildKit reads it next to the Dockerfile) and no longer drops `*.md` (`bpmnkit-worker` embeds its README). Fly caps the check grace at 1m, so `deploy.sh` waits up to 20m for the first boot's `--warm`.
+## 2026-12-04 — main red: regenerate landing ecosystem.ts
+
+`apps/landing/src/generated/ecosystem.ts` was stale (`pnpm` never runs the landing prebuild), so the landing ecosystem test saw old versions such as `plugins-cli/casen-report 0.1.13`. Regenerated with `scripts/generate-ecosystem.mjs`.
+
+## 2026-12-04 — main red: tasks wait for dependencies' wasm builds (#361)
+
+`turbo.json`: `test` and `typecheck` also depend on `^build:wasm`; `@bpmnkit/reebe-wasm` has only a `build:wasm` task, so `^build` did not wait for it and engine tests failed to resolve it. `packages/flow` and `packages/patterns` typecheck wait for the engine build. `scripts/check-test-deps.mjs` now also catches tasks that do not wait for a dependency's non-build producer, and typecheck-time imports.
+
+## 2026-12-02 — pin-project-lite 0.2.19
+
+`pin-project-lite` 0.2.17 was yanked, which fails `cargo audit --deny warnings` in Conformance (Rust). Both lockfiles move to 0.2.19.
+
+## 2026-12-01 — wasm: ed25519-dalek 3 (RUSTSEC-2026-0620)
+
+`wasm/crates/contract` moves to `ed25519-dalek` 3, which pulls `curve25519-dalek` 5.1 and clears RUSTSEC-2026-0620 (AVX-512 scalar multiplication bug in 4.x) that failed the Wasm workers audit step.
+
+## 2026-12-01 — Fly appliance for Wasm workers (M1/T1–T3)
+
+The builder's `/healthz` returns `ok <version>` (#345). `wasm/examples/fly/` adds a multi-stage `Dockerfile` and `start.sh` that run reebe, builder and host and exit when one dies (#346), and `fly.toml` plus `deploy.sh` that create the app, volume and secrets (ed25519 key and builder token) and deploy (#347). Only the builder is public: reebe has no auth, so it stays private (the host uses 127.0.0.1; reach it with `fly proxy 8080`). Not yet run against Fly; the smoke run is #348.
+
+## 2026-12-01 — engine: inclusive gateway join
+
+A converging inclusive gateway in `@bpmnkit/engine` now waits until no other token in its scope can still reach one of its untaken incoming flows, then fires once per wave (BPMN 2.0.2 Table 13.3, same check as reebe's `join.rs`). A waiting join keeps the instance active. Before, each token passed through and downstream ran once per token (#340).
+
+## 2026-12-01 — check that workspace imports are declared or built first
+
+`scripts/check-test-deps.mjs` fails when a package's `tests/` or `src/` import a `@bpmnkit/*` workspace package that it neither declares nor builds first via `test.dependsOn: ["<pkg>#build"]` in its `turbo.json`. Runs in `pnpm lint` (bosun's lint gate), `pnpm check` and CI; it would have caught #350 in under a second (#352).
+
+## 2026-12-01 — flow tests build the engine first
+
+`packages/flow/turbo.json`: `test` depends on `@bpmnkit/engine#build`, as patterns does since #357. `tests/flow.test.ts` and `tests/loop.test.ts` import `@bpmnkit/engine`, which flow does not declare, so bosun's bare `turbo test` on main ran them before the engine was built (main red, #350).
 ## 2026-12-03 — Cloud: gateway is the only public Fly app
 
 Gateway is the only public Fly app per env; the Worker reaches process apps via gateway pass-through `/_bpmnkit/backends/<app>/…`; gateway pulls `/internal/backends` over https (rustls); `BACKENDS` binding removed; e2e routes the fake Flycast relay behind the gateway.

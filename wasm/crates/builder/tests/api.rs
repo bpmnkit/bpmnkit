@@ -122,7 +122,10 @@ async fn every_endpoint_but_healthz_needs_a_known_bearer_token() {
         }
     }
     let (s, _, body) = call(&app, req("GET", "/healthz", None, "")).await;
-    assert_eq!((s, body.as_str()), (StatusCode::OK, "ok"));
+    assert_eq!(
+        (s, body.as_str()),
+        (StatusCode::OK, concat!("ok ", env!("CARGO_PKG_VERSION")))
+    );
 }
 
 #[tokio::test]

@@ -2,7 +2,7 @@
 
 use super::BuiltinFn;
 use crate::ops::compare;
-use crate::value::{Range, Value};
+use crate::value::{Context, Range, Value};
 use std::cmp::Ordering;
 
 pub fn lookup(name: &str) -> Option<BuiltinFn> {
@@ -14,6 +14,7 @@ pub fn lookup(name: &str) -> Option<BuiltinFn> {
         "overlaps" => overlaps,
         "overlaps before" => overlaps_before_fn,
         "overlaps after" => overlaps_after_fn,
+        "range" => range_from_string,
         "finishes" => finishes,
         "finished by" => finished_by,
         "includes" => includes,
@@ -23,6 +24,41 @@ pub fn lookup(name: &str) -> Option<BuiltinFn> {
         "coincides" => coincides,
         _ => return None,
     })
+}
+
+/// `range(from)`: parses `"[1..5)"`-style text. An empty or `null` endpoint is
+/// unbounded; endpoints are FEEL literals (numbers, dates, strings).
+fn range_from_string(args: &[Value]) -> Value {
+    let Some(Value::String(text)) = args.first() else {
+        return Value::Null;
+    };
+    let t = text.trim();
+    let (Some(open), Some(close)) = (t.chars().next(), t.chars().last()) else {
+        return Value::Null;
+    };
+    if !matches!(open, '[' | '(' | ']') || !matches!(close, ']' | ')' | '[') || t.len() < 2 {
+        return Value::Null;
+    }
+    let inner = &t[1..t.len() - 1];
+    let Some((lo, hi)) = inner.split_once("..") else {
+        return Value::Null;
+    };
+    let endpoint = |s: &str| -> Option<Value> {
+        let s = s.trim();
+        if s.is_empty() || s == "null" {
+            return Some(Value::Null);
+        }
+        crate::evaluate(s, &Context::new()).ok()
+    };
+    let (Some(start), Some(end)) = (endpoint(lo), endpoint(hi)) else {
+        return Value::Null;
+    };
+    Value::Range(Box::new(Range {
+        start,
+        start_included: open == '[',
+        end,
+        end_included: close == ']',
+    }))
 }
 
 /// An interval end: a value and whether the interval contains it.

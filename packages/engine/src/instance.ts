@@ -123,8 +123,13 @@ interface ScopeCtx {
 	 */
 	pending: number
 	/**
-	 * Parallel joins still waiting: joinId → incoming flows received. A waiting
-	 * join holds the scope open like a token (BPMN 13.2, Camunda 8 keeps it active).
+	 * Activations under way, not yet holding a token: an inclusive join must
+	 * count them as tokens that may still reach it.
+	 */
+	readonly arriving: Set<{ readonly elementId: string; readonly flowId: string | undefined }>
+	/**
+	 * Parallel and inclusive joins still waiting: joinId → incoming flows received.
+	 * A waiting join holds the scope open like a token (BPMN 13.2, Camunda 8 keeps it active).
 	 */
 	readonly joins: Map<string, Set<string>>
 	/** Token of the activity this scope runs inside; undefined for the process scope. */
@@ -266,7 +271,7 @@ export class ProcessInstance {
 		return [...this.allTokens.values()].map((t) => t.elementId)
 	}
 
-	/** Parallel joins that received some, not all, of their tokens — they keep the instance active. */
+	/** Parallel and inclusive joins still waiting for tokens — they keep the instance active. */
 	get waitingJoins(): string[] {
 		return [...this.scopes.values()].flatMap((ctx) => [...ctx.joins.keys()])
 	}
@@ -419,6 +424,7 @@ export class ProcessInstance {
 			boundaries,
 			tokens: new Set(),
 			pending: 0,
+			arriving: new Set(),
 			joins: new Map(),
 			hostToken,
 			compensationHandlers,
@@ -514,7 +520,9 @@ export class ProcessInstance {
 
 	private removeToken(token: Token): void {
 		if (!this.allTokens.delete(token.id)) return
-		this.scopes.get(token.scopeId)?.tokens.delete(token.id)
+		const ctx = this.scopes.get(token.scopeId)
+		ctx?.tokens.delete(token.id)
+		if (ctx !== undefined && ctx.joins.size > 0) this.recheckInclusiveJoins(ctx)
 		const cleanups = this.tokenCleanups.get(token.id)
 		if (cleanups !== undefined) {
 			this.tokenCleanups.delete(token.id)
@@ -567,12 +575,27 @@ export class ProcessInstance {
 			return
 		}
 
-		// ── Parallel gateway join ──────────────────────────────────────────────
+		// ── Parallel and inclusive gateway join ────────────────────────────────
 		if (el.type === "parallelGateway" && el.incoming.length > 1) {
 			const seen = ctx.joins.get(elementId) ?? new Set<string>()
 			if (incomingFlowId !== undefined) seen.add(incomingFlowId)
 			ctx.joins.set(elementId, seen)
 			if (seen.size < el.incoming.length) {
+				release()
+				return
+			}
+			ctx.joins.delete(elementId)
+		} else if (el.type === "inclusiveGateway" && el.incoming.length > 1) {
+			// No incoming flow: a re-check after a token of the scope moved on.
+			const waiting = ctx.joins.get(elementId)
+			if (incomingFlowId === undefined && waiting === undefined) {
+				release()
+				return
+			}
+			const seen = waiting ?? new Set<string>()
+			if (incomingFlowId !== undefined) seen.add(incomingFlowId)
+			ctx.joins.set(elementId, seen)
+			if (this.canStillReach(el, seen, ctx)) {
 				release()
 				return
 			}
@@ -640,7 +663,13 @@ export class ProcessInstance {
 		reservedIn?: ScopeCtx,
 	): Promise<void> {
 		let reserved = reservedIn
+		const arrival = { elementId, flowId: incomingFlowId }
+		const arrivingIn = this.scopes.get(scopeId)
+		arrivingIn?.arriving.add(arrival)
+		// Released once the activation holds a token or waits at a join, both of which
+		// still count for an inclusive join; so a release needs no join re-check.
 		const release = (): void => {
+			arrivingIn?.arriving.delete(arrival)
 			if (reserved !== undefined) reserved.pending--
 			reserved = undefined
 		}
@@ -1186,6 +1215,68 @@ export class ProcessInstance {
 		}
 
 		await this.complete(token, ctx, [taken])
+	}
+
+	/**
+	 * Whether a token of the scope can still reach an incoming flow of `gw` with
+	 * no token yet (BPMN 2.0.2 Table 13.3). Sources are the scope's tokens, its
+	 * activations under way and its other waiting joins; a path follows sequence
+	 * flows and boundary events, and does not lead through `gw` itself.
+	 */
+	private canStillReach(gw: BpmnFlowElement, seen: ReadonlySet<string>, ctx: ScopeCtx): boolean {
+		const untaken = new Set(gw.incoming.filter((f) => !seen.has(f)))
+		if (untaken.size === 0) return false
+		const sources: string[] = []
+		for (const id of ctx.tokens) {
+			const at = this.allTokens.get(id)?.elementId
+			if (at !== undefined && at !== gw.id) sources.push(at)
+		}
+		for (const joinId of ctx.joins.keys()) if (joinId !== gw.id) sources.push(joinId)
+		for (const a of ctx.arriving) {
+			if (a.elementId !== gw.id) sources.push(a.elementId)
+			else if (a.flowId !== undefined && untaken.has(a.flowId)) return true
+		}
+		const visited = new Set<string>()
+		for (let id = sources.pop(); id !== undefined; id = sources.pop()) {
+			if (visited.has(id)) continue
+			visited.add(id)
+			for (const f of ctx.outgoing.get(id) ?? []) {
+				if (f.targetRef !== gw.id) sources.push(f.targetRef)
+				else if (untaken.has(f.id)) return true
+			}
+			for (const b of ctx.boundaries.get(id) ?? []) sources.push(b.id)
+			const el = ctx.elements.get(id)
+			const link = el?.type === "intermediateThrowEvent" ? el.eventDefinitions[0] : undefined
+			if (link?.type === "link") {
+				for (const c of ctx.elements.values()) {
+					if (
+						c.type === "intermediateCatchEvent" &&
+						c.eventDefinitions[0]?.type === "link" &&
+						c.eventDefinitions[0].name === link.name
+					) {
+						sources.push(c.id)
+					}
+				}
+			}
+		}
+		return false
+	}
+
+	/**
+	 * A token of the scope moved on or ended: re-check its waiting inclusive joins
+	 * once the move has settled, as the untaken flows may now be out of reach.
+	 */
+	private recheckInclusiveJoins(ctx: ScopeCtx): void {
+		queueMicrotask(() => {
+			if (this._state !== "active" || this.scopes.get(ctx.scopeId) !== ctx) return
+			for (const [joinId, seen] of [...ctx.joins]) {
+				const gw = ctx.elements.get(joinId)
+				// Checked here, not by activating, so a re-check does not count towards the loop guard.
+				if (gw?.type !== "inclusiveGateway" || this.canStillReach(gw, seen, ctx)) continue
+				ctx.pending++
+				void this.activate(joinId, ctx.scopeId, undefined, undefined, ctx)
+			}
+		})
 	}
 
 	private async handleInclusiveGateway(

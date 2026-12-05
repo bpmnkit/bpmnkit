@@ -11,6 +11,12 @@ pub static FEEL_BUILTINS: &[FeelBuiltin] = &[
         variadic: false,
     },
     FeelBuiltin {
+        name: "range",
+        group: FeelBuiltinGroup::Range,
+        signatures: &[&["from"]],
+        variadic: false,
+    },
+    FeelBuiltin {
         name: "number",
         group: FeelBuiltinGroup::Conversion,
         signatures: &[&["from"], &["from", "grouping separator"], &["from", "grouping separator", "decimal separator"]],
@@ -308,6 +314,12 @@ pub static FEEL_BUILTINS: &[FeelBuiltin] = &[
         name: "insert before",
         group: FeelBuiltinGroup::List,
         signatures: &[&["list", "position", "newItem"]],
+        variadic: false,
+    },
+    FeelBuiltin {
+        name: "list replace",
+        group: FeelBuiltinGroup::List,
+        signatures: &[&["list", "position", "newItem"], &["list", "match", "newItem"]],
         variadic: false,
     },
     FeelBuiltin {

@@ -39,9 +39,20 @@ jobs:
       - name: check-casen
         run: node scripts/check-casen.mjs
 
+      # Tests/src may only import workspace packages they declare or build first via turbo.json (#352).
+      - name: check-test-deps
+        run: node scripts/check-test-deps.mjs
+
       # spec/ is the single source for shared data; generated TS and Rust may not drift from it.
       - name: spec-gen
         run: node scripts/spec-gen.mjs --check
+
+      # The landing page quotes package facts generated from the manifests; a hand edit or a
+      # missed regeneration after a version bump must fail here, not on the next `build`.
+      - name: ecosystem
+        run: |
+          node scripts/generate-ecosystem.mjs
+          git diff --exit-code apps/landing/src/generated/
 
       # The recording suites resolve @bpmnkit/feel and @bpmnkit/core through dist/; nothing
       # else (the engine's wasm runner included) is needed to record.
@@ -280,15 +291,16 @@ jobs:
       - name: Crate metadata (crates.io)
         run: node scripts/crates-publish.mjs --check
 
-      # RustSec advisories against the lockfile of the published crates: a new advisory (or a
-      # yanked crate) fails here. Only the advisory database is fetched.
+      # RustSec advisories against the lockfile of the published crates. A PR or push fails only
+      # when it changed Cargo.lock; drift (a crate yanked or an advisory published since) is a
+      # warning here and the cargo-drift workflow's job, so it cannot break unrelated PRs.
       - name: Install cargo-audit
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
 
       - name: Security advisories (cargo audit)
-        run: cargo audit --deny warnings
+        run: node scripts/cargo-drift.mjs gate root
 
       # The `bpmnkit` facade with no features and each feature alone, so a feature that only
       # builds alongside the defaults fails here rather than for a user.
