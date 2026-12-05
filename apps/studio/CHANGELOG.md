@@ -1,5 +1,32 @@
 # @bpmnkit/studio
 
+## 0.2.22
+
+### Patch Changes
+
+- Updated dependencies [edb874a]
+- Updated dependencies [14adf53]
+- Updated dependencies [462a0f0]
+  - @bpmnkit/engine@1.6.0
+  - @bpmnkit/core@1.18.4
+
+## 0.2.21
+
+### Patch Changes
+
+- Updated dependencies [5639dcd]
+  - @bpmnkit/engine@1.5.0
+  - @bpmnkit/core@1.18.3
+  - @bpmnkit/plugins@1.4.2
+
+## 0.2.20
+
+### Patch Changes
+
+- Updated dependencies [b784a61]
+- Updated dependencies [b784a61]
+  - @bpmnkit/core@1.18.2
+
 ## 0.2.19
 
 ### Patch Changes

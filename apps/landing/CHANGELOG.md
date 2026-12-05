@@ -1,5 +1,55 @@
 # @bpmnkit/landing
 
+## 0.0.75
+
+### Patch Changes
+
+- Updated dependencies [edb874a]
+- Updated dependencies [b8999e6]
+- Updated dependencies [d323491]
+- Updated dependencies [8711af9]
+- Updated dependencies [deea32f]
+- Updated dependencies [14adf53]
+- Updated dependencies [462a0f0]
+  - @bpmnkit/engine@1.6.0
+  - @bpmnkit/feel@2.1.1
+  - @bpmnkit/core@1.18.4
+
+## 0.0.74
+
+### Patch Changes
+
+- Updated dependencies [159cc21]
+- Updated dependencies [2622741]
+- Updated dependencies [d9376af]
+  - @bpmnkit/feel@2.1.0
+
+## 0.0.73
+
+### Patch Changes
+
+- Updated dependencies [5639dcd]
+- Updated dependencies [5639dcd]
+  - @bpmnkit/engine@1.5.0
+  - @bpmnkit/core@1.18.3
+  - @bpmnkit/plugins@1.4.2
+  - @bpmnkit/feel@2.0.0
+
+## 0.0.72
+
+### Patch Changes
+
+- Updated dependencies [1a7b461]
+  - @bpmnkit/markdown@0.2.0
+
+## 0.0.71
+
+### Patch Changes
+
+- Updated dependencies [b784a61]
+- Updated dependencies [b784a61]
+  - @bpmnkit/core@1.18.2
+
 ## 0.0.70
 
 ### Patch Changes

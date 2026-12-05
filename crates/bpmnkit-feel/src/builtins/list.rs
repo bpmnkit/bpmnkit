@@ -3,8 +3,7 @@
 use super::BuiltinFn;
 use crate::ops::{compare, deep_equals, same_item};
 use crate::value::Value;
-use rust_decimal::prelude::*;
-use rust_decimal::MathematicalOps;
+use crate::Decimal;
 use std::cmp::Ordering;
 
 pub fn lookup(name: &str) -> Option<BuiltinFn> {
@@ -25,6 +24,7 @@ pub fn lookup(name: &str) -> Option<BuiltinFn> {
         "append" => append,
         "concatenate" => concatenate,
         "insert before" => insert_before,
+        "list replace" => list_replace,
         "remove" => remove,
         "reverse" => reverse,
         "index of" => index_of,
@@ -110,7 +110,12 @@ fn max(args: &[Value]) -> Value {
 }
 
 fn sum(args: &[Value]) -> Value {
-    numbers(list_of(args))
+    let list = list_of(args);
+    // DMN 1.5 Table 75: the sum of an empty list is null, not 0.
+    if list.is_empty() {
+        return Value::Null;
+    }
+    numbers(list)
         .and_then(|n| sum_of(&n))
         .map_or(Value::Null, Value::Number)
 }
@@ -167,7 +172,10 @@ fn stddev(args: &[Value]) -> Value {
             let d = n.checked_sub(mean)?;
             s.checked_add(d.checked_mul(d)?)
         })?;
-        squares.checked_div(Decimal::from(nums.len() - 1))?.sqrt()
+        // The root is irrational: float64, like the other roots (see `sqrt`).
+        squares
+            .checked_div(Decimal::from(nums.len() - 1))?
+            .map_f64(f64::sqrt)
     })();
     result.map_or(Value::Null, Value::Number)
 }
@@ -312,6 +320,42 @@ fn remove(args: &[Value]) -> Value {
     let idx = position(list.len(), p);
     if idx < out.len() {
         out.remove(idx);
+    }
+    Value::List(out)
+}
+
+/// `list replace(list, position | match, newItem)`: a numeric position (1-based,
+/// negative from the end) or a `function(item, newItem)` that picks the items to swap.
+fn list_replace(args: &[Value]) -> Value {
+    let (Some(list), Some(new_item)) = (as_list(args.first()), args.get(2)) else {
+        return Value::Null;
+    };
+    let mut out = list.to_vec();
+    match args.get(1) {
+        Some(Value::Number(p)) => {
+            let p = p.trunc();
+            let len = Decimal::from(out.len());
+            let idx = if p > Decimal::ZERO {
+                p - Decimal::ONE
+            } else {
+                len + p
+            };
+            if idx < Decimal::ZERO || idx >= len || p == Decimal::ZERO {
+                return Value::Null;
+            }
+            let at = js_index(out.len(), idx);
+            out[at] = new_item.clone();
+        }
+        Some(Value::Function(f)) => {
+            for item in &mut out {
+                match f.call(&[item.clone(), new_item.clone()]) {
+                    Value::Boolean(true) => *item = new_item.clone(),
+                    Value::Boolean(false) => {}
+                    _ => return Value::Null,
+                }
+            }
+        }
+        _ => return Value::Null,
     }
     Value::List(out)
 }
@@ -500,7 +544,9 @@ mod tests {
         assert_eq!(call("min", &[s("b"), s("a")]), s("a"));
         assert_eq!(call("sum", &[l(&[1, 2, 3])]), n(6));
         assert_eq!(call("sum", &[n(1), n(2)]), n(3));
-        assert_eq!(call("sum", &[l(&[])]), n(0));
+        assert_eq!(call("sum", &[l(&[])]), Value::Null);
+        assert_eq!(call("sum", &[]), Value::Null);
+        assert_eq!(call("sum", &[l(&[0])]), n(0));
         assert_eq!(call("sum", &[Value::List(vec![n(1), s("a")])]), Value::Null);
         assert_eq!(call("product", &[l(&[2, 3, 4])]), n(24));
         assert_eq!(call("product", &[l(&[])]), Value::Null);

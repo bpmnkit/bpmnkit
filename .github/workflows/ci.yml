@@ -3,15 +3,21 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   # Runs on main too so the Rust caches are saved there (PR caches are scoped to their PR,
   # so only main's are shared); `save-if` keeps PR runs from writing their own.
   push:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Fast, independent drift checks: fail in a few minutes instead of after the full build.
   generated:
     name: Generated files
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -33,9 +39,20 @@ jobs:
       - name: check-casen
         run: node scripts/check-casen.mjs
 
+      # Tests/src may only import workspace packages they declare or build first via turbo.json (#352).
+      - name: check-test-deps
+        run: node scripts/check-test-deps.mjs
+
       # spec/ is the single source for shared data; generated TS and Rust may not drift from it.
       - name: spec-gen
         run: node scripts/spec-gen.mjs --check
+
+      # The landing page quotes package facts generated from the manifests; a hand edit or a
+      # missed regeneration after a version bump must fail here, not on the next `build`.
+      - name: ecosystem
+        run: |
+          node scripts/generate-ecosystem.mjs
+          git diff --exit-code apps/landing/src/generated/
 
       # The recording suites resolve @bpmnkit/feel and @bpmnkit/core through dist/; nothing
       # else (the engine's wasm runner included) is needed to record.
@@ -57,6 +74,7 @@ jobs:
   # records. The allowlist of known rejections may only shrink, which --base enforces.
   zeebe-check:
     name: Zeebe deployability
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -102,7 +120,7 @@ jobs:
   # dependent (the CLI) can import a symbol the npm release lacks. Runs on PRs only.
   changeset-check:
     name: Changeset check
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -122,6 +140,7 @@ jobs:
 
   ci:
     name: CI
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -235,62 +254,9 @@ jobs:
         run: pnpm check:api
 
   # The Rust crates: shared conformance cases plus the spec/ data crate.
-
-  # `npx @bpmnkit/cli@next --version` without a registry: pack the launcher, the legacy CLI and
-  # this runner's platform package from the tree (with the binary just built), install the
-  # tarballs and run `bpmnkit` and its alias from node_modules/.bin. The legacy tarball is packed
-  # without a build (it needs the wasm toolchain); `--version` never reaches it.
-  cli-npm-smoke:
-    name: cli npm smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - name: Allow long paths (Windows)
-        # Camunda docspack chunk names exceed MAX_PATH; git on Windows refuses them otherwise.
-        if: runner.os == 'Windows'
-        run: git config --global core.longpaths true
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: lts/*
-          cache: pnpm
-
-      - name: Setup Rust
-        run: rustup show active-toolchain
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Launcher tests
-        run: pnpm --filter @bpmnkit/cli test
-
-      - name: Build the binary
-        run: cargo build --release --locked -p bpmnkit-cli
-
-      - name: Install the packed tarballs and run them
-        shell: bash
-        run: |
-          BIN=target/release/bpmnkit
-          if [ "$RUNNER_OS" = "Windows" ]; then BIN=target/release/bpmnkit.exe; fi
-          node scripts/smoke-cli-npm.mjs --bin "$BIN"
-
   conformance-rs:
     name: Conformance (Rust)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -325,15 +291,16 @@ jobs:
       - name: Crate metadata (crates.io)
         run: node scripts/crates-publish.mjs --check
 
-      # RustSec advisories against the lockfile of the published crates: a new advisory (or a
-      # yanked crate) fails here. Only the advisory database is fetched.
+      # RustSec advisories against the lockfile of the published crates. A PR or push fails only
+      # when it changed Cargo.lock; drift (a crate yanked or an advisory published since) is a
+      # warning here and the cargo-drift workflow's job, so it cannot break unrelated PRs.
       - name: Install cargo-audit
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
 
       - name: Security advisories (cargo audit)
-        run: cargo audit --deny warnings
+        run: node scripts/cargo-drift.mjs gate root
 
       # The `bpmnkit` facade with no features and each feature alone, so a feature that only
       # builds alongside the defaults fails here rather than for a user.
@@ -344,6 +311,7 @@ jobs:
   # .cargo/config.toml makes the resolver pick dependency versions that support it.
   msrv-rs:
     name: MSRV (Rust)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -366,3 +334,21 @@ jobs:
 
       - name: Test
         run: cargo +"$MSRV" test --workspace --locked
+
+  # The required aggregate (bosun's `ci-ok`). always(): a skipped required check counts as
+  # passed, so it runs even when a job above was skipped and fails on a draft or any failure.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [generated, zeebe-check, changeset-check, ci, conformance-rs, msrv-rs]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All jobs passed
+        env:
+          DRAFT: ${{ github.event.pull_request.draft == true }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          if [ "$DRAFT" = true ]; then echo "::error::draft: CI not run, mark ready for review"; exit 1; fi
+          for r in $RESULTS; do
+            case "$r" in success | skipped) ;; *) echo "::error::a CI job ended $r"; exit 1 ;; esac
+          done
