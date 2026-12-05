@@ -487,13 +487,14 @@ describe("fuzz regressions", () => {
 	})
 
 	it("a long for is linear: partial is bound only when the body reads it", () => {
-		expect(eval_("count(for x in 1..50000 return x)")).toBe(50000)
+		expect(eval_("count(for x in 1..100000 return x)")).toBe(100000)
 		// Relative, not wall-clock: 10x the passes costs ~10x when linear and ~100x when each pass
-		// copies `partial`. Below 40x leaves room for CI noise and still fails a quadratic loop.
-		// 50k, not 200k: minMs runs each size 4 times, which must fit the 5 s test timeout on CI.
-		const small = minMs(() => eval_("count(for x in 1..5000 return x)"))
-		const large = minMs(() => eval_("count(for x in 1..50000 return x)"))
-		expect(large).toBeLessThan(40 * Math.max(small, 0.5))
+		// copies `partial`. 30x leaves room for CI noise and still fails a quadratic loop.
+		// The small run must last several ms (10k, best of 5) or timer jitter dominates the baseline;
+		// the floor covers a runner that is briefly much faster than usual.
+		const small = minMs(() => eval_("count(for x in 1..10000 return x)"), 5)
+		const large = minMs(() => eval_("count(for x in 1..100000 return x)"))
+		expect(large).toBeLessThan(30 * Math.max(small, 2))
 		expect(eval_("for i in 1..3 return count(partial)")).toEqual([0, 1, 2])
 		expect(eval_("for i in 1..3 return (function() partial)()")).toEqual([[], [[]], [[], [[]]]])
 	})
