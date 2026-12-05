@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { BuildSession } from "../src/do/build-session.js"
 import { sha256Hex } from "../src/ids.js"
+import { stripXmlComments } from "../src/routes/builds.js"
 import { readTar } from "../src/tar.js"
 import { createApp } from "../src/worker.js"
 import { FakeNamespace, stubBuilder } from "./helpers/do.js"
@@ -462,5 +463,17 @@ describe("reads", () => {
 		expect(res.headers.get("content-type")).toBe("application/x-tar")
 		expect(readTar(new Uint8Array(await res.arrayBuffer()))[0]?.path).toBe("bpmn/p0.bpmn")
 		expect((await call("/builds/nope/source")).status).toBe(404)
+	})
+})
+
+describe("stripXmlComments", () => {
+	it("drops comments but keeps CDATA content that looks like one", () => {
+		expect(stripXmlComments("<a><!-- note --><b/></a>")).toBe("<a><b/></a>")
+		expect(stripXmlComments('<?xml version="1.0"?>\n<!-- v1b -->\n<a/>')).toBe(
+			'<?xml version="1.0"?>\n<a/>',
+		)
+		expect(stripXmlComments("<s><![CDATA[x = '<!-- y -->']]></s>")).toBe(
+			"<s><![CDATA[x = '<!-- y -->']]></s>",
+		)
 	})
 })

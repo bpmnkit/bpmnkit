@@ -274,7 +274,7 @@ describe("POST /deployments: new partition", () => {
 })
 
 describe("POST /deployments: in-place swap", () => {
-	it("deploys a changed source as a new partition even when the definition hash matches", async () => {
+	it("deploys a changed model as a new partition even when the definition hash matches", async () => {
 		// The hash is structural: a renamed message keeps it, but resumed instances would hang.
 		await seedBuild(env, { id: "b1", definitionHash: "same" })
 		await seedBuild(env, { id: "b2", definitionHash: "same" })
@@ -286,8 +286,8 @@ describe("POST /deployments: in-place swap", () => {
 	})
 
 	it("updates ARTIFACT_SHA on the same machine when the definition hash matches", async () => {
-		await seedBuild(env, { id: "b1", definitionHash: "same", sourceHash: "src" })
-		const b2 = await seedBuild(env, { id: "b2", definitionHash: "same", sourceHash: "src" })
+		await seedBuild(env, { id: "b1", definitionHash: "same", modelHash: "m" })
+		const b2 = await seedBuild(env, { id: "b2", definitionHash: "same", modelHash: "m" })
 		await deploy("b1")
 		const token = machineEnv().ARTIFACT_TOKEN
 		const { res, body } = await deploy("b2")
@@ -308,8 +308,8 @@ describe("POST /deployments: in-place swap", () => {
 	it("points ARTIFACT_URL at the new artifact and lets the token fetch it while the machine restarts", async () => {
 		// Regression (phase 16): the swap changed ARTIFACT_SHA only, so the restarted runner fetched the old
 		// URL (sha mismatch), and the token was refused the new artifact until the row was updated afterwards.
-		await seedBuild(env, { id: "b1", definitionHash: "same", sourceHash: "src" })
-		const b2 = await seedBuild(env, { id: "b2", definitionHash: "same", sourceHash: "src" })
+		await seedBuild(env, { id: "b1", definitionHash: "same", modelHash: "m" })
+		const b2 = await seedBuild(env, { id: "b2", definitionHash: "same", modelHash: "m" })
 		await deploy("b1")
 		const token = machineEnv().ARTIFACT_TOKEN as string
 		const original = fly.updateMachine.bind(fly)
@@ -329,8 +329,8 @@ describe("POST /deployments: in-place swap", () => {
 	})
 
 	it("keeps the old artifact and records an error when the swap fails its health check", async () => {
-		const b1 = await seedBuild(env, { id: "b1", definitionHash: "same", sourceHash: "src" })
-		await seedBuild(env, { id: "b2", definitionHash: "same", sourceHash: "src" })
+		const b1 = await seedBuild(env, { id: "b1", definitionHash: "same", modelHash: "m" })
+		await seedBuild(env, { id: "b2", definitionHash: "same", modelHash: "m" })
 		await deploy("b1")
 		health = () => new Response("down", { status: 503 })
 		await deploy("b2")

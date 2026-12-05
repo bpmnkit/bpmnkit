@@ -57,6 +57,25 @@ function safeName(raw: string, kind: string, index: number): string {
 	return base === "" || base === "." || base === ".." ? `${kind}-${index}.${kind}` : base
 }
 
+/**
+ * Drops XML comments and the whitespace after each, keeping CDATA sections whole (a `<!--`
+ * inside one is content, e.g. in a script). Nothing else goes: anything else may change behaviour.
+ */
+export function stripXmlComments(xml: string): string {
+	return xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->\s*/g, (m) =>
+		m.startsWith("<!--") ? "" : m,
+	)
+}
+
+async function hashModel(profile: Profile, files: SourceFile[]): Promise<string> {
+	const enc = new TextEncoder()
+	const dec = new TextDecoder()
+	return hashSource(
+		profile,
+		files.map((f) => ({ ...f, data: enc.encode(stripXmlComments(dec.decode(f.data))) })),
+	)
+}
+
 async function hashSource(profile: Profile, files: SourceFile[]): Promise<string> {
 	const parts = await Promise.all(
 		files.map(async (f) => ({
@@ -86,6 +105,7 @@ async function createBuild(c: Ctx): Promise<Response> {
 		id,
 		profile,
 		sourceHash,
+		modelHash: await hashModel(profile, files),
 		toolchain: c.env.TOOLCHAIN,
 		createdBy: createdBy(c),
 		createdAt: c.deps.now(),

@@ -9,7 +9,7 @@ export async function seedBuild(
 		id: string
 		processId?: string
 		definitionHash?: string
-		sourceHash?: string
+		modelHash?: string
 		bytes?: string
 		status?: "succeeded" | "failed"
 	},
@@ -19,7 +19,8 @@ export async function seedBuild(
 	await insertBuild(env.DB, {
 		id: opts.id,
 		profile: "cloud",
-		sourceHash: opts.sourceHash ?? `src-${opts.id}`,
+		sourceHash: `src-${opts.id}`,
+		modelHash: opts.modelHash ?? `model-${opts.id}`,
 		toolchain: "test-lock",
 		createdBy: null,
 		createdAt: 1,

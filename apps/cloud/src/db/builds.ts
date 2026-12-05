@@ -59,6 +59,7 @@ export async function insertBuild(
 		id: string
 		profile: Profile
 		sourceHash: string
+		modelHash: string
 		toolchain: string
 		createdBy: string | null
 		createdAt: number
@@ -66,10 +67,18 @@ export async function insertBuild(
 ): Promise<void> {
 	await db
 		.prepare(
-			"INSERT INTO builds (id, status, profile, source_hash, toolchain, created_by, created_at) VALUES (?, 'queued', ?, ?, ?, ?, ?)",
+			"INSERT INTO builds (id, status, profile, source_hash, model_hash, toolchain, created_by, created_at) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?)",
 		)
-		.bind(b.id, b.profile, b.sourceHash, b.toolchain, b.createdBy, b.createdAt)
+		.bind(b.id, b.profile, b.sourceHash, b.modelHash, b.toolchain, b.createdBy, b.createdAt)
 		.run()
+}
+
+export async function modelHashOf(db: D1Database, id: string): Promise<string | null> {
+	const row = await db
+		.prepare("SELECT model_hash AS h FROM builds WHERE id = ?")
+		.bind(id)
+		.first<{ h: string | null }>()
+	return row?.h ?? null
 }
 
 export async function getBuild(db: D1Database, id: string): Promise<Build | null> {
