@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-05 — weekly connector-templates refresh (#312)
+
+Upstream catalog now has 137 templates. Added aliases for ElevenLabs, Mixpanel and Snowflake (`operationId` as the operation dropdown). The AI Agent sub-process template is at version 5, so the recipe test, the bake-off builder and `expected.bpmn` pin `@5` (v5 adds `data.documents.references` and `data.documents.userPromptDelivery` defaults); the guide's example matches.
+
 ## 2026-12-04 — feel: stable timing in the long-`for` linearity test
 
 Test only. The 5k baseline ran ~2 ms, so CI jitter flaked it (124 ms vs 96 ms limit). Now 10k (best of 5) vs 100k, limit 30x with a 2 ms floor: linear is ~10x, the quadratic `partial` copy ~100x (measured 14 s vs 0.6 s limit, so it still fails).

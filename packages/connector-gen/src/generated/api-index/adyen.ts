@@ -4,7 +4,7 @@ import type { ApiService } from "../../api-index.js"
 const service: ApiService = {"id":"adyen","name":"Adyen Checkout API","baseUrl":"https://checkout-test.adyen.com/v71","auth":{"type":"apiKey","in":"header","name":"X-API-Key"},"operations":[
 	{"method":"POST","path":"/applePay/sessions","summary":"Get an Apple Pay session","body":["displayName*","domainName*","merchantIdentifier*"]},
 	{"method":"POST","path":"/cancels","summary":"Cancel an authorised payment","body":["merchantAccount*","paymentReference*","applicationInfo","enhancedSchemeData","reference"]},
-	{"method":"POST","path":"/cardDetails","summary":"Get the brands and other details of a card","body":["merchantAccount*","cardNumber","countryCode","encryptedCardNumber","supportedBrands"]},
+	{"method":"POST","path":"/cardDetails","summary":"Get the brands and other details of a card","body":["merchantAccount*","cardNumber","countryCode","encryptedCardNumber","shopperReference","storedPaymentMethodId"]},
 	{"method":"POST","path":"/donationCampaigns","summary":"Get a list of donation campaigns","body":["currency*","merchantAccount*","label","locale","store"]},
 	{"method":"POST","path":"/donations","summary":"Make a donation","body":["amount*","merchantAccount*","reference*","returnUrl*","accountInfo","additionalData"]},
 	{"method":"POST","path":"/forward","summary":"Forward stored payment details","body":["baseUrl*","merchantAccount*","request*","amount","merchantReference","options"]},

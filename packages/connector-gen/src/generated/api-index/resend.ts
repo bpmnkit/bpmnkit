@@ -11,7 +11,7 @@ const service: ApiService = {"id":"resend","name":"Resend Email API","baseUrl":"
 	{"method":"POST","path":"/emails/batch","summary":"Trigger up to 100 batch emails at once"},
 	{"method":"GET","path":"/emails/{email_id}/attachments","summary":"Retrieve a list of attachments for a sent email","query":["limit","after","before"]},
 	{"method":"GET","path":"/emails/{email_id}/attachments/{attachment_id}","summary":"Retrieve a single attachment for a sent email"},
-	{"method":"GET","path":"/emails/receiving","summary":"Retrieve a list of received emails","query":["limit","after","before"]},
+	{"method":"GET","path":"/emails/receiving","summary":"Retrieve a list of received emails","query":["limit","after","before","to","start_date","end_date"]},
 	{"method":"GET","path":"/emails/receiving/{email_id}","summary":"Retrieve a single received email"},
 	{"method":"GET","path":"/emails/receiving/{email_id}/attachments","summary":"Retrieve a list of attachments for a received email","query":["limit","after","before"]},
 	{"method":"GET","path":"/emails/receiving/{email_id}/attachments/{attachment_id}","summary":"Retrieve a single attachment for a received email"},

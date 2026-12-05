@@ -39,7 +39,7 @@ const service: ApiService = {"id":"twilio","name":"Twilio Messaging API","baseUr
 	{"method":"GET","path":"/v1/Services/{ServiceSid}/PhoneNumbers/{Sid}","id":"FetchPhoneNumber"},
 	{"method":"DELETE","path":"/v1/Services/{ServiceSid}/PhoneNumbers/{Sid}","id":"DeletePhoneNumber"},
 	{"method":"POST","path":"/v1/LinkShortening/Domains/{DomainSid}/RequestManagedCert","id":"UpdateRequestManagedCert"},
-	{"method":"GET","path":"/v1/Services","id":"ListService","query":["PageSize","Page","PageToken"]},
+	{"method":"GET","path":"/v1/Services","id":"ListService","query":["PageSize","Page","PageToken","FriendlyNameQuery","SenderSidQuery"]},
 	{"method":"POST","path":"/v1/Services","id":"CreateService","body":["FriendlyName*","InboundRequestUrl","InboundMethod","FallbackUrl","FallbackMethod","StatusCallback"],"form":true},
 	{"method":"GET","path":"/v1/Services/{Sid}","id":"FetchService"},
 	{"method":"POST","path":"/v1/Services/{Sid}","id":"UpdateService","body":["FriendlyName","InboundRequestUrl","InboundMethod","FallbackUrl","FallbackMethod","StatusCallback"],"form":true},

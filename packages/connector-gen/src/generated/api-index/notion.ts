@@ -8,7 +8,7 @@ const service: ApiService = {"id":"notion","name":"Notion API","baseUrl":"https:
 	{"method":"POST","path":"/v1/pages","summary":"Create a page","query":["filter_properties"],"headers":["Notion-Version: 2026-03-11"],"body":["content","parent","properties","icon","cover","children"]},
 	{"method":"GET","path":"/v1/pages/{page_id}","summary":"Retrieve a page","query":["filter_properties"],"headers":["Notion-Version: 2026-03-11"]},
 	{"method":"PATCH","path":"/v1/pages/{page_id}","summary":"Update page","query":["filter_properties"],"headers":["Notion-Version: 2026-03-11"],"body":["properties","icon","cover","is_locked","template","erase_content"]},
-	{"method":"POST","path":"/v1/pages/{page_id}/move","summary":"Move a page","headers":["Notion-Version: 2026-03-11"],"body":["parent*"]},
+	{"method":"POST","path":"/v1/pages/{page_id}/move","summary":"Move a page","headers":["Notion-Version: 2026-03-11"],"body":["parent*","missing_properties"]},
 	{"method":"GET","path":"/v1/pages/{page_id}/properties/{property_id}","summary":"Retrieve a page property item","query":["start_cursor","page_size"],"headers":["Notion-Version: 2026-03-11"]},
 	{"method":"GET","path":"/v1/pages/{page_id}/markdown","summary":"Retrieve a page as markdown","query":["include_transcript","markdown_version"],"headers":["Notion-Version: 2026-03-11"]},
 	{"method":"PATCH","path":"/v1/pages/{page_id}/markdown","summary":"Update a page's content as markdown","headers":["Notion-Version: 2026-03-11"],"body":["allow_async","markdown_version"]},
@@ -65,7 +65,7 @@ const service: ApiService = {"id":"notion","name":"Notion API","baseUrl":"https:
 	{"method":"POST","path":"/v1/sessions/query","summary":"Query sessions","headers":["Notion-Version: 2026-03-11"],"body":["query","filter","sorts","start_cursor","page_size"]},
 	{"method":"POST","path":"/v1/sessions/{session_id}/events/query","summary":"Query session events","headers":["Notion-Version: 2026-03-11"],"body":["filter","sorts","start_cursor","page_size"]},
 	{"method":"POST","path":"/v1/sessions/{session_id}/cancel","summary":"Cancel a session","headers":["Notion-Version: 2026-03-11"],"body":["event_id"]},
-	{"method":"POST","path":"/v1/oauth/token","summary":"Exchange an authorization code for an access and refresh token","headers":["Notion-Version: 2026-03-11"]},
+	{"method":"POST","path":"/v1/oauth/token","summary":"Create a token","headers":["Notion-Version: 2026-03-11"]},
 	{"method":"POST","path":"/v1/oauth/revoke","summary":"Revoke a token","headers":["Notion-Version: 2026-03-11"],"body":["token*"]},
 	{"method":"POST","path":"/v1/oauth/introspect","summary":"Introspect a token","headers":["Notion-Version: 2026-03-11"],"body":["token*"]},
 	{"method":"POST","path":"/v1/ai/skills/{id}/upload","summary":"Upload a skill","headers":["Notion-Version: 2026-03-11"],"body":["file*"]}
