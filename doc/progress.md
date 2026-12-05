@@ -1,5 +1,325 @@
 # Progress
 
+## 2026-12-05 — weekly connector-templates refresh (#312)
+
+Upstream catalog now has 137 templates. Added aliases for ElevenLabs, Mixpanel and Snowflake (`operationId` as the operation dropdown). The AI Agent sub-process template is at version 5, so the recipe test, the bake-off builder and `expected.bpmn` pin `@5` (v5 adds `data.documents.references` and `data.documents.userPromptDelivery` defaults); the guide's example, the agent skill, `references/agentic.md`, the bake-off spec and the docspack chunks match. Rust parity fixtures re-recorded (`record-connector-fixtures.mjs`); `parity.rs` now checks the by-hash count against the recorded catalog size instead of a pinned 134.
+
+## 2026-12-04 — feel: stable timing in the long-`for` linearity test
+
+Test only. The 5k baseline ran ~2 ms, so CI jitter flaked it (124 ms vs 96 ms limit). Now 10k (best of 5) vs 100k, limit 30x with a 2 ms floor: linear is ~10x, the quadratic `partial` copy ~100x (measured 14 s vs 0.6 s limit, so it still fails).
+
+## 2026-12-04 — CI minors from #366/#367
+
+`install-wasm-pack.sh` verifies a pinned sha256 per arch (x86_64, aarch64) and falls back to `cargo install` on an unknown arch or mismatch. `cargo-drift.mjs` exits non-zero when the RustSec DB did not load instead of reporting no drift. The cargo-drift workflow pushes its bot branch with `--force-with-lease`. CI's `generated` job fails when `apps/landing/src/generated/` is stale.
+
+## 2026-12-04 — feel (TS): `list replace`, `range()`, zoned date-time subtraction (#365)
+
+`packages/feel`: added the `list replace` built-in (position or match function) and `range(string)`; `-` on two date-times compares real instants, so IANA zones count at their own offset. `spec/feel-builtins.json` lists both new built-ins (regenerate Rust with `node scripts/spec-gen.mjs`). A null range bound still gives an unknown `in` result, as `[null..10]` does.
+
+## 2026-12-04 — autonomous agent loop: CI robustness and bosun 0.27
+
+- Timing tests use work counts or relative timing (feel, drop, worker gRPC), so loaded runners no longer fail them; the feel `for` test uses 5k/50k loops so its repeated runs fit the 5 s timeout.
+- `scripts/cargo-drift.mjs`: cargo audit fails a PR only when it changed that lockfile; nightly `cargo-drift.yml` opens mainfix PRs (needs `DRIFT_PR_TOKEN`). reebe pin-project-lite 0.2.19.
+- `scripts/agent-setup.sh --gates`: cloud agents get Node 26 (pinned, sha256-checked, x64/arm64), a working pnpm, and run bosun's gates; landing `ecosystem.ts` regenerated on version.
+- `scripts/changeset-check.mjs` treats crates' `*_tests.rs` unit-test modules as tests (no changeset needed).
+- bosun pinned to 0.27.0; REVIEW.md makes the reviewer verify mainfix claims; CLAUDE.md documents the PR loop with bosun.
+
+## 2026-12-04 — Fly appliance: first deploy fixes
+
+The first `deploy.sh` run failed: the image did not copy the root `Cargo.toml` that `crates/*` inherit from, and the build context was the whole repo (2.7 GB) because Fly's Depot builder ignores `--ignorefile`. The Dockerfile copies `Cargo.toml`/`Cargo.lock`; the ignore file is now `Dockerfile.dockerignore` (BuildKit reads it next to the Dockerfile) and no longer drops `*.md` (`bpmnkit-worker` embeds its README). Fly caps the check grace at 1m, so `deploy.sh` waits up to 20m for the first boot's `--warm`.
+## 2026-12-04 — main red: regenerate landing ecosystem.ts
+
+`apps/landing/src/generated/ecosystem.ts` was stale (`pnpm` never runs the landing prebuild), so the landing ecosystem test saw old versions such as `plugins-cli/casen-report 0.1.13`. Regenerated with `scripts/generate-ecosystem.mjs`.
+
+## 2026-12-04 — main red: tasks wait for dependencies' wasm builds (#361)
+
+`turbo.json`: `test` and `typecheck` also depend on `^build:wasm`; `@bpmnkit/reebe-wasm` has only a `build:wasm` task, so `^build` did not wait for it and engine tests failed to resolve it. `packages/flow` and `packages/patterns` typecheck wait for the engine build. `scripts/check-test-deps.mjs` now also catches tasks that do not wait for a dependency's non-build producer, and typecheck-time imports.
+
+## 2026-12-02 — pin-project-lite 0.2.19
+
+`pin-project-lite` 0.2.17 was yanked, which fails `cargo audit --deny warnings` in Conformance (Rust). Both lockfiles move to 0.2.19.
+
+## 2026-12-01 — wasm: ed25519-dalek 3 (RUSTSEC-2026-0620)
+
+`wasm/crates/contract` moves to `ed25519-dalek` 3, which pulls `curve25519-dalek` 5.1 and clears RUSTSEC-2026-0620 (AVX-512 scalar multiplication bug in 4.x) that failed the Wasm workers audit step.
+
+## 2026-12-01 — Fly appliance for Wasm workers (M1/T1–T3)
+
+The builder's `/healthz` returns `ok <version>` (#345). `wasm/examples/fly/` adds a multi-stage `Dockerfile` and `start.sh` that run reebe, builder and host and exit when one dies (#346), and `fly.toml` plus `deploy.sh` that create the app, volume and secrets (ed25519 key and builder token) and deploy (#347). Only the builder is public: reebe has no auth, so it stays private (the host uses 127.0.0.1; reach it with `fly proxy 8080`). Not yet run against Fly; the smoke run is #348.
+
+## 2026-12-01 — engine: inclusive gateway join
+
+A converging inclusive gateway in `@bpmnkit/engine` now waits until no other token in its scope can still reach one of its untaken incoming flows, then fires once per wave (BPMN 2.0.2 Table 13.3, same check as reebe's `join.rs`). A waiting join keeps the instance active. Before, each token passed through and downstream ran once per token (#340).
+
+## 2026-12-01 — check that workspace imports are declared or built first
+
+`scripts/check-test-deps.mjs` fails when a package's `tests/` or `src/` import a `@bpmnkit/*` workspace package that it neither declares nor builds first via `test.dependsOn: ["<pkg>#build"]` in its `turbo.json`. Runs in `pnpm lint` (bosun's lint gate), `pnpm check` and CI; it would have caught #350 in under a second (#352).
+
+## 2026-12-01 — flow tests build the engine first
+
+`packages/flow/turbo.json`: `test` depends on `@bpmnkit/engine#build`, as patterns does since #357. `tests/flow.test.ts` and `tests/loop.test.ts` import `@bpmnkit/engine`, which flow does not declare, so bosun's bare `turbo test` on main ran them before the engine was built (main red, #350).
+
+## 2026-12-01 — patterns tests build the engine first
+
+`packages/patterns/turbo.json`: `test` depends on `@bpmnkit/engine#build`. Three pattern tests import `@bpmnkit/engine/testing/vitest`, but patterns does not declare the engine, so a bare `turbo test` (bosun's gate on main) ran them before the engine was built; `ci.yml` builds everything first and hid it.
+
+## 2026-12-01 — bosun test gate installs the wasm toolchain
+
+bosun's nightly/push run on main runs every gate; its TS test gate builds `@bpmnkit/reebe-wasm`, which needs wasm-pack and the wasm32 target that bosun's workflow lacks. `scripts/bosun-test-gate.sh` installs them (same pin as `ci.yml`) when missing, then runs `turbo test`.
+
+## 2026-11-30 — Fly plan; deny.toml allows wildcard paths of private crates
+
+`doc/wasm-workers/plan-fly.md`: the plan for epic #343 (Wasm workers on one Fly machine). `deny.toml` sets `allow-wildcard-paths = true`: the private `bpmnkit-fuzz` uses versionless path deps, which kept main red under bosun's cargo-deny gate.
+
+## 2026-11-28 — deny.toml: main green under bosun's cargo-deny gate
+
+`deny.toml` allows `BSD-2-Clause` (`arrayref`) and `OFL-1.1` (bundled fonts) and ignores RUSTSEC-2026-0543/0555 (chrono and chrono-tz unmaintained, no safe upgrade; `bpmnkit-feel` depends on both, a migration is its own task). The setup merge ran cargo-deny with the base's (missing) config, so it fell back to defaults.
+
+## 2026-11-27 — `pnpm audit --prod --audit-level high` clean
+
+Root `vitest` ^3.2.7; `@bpmnkit/proxy` `nodemailer` ^10.6.1 (ships its own types, so root `@types/nodemailer` is gone) and `imapflow` ^2.12.2 (no longer depends on nodemailer, newer `socks`/`ip-address`; its envelope `date` is `string | Date`, handled in `workers/email.ts`). Transitive-only fixes (form-data, nanoid, picomatch, postcss, rollup, source-map-js, tinypool, vite) are `overrides` in `pnpm-workspace.yaml`, each scoped to the vulnerable range. No audit ignore list.
+
+## 2026-11-27 — adopt bosun (keelstack 0.25.0), autonomous policy
+
+`bosun adopt --policy autonomous --owner urbanisierung`: `.bosun/` (config, limits, risk, pins, session rules, approvers with the owner key `owner-2026-11`), `governance/owners.toml`, `deny.toml`, `docs/setup-script.sh` and the bosun workflows (`bosun.yml` with the required `ci-ok`, `risk.yml`, `verdict.yml`, `signer.yml`, `main-open.yml`, `main-health.yml`). Stacks: rust + ts-pnpm. No hull/splice template: the repo layout is unchanged. The existing workflows pass `bosun gate ci-minutes`: drafts skip the heavy jobs, `ready_for_review` runs them, PR runs cancel superseded ones (releases are allowed not to), and the macOS/Windows `cli-npm-smoke` matrix moved to `cli-npm-smoke.yml`, which runs on main and on PRs touching the CLI's inputs.
+
+## 2026-11-26 — wasm playground: open-API use cases; lint, reebe and host fixes
+
+`wasm/examples/playground/`: `frost-alert` (REST connector only: Open-Meteo, `resultExpression`, `errorExpression` → `BAD_LOCATION` boundary, frost gateway) and `fx-invoice` (Frankfurter rates via REST connector + `convert-invoice` Wasm worker in the `worker` world; `UNSUPPORTED_CURRENCY` / `RATES_UNAVAILABLE` boundaries). Each has HTTP stubs, `run.sh` (lint, `connector-test.py` → published `bpmnkit connector test` against a local stub, `bpmnkit worker wasm test`, expected outputs) and a README with live outputs from reebe + the real APIs on every path. The wasm CI smoke test (`test-support/tests/blueprint.rs`) now also builds and tests `convert-invoice` and `check-country`. Tried with the published `bpmnkit-cli` 0.9.0; its friction is listed in the playground README. `country-check`: a `worker-http` Wasm worker calling the World Bank country API (allow-list `api.worldbank.org:443`), `UNKNOWN_COUNTRY` for malformed codes, the API's 200 error body, 404 and aggregates; planned against restcountries.com, which now needs a key. The order-fulfilment README starts reebe with `reebe-server` (the published 0.9.0 cannot run `bpmnkit reebe start`).
+
+Fixes found on the way, each with regression tests:
+- Lint `data-flow` (TS `variable-flow.ts` and Rust `variable_flow.rs`): an input/output mapping source without `=` is a Zeebe static value and reads no variable (no more `undefined-variable:GET` on connector tasks); `zeebe:script` `resultVariable`, the `resultVariable` task header and the top-level keys of a context `resultExpression` count as produced.
+- reebe `POST /v2/deployments`: each process also carries the Camunda 8 `processDefinition {processDefinitionId, processDefinitionKey, processDefinitionVersion, resourceName, tenantId}` (flat fields kept for gRPC and older clients).
+- reebe `POST /v2/process-instances/search` honours `processInstanceKey` and accepts `processDefinitionId`; results carry `processDefinitionId`.
+- reebe `POST /v2/element-instances/search` honours `type` (alias of `elementType`) and `elementId`; results carry `type`.
+- `bpmnkit-wasm-host`: outbound HTTPS also trusts the PEM certificates in `SSL_CERT_FILE` (it trusted only the web PKI roots, so `worker-http` workers failed with `TlsCertificateError` behind a TLS-intercepting egress proxy).
+
+## 2026-11-26 — Engine: gateway and join semantics (#334–#337)
+
+Camunda 8 parity in `@bpmnkit/engine`. Inclusive and complex gateways fail like exclusive ones when no condition is true and there is no default flow (#334). A gateway condition that is not boolean (null, unset variable, string, number) fails the instance: `Condition of flow "f" at gateway "gw" must evaluate to BOOLEAN, but was NULL` (#337). A non-boolean multi-instance `completionCondition` fails the same way; `lenientConditions` (engine and `createProcessTest` option, used by `dryRun`) reads them as false. A parallel join holding only some tokens keeps its scope open, so the instance stays `active`; `waitingJoins` on `ProcessInstance`/`ProcessRun`, and `toHaveCompleted` names the waiting join (#335). Missing `incoming`/`outgoing` are derived from sequence flows in the engine's element table, leaving the parsed model untouched (#336). Regression tests for each.
+
+## 2026-11-26 — FEEL: `sum([])` is null (#327)
+
+`sum` of an empty list (or no arguments) now returns null, as DMN 1.5 Table 75 and Camunda 8 do; it returned 0, so `sum(items) > 100` on an empty list silently took a branch. TS and the Rust twin both changed. Regression tests (vitest, Rust unit) and conformance `lists/61`–`lists/64`.
+
+## 2026-11-26 — @bpmnkit/feel: `list contains` by value (fuzz)
+
+Nightly fuzz run 45770517923 found `list contains(b, (0)[""])` with `b = [[]]` was `false` in TS and `true` in Rust: TS compared items by identity, so equal lists, contexts and dates never matched. It now uses the same `sameItem` as `index of`. Tests: `evaluator.test.ts` fuzz regressions, conformance `fuzz/38`.
+
+## 2026-11-26 — FEEL fuzz: invalid regex repetitions, exact duration seconds
+
+Nightly fuzz (seed 45763151012) found two Rust-vs-TS mismatches. TS `toJsRegExp` now rejects a `{` that is not `{n}`, `{n,}` or `{n,m}` (JavaScript read `{}` as literal text; Java and Rust's regex reject it) and strips the whitespace Rust allows inside the braces; counts above u32 are rejected too. Days-time duration seconds are split (`string`, `.seconds`), added and subtracted in `FeelNumber` (`exactSeconds`), as are time/date-time differences and time shifts, so `76.542 * @"PT36H"` prints `43.2S` rather than `43.19999999925494S`. Regression tests (TS, Rust) and conformance `fuzz/36`–`fuzz/37`.
+
+## 2026-11-26 — wasm host e2e: match the instance key
+
+`reebe_e2e.rs` now shares a reebe with `blueprint_e2e.rs` in CI. reebe's search can ignore the filter, so the test matched the blueprint's completed instance and read variables too early. It now matches `processInstanceKey` in the results and polls variables for up to 5 s.
+
+## 2026-11-26 — Wasm workers M3-lite: review fixes
+Also: the stub path drains the request body before answering (a `charge-card` sample flaked with `StreamError::Closed` when the guest was still writing).
+
+Registry `publish` stages the entry in a temp dir and renames it in; an existing digest with a different manifest/metadata/signature is a `Conflict` error (identical republish is idempotent and still moves `CURRENT`), and `CURRENT` uses a unique fsynced temp file. Builder: `--max-queued` (default 16) bounds waiting builds, 503 + `Retry-After` beyond it; a bare token containing `=` is no longer split (named only if `[A-Za-z0-9_.-]+=` and token >= 16 chars) and errors never echo token text. Host hot-load retries a digest after a transient registry IO error. Docs: bwrap writable shared cargo home, no per-name ownership, no rollback protection. Regression tests added for each.
+
+## 2026-11-26 — Wasm workers M3-lite WP10: docs, blueprint walkthrough
+
+Order-fulfilment README sections 2 and 3 now give the real flow: keygen, builder `serve`, `submit.sh` (BuildRequest from worker.toml, src/lib.rs, samples.json), host `run --registry --trusted-key`, reebe deploy and happy/declined instances. `run.sh submit` calls `submit.sh`. Guide, CLI reference, features, roadmap and concept are updated for M3-lite. reebe e2e builds + hot-loads both blueprint workers and runs happy and declined paths (e2e test added separately).
+
+## 2026-11-26 — Wasm workers M3-lite WP8: host registry hot-load and HTTP stubs
+
+`bpmnkit-wasm-host run --registry <dir> --trusted-key <hex-file> [--poll-ms 2000]` (alongside or instead of `--dir`) serves every worker that has a `CURRENT` at start-up and polls it on a thread; a new digest is used only if `worker.wasm` hashes to it, `metadata.json` agrees, the ed25519 signature over (digest, manifest) is by the trusted key, inspect + verify pass and the job types are unchanged. Otherwise it is logged once and the previous version keeps serving (`hotload::{load_signed, Watcher, Event}`; `WasmHandler::swap`, running jobs keep their version). Workers that appear after start-up need a restart; `max_concurrent` stays the first version's. `HttpStubs` + `run_job_stubbed[_blocking]`: allow-list first, then method + normalised URL match, unmatched → error naming `METHOD url`; `build::smoke` always runs samples stubbed (no resolver use). `bpmnkit-wasm test` now passes all three `charge-card` samples. Tests: stub match/unmatched/allow-list (unit), hot-swap, bad signature, tampered wasm/manifest, job-type change, start skips unverifiable (`tests/hotload.rs`), CLI flags. `cargo test --workspace -- --include-ignored` green with `wasm32-wasip2`; `blueprint_workers_pass_their_samples` failed once in a full run and passed on the next two runs (cause not identified, probably build contention from its nested `cargo run`).
+
+## 2026-11-26 — Wasm workers M3-lite WP7: builder service
+
+New crate `wasm/crates/builder` (bin `bpmnkit-wasm-builder`, axum 0.8). `serve --registry DIR --signing-key FILE [--listen 127.0.0.1:8787] [--max-builds 2] [--rate-burst 10] [--rate-per-min 30] [--warm] [--sdk] [--target-dir] [--work-dir] [--lockfile] [--offline]`; `keygen [--key key.hex] [--pub pub.hex]`. Endpoints: `POST /check` (report up to `cargo check`), `POST /builds` → `202 {id}`, `GET /builds/{id}` (state, stage events, report, `published {name,digest}`), `GET /builds/{id}/events` (NDJSON, follows to `done`), `GET /healthz`. Bearer tokens from `BPMNKIT_BUILDER_TOKEN` (`caller=token,…`, ≥ 16 chars, constant-time compare; builds private to their caller), per-caller token bucket (429 + `Retry-After`), a semaphore for cargo runs. `SandboxExecutor`: `bwrap` (all namespaces unshared so no network, read-only root, tmpfs `/tmp`, only work dir, target dir and cargo home writable; builds forced `--offline`) when a probe succeeds, else `prlimit` caps (address space, CPU, file size) with a startup warning. Success → `sign` → `publish` to `DirRegistry`. Small hook in `bpmnkit-wasm-build`: `run_pipeline_observed` + `StageEvent`, and `Stage::name` is public. Tests: auth, rate limit, `/check` diagnostics, event stream, privacy, semaphore, sandbox argv (fake executor), sign + publish; the ignored e2e builds the `echo` fixture over HTTP into a signed, verifiable registry entry, and passes with prlimit and with bwrap. The ignored WP9 blueprint test still fails on `charge-card` until WP8's HTTP stub lands.
+
+## 2026-11-26 — Wasm workers M3-lite WP6: signing, registry and HTTP stubs in the contract
+
+`bpmnkit-wasm-contract` gains feature `signing` (ed25519-dalek 2: `sign`, `verify_signature`, `signing_payload` = digest hex + `\n` + manifest JSON, hex key helpers) and feature `registry` (`RegistryStore` trait, `DirRegistry` with `<name>/<digest>/{worker.wasm,worker.toml,metadata.json,worker.sig}` and atomic `CURRENT`). `SampleJob.http: Vec<HttpStub>` (serde default empty) carries canned HTTP answers for smoke tests. Tests: sign/verify round trip, tampered digest/manifest/key, registry publish/current/list/load, unsafe names, `HttpStub` serde default. In this sandbox the `bpmnkit-wasm-build` e2e and the ignored host tests fail on the untouched baseline too (fixtures cannot be built here).
+
+## 2026-11-26 — Wasm workers WP9: order-fulfilment blueprint
+
+`wasm/examples/order-fulfilment/` (not a workspace member): `order.bpmn` (check stock → charge card, `PAYMENT_DECLINED` boundary → notify script task → end; passes `validateDeployableXml`), workers `check-stock` and `charge-card` (secret `PAYMENT_API_KEY`, host `api.payments.example`), per-worker `samples.json` (charge-card with `http` stubs per plan decision 3), `run.sh`, README. `bpmnkit-wasm test` passes `check-stock`; `charge-card` fails until WP6/WP8 land the `SampleJob.http` field and stub runtime (it is rejected as no-network today). Ignored test `blueprint_workers_pass_their_samples` in `wasm/crates/test-support/tests/blueprint.rs`. The plan's `bpmnkit worker wasm test` is the `bpmnkit-wasm test` binary here.
+
+## 2026-11-26 — FEEL: iteration limit of 1,000,000 in TS and Rust
+
+Nightly fuzz 45751539260 stopped on `for x in (-16..-332.36 ** 3) return …` (36.8M iterations, >20 s). Both evaluators now share `MAX_ITERATIONS = 1_000_000`: a range that expands to more elements (number or date), or `for` / `some` / `every` bindings whose combinations exceed it, make the expression null; an over-limit number span is refused before stepping through it. Rust's old 10M range cap is replaced, and it now warns `ITERATION_LIMIT_EXCEEDED` (new `WarningKind::IterationLimitExceeded`); TS has no warning channel. Camunda has no such bound (documented in the FEEL package page). Other count-driven paths checked: `**` is binary exponentiation, no builtin repeats or pads by a count. A `for` nested in another `for`'s body is still bounded only per loop. Tests in `evaluator_tests.rs`, `tests/api.rs`, `packages/feel/tests/evaluator.test.ts`; conformance `lists/55`–`lists/60`. Fuzz seeds 45751539260, 1, 2, 777: 0 mismatches, no slow input. The docspack rebuild also picked up earlier, unrebuilt `rust-crates.md` edits.
+
+## 2026-11-25 — FEEL fuzz: empty-regex steps, `[]` classes, month overflow, years before 1
+
+Fuzz run 45691360439 found four Rust-vs-TS mismatches; Rust was right each time, so the TS evaluator changes. `extract` drops empty matches that fall between the halves of a surrogate pair (`extract("ü😀", "")` has 3 matches, not 4). A `]` right after `[` or `[^` is a literal, as in Java, so `" []"` is an invalid pattern (`matches` gives null) and `[]a]` is a class. A scaled years-months duration past i64 months is null (no more `P7.9e+145Y`). `epochDaysToDate` floors the 400-year cycle for days before year 1, so `@"2024-01-01T10:00:00Z" - @"P1D" * 1000000` is `-714-02-03T10:00:00Z` (was 400 years early). Tests in `packages/feel/tests/evaluator.test.ts`, conformance `fuzz/34`–`fuzz/35`; seeds 45691360439, 1, 2 and 777 fuzz with 0 mismatches.
+
+## 2026-11-25 — Nightlies: dmn-eval fuzz numbers, Zeebe z130 and process bindings
+
+Manual runs after #323 (fuzz 45673669537, Zeebe 45673673093) still failed. `scripts/fuzz/oracle.mjs` encoded the plain JS numbers that the engine's DMN API returns (`toJs`) as empty contexts; it now encodes them as decimals (test in `scripts/fuzz/oracle.test.mjs`). The `z130-deployment-binding-missing` repro is gated `since: "8.8"`: 8.6 and 8.7 deploy a call activity whose callee is missing. The `deployment-binding` class also matches "Expected to find process with id", which 8.10 reports for `migrate/*/placeholders.bpmn` (test in `scripts/zeebe-broker-lib.test.mjs`).
+
+## 2026-11-25 — CI: version bumps no longer race the registry
+
+After "version packages" (#322) two jobs failed because they resolved just-bumped, unpublished versions from a registry. `scripts/smoke-cli-npm.mjs` now also packs every workspace package in the CLI's `dependencies` closure and installs them all from the tarballs, so `@bpmnkit/core@^x` is never fetched from npm. `wasm/` path deps (`contract`, `host`) drop their `version = "0.7.1"` pin (the workspace is `publish = false`; the pin stopped matching the lockstep 0.8.0 and sent cargo to crates.io), and `wasm/Cargo.lock` is refreshed. `scripts/crates-version.mjs` now also runs `cargo update --workspace` for `wasm/`, so `--locked` keeps passing after a bump. `worker-e2e` and `release-cli` need no change (root/reebe locks were already synced; release-cli publishes from artifacts).
+- Review fixes: source checks see through raw identifiers (`r#include_str!`) and nested / macro-hidden `cfg_attr(…, path = …)`; cargo runs with a cleared environment (allow-list `PATH HOME CARGO_HOME RUSTUP_HOME RUSTUP_TOOLCHAIN TMPDIR`) so profile secrets and `RUSTFLAGS` never reach a worker build. Open follow-ups: unique crate name per project (shared target race), host pool sizing vs `max_concurrent`, private work dir, per-worker secret namespaces, kill rustc process group, more NAT64/6to4 ranges, DNS timeout, curated `--locked` lockfile.
+
+## 2026-11-25 — Zeebe broker nightly: expected rejections classified per Zeebe version
+
+The nightly failed on all four versions at "Deploy the corpus" (run 45606802601): new corpus files (text/compact/migrate/builder outputs) use ad-hoc sub-processes, conditional events, loops and decision/form references that a single-file deployment to an older broker rejects. `doc/deployability/broker-expectations.json` now lists rejection classes (`supportedSince` a version, or `always`); `classify` reports a corpus rejection as `info` only when every `ERROR:` of it belongs to an applying class, so new files using a feature a given Zeebe lacks need no edit while unknown rejections and rejections by a version that supports the feature still fail. The z183 expectation matches order- and wording-independently, and z145 accepts the pre-conditional wording of older brokers. Tests: `scripts/zeebe-broker-lib.test.mjs`. Not verified against a live broker (no Docker); `conditional-event` `supportedSince: 8.9` is an assumption (8.9 is not in the matrix).
+
+## 2026-11-25 — Nightly fuzz (feel): oracle numbers, Decimal128 rounding, date-time fractions
+
+Run 45618369741 reported 10 FEEL mismatches with every TS number encoded as `{coefficient, exponent}`: `scripts/fuzz/oracle.mjs` still encoded/decoded JS `number`, but since #320 FEEL numbers are `FeelNumber`. It now encodes like `packages/feel/tests/conformance.test.ts` (regression test `scripts/fuzz/oracle.test.mjs`, in `pnpm test:scripts`). Fuzzing on then found a real Rust bug: `fastnum`'s `rescale` settles half-even/half-down on the first dropped digit, so `decimal(850.01, -2)` was `800` (TS and Camunda: `900`) and 34-digit arithmetic results just past a tie rounded down. `bpmnkit-feel`'s `Decimal` now truncates with `rescale` and rounds in one step from the whole remainder (`round_to_scale`). Tests: `decimal.rs` `rounding` / `rounds_to_34_digits_half_even`, conformance `fuzz/32`.
+Then a TS precision bug: `date and time + duration` added the fraction at epoch magnitude (~1.7e9 s), so `@"2023-12-31T23:59:59" + 0.001 * @"P1D"` was `…25.40000009536743`; whole and fractional seconds are now added apart, the fraction in integer nanoseconds (java.time's resolution). Tests: `evaluator.test.ts` temporal arithmetic, conformance `fuzz/33`.
+
+## 2026-11-25 — PR CI fixes for Decimal128 (#320)
+
+Rust MSRV 1.85 → 1.94: every `fastnum` release needs ≥ 1.87 and 0.7.5 needs 1.94. `wasm/Cargo.lock` follows `bpmnkit-feel` (rust_decimal out, fastnum in); `apps/reebe` takes `url` 2.5.9 (RUSTSEC-2026-0592). `api-surface.json` records the new `@bpmnkit/feel` exports; `@crates/bpmnkit-feel` gets its changeset.
+
+## 2026-11-25 — @bpmnkit/feel: `formatFeelValue` keeps nested numbers exact (#320)
+
+New `formatFeelValue` writes lists, contexts and ranges as indented JSON with every number printed by `FeelNumber#toString`, so `[1 / 3]` keeps 34 digits and `{a: 100 * 1.1}` shows `110.0`. The FEEL playground plugin, drop's FEEL view and the landing playground use it instead of `JSON.stringify(toJs(v))`, which rounded nested numbers to JS doubles. Tests: `packages/feel/tests/format-value.test.ts`.
+
+## 2026-11-25 — Consumers of @bpmnkit/feel adapted to Decimal128 (#320)
+
+Engine evaluates exactly inside FEEL (`amount * 1.1 <= 110` takes the conditional gateway flow) and converts with `toJs` where results become variables, DMN decision results, `feel:evaluated` events and connector response mappings; DMN `COLLECT` aggregations and `typeRef` checks work on `FeelNumber`. Core's Zeebe validator, the FEEL playground plugin, drop's FEEL view (context is now plain JSON, `100 * 1.19` shows `119.00`) and the landing playground render numbers with `FeelNumber#toString`. Regression tests: gateway repro and `0.1 + 0.2` stored as JS `0.3` (engine `semantics.test.ts`). `conformance/README.md` now states Decimal128 and lists `fuzz/2,7,8,24` as differing from `rust_decimal` limits.
+
+## 2026-11-25 — @bpmnkit/feel: Decimal128 numbers (#320)
+
+FEEL numbers are now `FeelNumber` (DMN Decimal128: 34 significant digits, HALF_EVEN, Java `BigDecimal` semantics as in Camunda's feel-scala) instead of float64. `0.1 + 0.2 = 0.3`, `amount * 1.1 <= 110` (amount 100) and `floor(0.29 * 100) = 29` now agree with Camunda 8.10.10; `1 / 3` has 34 digits and `9007199254740993 + 1` is exact. Literals, arithmetic, comparisons, integer `**`, ranges, aggregates (`sum`, `mean`, `median`, `mode`, `product`), `modulo` and the rounding functions are exact; `sqrt`, `exp`, `log`, `stddev`'s root and fractional `**` stay float64. `string()` keeps the scale (`110.0`, `decimal(1, 2)` is `1.00`). `evaluate` still takes plain JS numbers in `vars` (converted at the edge); `toJs`/`fromJs` convert results. Breaking: results and the number AST node hold `FeelNumber`, not `number`. Conformance: 9 FEEL cases re-recorded (arithmetic 8/15/23/26/27, fuzz 2/7/8/24). DMN TCK unchanged at 1,941 / 2,053; it now matches exactly apart from the float64 functions.
+
+
+## 2026-11-25 — bpmnkit-feel: Decimal128 numbers (#320, Rust side)
+
+FEEL `number` in Rust moves from `rust_decimal` (28 digits) to DMN Decimal128 as Camunda 8 computes it: a new in-crate `Decimal` (`crates/bpmnkit-feel/src/decimal.rs`, a `fastnum::D256` wrapper) keeps 34 significant digits, rounds every result half-even, keeps `BigDecimal`'s scale (`string(amount * 1.1)` is `110.0`, `string(1.50)` is `1.50`, plain notation) and compares by value. Integer `**` is exact; `sqrt`, `exp`, `log`, `stddev`'s root and fractional powers run in float64 and convert like Scala's `BigDecimal(Double)` (`sqrt(2)` is `1.4142135623730951`). The 28-digit workarounds in `numeric.rs`, `list.rs` and `ops.rs` are gone; `modulo` is null when the quotient passes 34 digits. Tests: `tests/decimal128.rs` (the Camunda 8.10.10 table from the issue). Four shared fuzz cases recorded with float64 overflow/underflow now differ (`fuzz/2`, `fuzz/7`, `fuzz/8`, `fuzz/24`); the re-recorded TS corpus has the same values, so Rust matches all 404 cases. Docs: Rust crates page, crate README.
+
+## 2026-11-24 — bpmnkit-cli: drop stale `casen` alias text
+
+`--help`, the crate description and `doc/features.md` still called `casen` an alias after 2.0.1 dropped the bin; `self update` told Homebrew users `brew upgrade bpmnkit` (the formula is `bpmnkit-cli`). Fixed, with a patch changeset.
+
+## 2026-11-24 — Docs: CLI 2.0 install, `bpmnkit worker wasm` reference
+
+New `cli/wasm.md`: commands, flags, exit codes, `worker.toml` fields and ceilings, `samples.json`, the JSON build report and `bpmnkit-wasm-host`, checked against `wasm/crates/{build,host,contract}`. Linked from the Wasm guide and the CLI nav tree. CLI install docs now cover the 2.0 native binary (`npm`, `npx`, Homebrew, shell installer, legacy fallback) and say the `casen` bin is gone (README, CLI page, installation page). Docspack rebuilt.
+
+## 2026-11-24 — wasm host: spin test times only the job
+
+`spin_hits_the_timeout` failed in CI (3.6 s against a 3 s bound) because its timer also counted loading and compiling the component in a debug build. The component is now loaded before the timer starts.
+
+## 2026-11-24 — @bpmnkit/cli 2.0.1: one bin, right binary version
+
+`npx @bpmnkit/cli …` failed on 2.0.0 ("could not determine executable to run"): the launcher had two bins (`bpmnkit`, `casen`) and npm picks only a single bin or one named like the package. The launcher now ships only `bpmnkit` (scripts that call `casen` must call `bpmnkit`). `bpmnkit.binaryVersion` pointed at 0.6.1, a release that does not exist; `publish-cli-npm.mjs` now writes the Cargo workspace version into the packed manifest (in-tree value 0.7.1). The npm smoke test runs `@bpmnkit/cli --version` the way npx does. The five platform packages move to 2.0.1 with it (their versions move together).
+
+## 2026-11-24 — release-cli: publish with npm, not pnpm
+
+`publish-npm` failed twice with a 404 from `pnpm publish`'s OIDC token exchange, although the trusted publisher was right. `scripts/publish-cli-npm.mjs` now packs with `pnpm pack` (rewrites `workspace:` ranges) and publishes the tarball with `npm publish` (npm's own trusted publishing, as in `release.yml`); the job runs on Node `lts/*` without `registry-url`. Versions already on npm are skipped, so a re-run is safe, and the manifests are restored byte for byte.
+
+## 2026-11-24 — npm-trust: ask for the 2FA code
+
+`scripts/npm-trust.mjs` failed with `EOTP` on `npm trust list`: npm cannot prompt while the script reads its output. The script now asks for the code and retries with `--otp` (reused until rejected). Test for the EOTP detection.
+
+## 2026-11-24 — Wasm workers WP5: e2e, docs, PR
+
+- e2e: `wasm/crates/host/tests/reebe_e2e.rs` completes a job of a real `echo` component on a reebe
+  server; `#[ignore]`d, skips without `BPMNKIT_WORKER_E2E_URL`.
+- `.github/workflows/wasm-workers.yml`: builds and starts reebe (`apps/reebe`, embedded SQLite) before
+  the tests; `apps/reebe/**` added to the path filter.
+- Docs: `guides/wasm-workers` (flow, `worker.toml`, sandbox limits, measured build timings, not-yet
+  list), `doc/features.md`, `doc/roadmap.md` "Wasm job workers", README highlight, measured timings
+  in `doc/wasm-workers/concept.md`, "As built" deviations in `doc/wasm-workers/plan.md`.
+- Measured: cold build 35.5 s total (check 18.3 s, build 14.6 s, test 2.6 s); warm `test` 3.1 s.
+
+## 2026-11-24 — Wasm workers WP4: build library, `bpmnkit-wasm` CLI, `bpmnkit worker wasm`
+
+- `wasm/crates/build` (`bpmnkit-wasm-build`, lib + bin `bpmnkit-wasm`): `Toolchain`, `Executor` +
+  `LocalExecutor` (wall-time and output caps), `render` (fixed `Cargo.toml`: SDK path dep, serde,
+  serde_json, `unsafe_code = "forbid"`, empty `[workspace]`; path and size rules), `check_source`
+  (`syn`: `extern crate`, `#[path]` incl. via `cfg_attr`, `include*!`/`env!`/`option_env!` also hidden
+  in macro bodies or `use`, crate attributes), `check` / `build` (cargo JSON → `Diagnostic`, only
+  `src/` files), `verify_built`, `smoke_test` (WP3 runner, fake secrets, recording resolver that
+  refuses all names), `package`, `run_pipeline[_until]` with per-stage timings.
+- CLI `init | check | build | test | inspect | run`, `--format json`; shared target dir cache under
+  `~/.cache/bpmnkit-wasm/target`.
+- `crates/bpmnkit-cli`: `bpmnkit worker wasm <args…>` forwards to the `bpmnkit-wasm` plugin; tests with
+  a fake plugin; patch changeset `@crates/bpmnkit-cli`.
+- Measured (ignored e2e, debug test build, scaffold worker): cold shared target dir 35.5 s
+  (check 18.3, build 14.6, test 2.6); warm `test` 3.1 s; warm `check` 0.36 s.
+- Deviations: no `vendor_dir`/`warm_target` in `Toolchain` (`target_dir` + `lockfile` + `offline`),
+  no source tarball in `Artifact`, no chrono/regex in the allow-list, smoke-test network is a
+  recording resolver (no canned responses: needs a TLS stub).
+
+## 2026-11-24 — Wasm workers WP3: host
+
+- `wasm/crates/host` (`bpmnkit-wasm-host`, lib + bin): `Engine` (Cranelift, pooling allocator,
+  epoch ticker, compiled components cached by `Digest`), `load(dir)` / `load_bytes` (re-runs
+  `inspect` + `verify`), one linker per world, a fresh `Store` per job with a memory limiter
+  (`memory_mb`, traps with a clear message) and a wall-clock timeout (epoch yields every 10 ms, so
+  host-side waits are covered too); no preopens, env, args or sockets.
+- `http`: own `wasi:http` send path: exact `host:port` allow-list, https only, host-side DNS
+  (`Resolver` trait), any private/loopback/link-local/ULA/CGNAT address rejects the name, connects
+  to the checked address (rustls + webpki roots).
+- `secrets`: `SecretSource` (`EnvSecrets` `BPMNKIT_WASM_SECRET_<NAME>`, `FileSecrets`, `MapSecrets`);
+  only manifest names reach the guest. `run_job` / `run_job_blocking`: trap, timeout, memory and
+  instantiation errors become `Outcome::Fail`.
+- `WasmHandler: bpmnkit_worker::Handler` (semaphore of `max_concurrent`, `ActivatedJob` ↔ WIT `job`,
+  `Outcome` → `Complete` / `JobError`); bin `bpmnkit-wasm-host run --dir <dir>… [--secrets-dir]`,
+  cluster from `CAMUNDA_*` or `BPMNKIT_PROFILE_JSON`, drain on SIGINT/SIGTERM.
+- Tests: WAT components (complete/fail/throw, trap, timeout, memory, secret scoping, cache, load
+  errors), handler via `FakeClient` + `Runtime`, and the WP2 fixtures (spin timeout, panic, secret,
+  http allow-list denial, loopback block, request to a local server).
+
+## 2026-11-24 — Wasm workers WP2: guest SDK, fixtures, test-support
+
+- `wasm/crates/sdk` (`bpmnkit-wasm-sdk`): `wit_bindgen` bindings of `bpmnkit:worker/worker-http`, `Job`
+  (`variables::<T>()`, `header`), `Outcome` builders, `Worker` + `export!` (panic → `fail` where
+  unwinding exists; on wasm the panic hook logs the message before the trap), `secrets`, `log`,
+  blocking `http` client over `wasi:http`, `AGENT_GUIDE.md`.
+- `wasm/fixtures/` (own cargo workspace): `echo`, `throw`, `panic`, `spin`, `http-get`, `secret`, each
+  with `worker.toml`; `wasm/crates/test-support`: `build_fixture`, `fixture_dir` (host layout).
+- Contract: vendored WASI 0.2.0 WIT under `wit/deps/` so the package resolves; `inspect` ignores type
+  imports (`job`, `outcome`), which real components carry.
+
+## 2026-11-24 — Wasm workers WP1: workspace + contract
+
+- New cargo workspace `wasm/` (`rust-version` 1.97, `publish = false`) with `bpmnkit-wasm-contract`: WIT package `bpmnkit:worker@0.1.0` (`pub const WIT`, worlds `worker` / `worker-http`, string job keys), `Manifest` / `ValidManifest` (private field, `validate`, `validate_with(PlatformCeilings)`, `ManifestError`, `World`, `world_for`), `check_bundle` (missing / unused / duplicated / dynamic job types through `bpmnkit_jobspec::extract`), shared build API types (`BuildRequest`, `BuildReport`, `Diagnostic`, `ArtifactMetadata`, `Digest`, `SampleJob`, `TestResult`), and feature `inspect` (`inspect`, `verify`, `Violation`) on `wasmparser`.
+- Tests: one table row per validation rule, TOML + JSON round trips, bundle check on a BPMN fixture, `verify` on WAT components (plain, http without allow-list, unknown import, missing `handle`). None need the wasm target.
+- `.github/workflows/wasm-workers.yml` (fmt, clippy, tests, audit; path-filtered + weekly) and `pnpm verify:wasm`, deliberately outside `pnpm verify`.
+
+## 2026-11-24 — Wasm workers: implementation plan
+
+- `doc/wasm-workers/plan.md`: plan for milestones 1 + 2 of `concept.md` (contract, guest SDK, host, build lib + CLI) in 5 work packages (WP1 → WP2 ∥ WP3 → WP4 → WP5). Crates `bpmnkit-wasm-{contract,sdk,host,build}` in a separate `wasm/` cargo workspace, because wasmtime 51 needs Rust 1.97 and the main workspace keeps MSRV 1.85. The host reuses `bpmnkit-worker` (one `Handler` per component); the CLI forwards `bpmnkit worker wasm` to a `bpmnkit-wasm` plugin binary.
+- Feasibility in the cloud container: `wasm32-wasip2` target installs and builds a component; wasmtime 51 + wasmtime-wasi build clean in 2 min 11 s.
+
+## 2026-11-23 — BPMN Kit Text element reference with rendered diagrams
+
+- `@bpmnkit/markdown` renders a ` ```bpmnkit-text ` fence (`BPMN_LANGS`): `parseProcessText`, an error for any `problems` instead of a partial drawing, then `expand` without the deploy gate. Tests in `render.test.ts`.
+- New guide `guides/process-text-reference` ("BPMN Kit Text — element reference"): every kind, gateway, trigger, boundary, lane, pool, ad-hoc agent, note and doc with a rendered diagram and the BPMN Kit Fluent equivalent; Fluent-only elements and a cheat sheet. Linked from `guides/process-text` and `guides/bpmn-in-markdown`. Left out: `link` events (Text has no link name, the parser draws a plain event), sub-process, event sub-process, transaction, data objects and complex gateway (Fluent only).
+- Test `process-text-reference-page.test.ts` parses every text block of the page with no problems and builds and exports every Fluent snippet. Docspack rebuilt.
+
+## 2026-11-23 — Name and docs page for the line format
+
+- The process line format (`parseProcessText`, `createProcessTextStream`, `writeProcessText`, `PROCESS_TEXT_GUIDE`) is now "BPMN Kit Text" (short: bpmnkit text), with a linkable guide `guides/process-text` (cheat sheet, verified example, API, where it is used, vs Fluent). Linked both ways from `guides/fluent-builder` and `packages/core`. Test `process-text-guide-page.test.ts` runs the page's example.
+
+## 2026-11-23 — Name and docs page for the fluent builder
+
+- The TS builder (`Bpmn.createProcess`) is now "BPMN Kit Fluent" (short: bpmnkit fluent), with a linkable guide `guides/fluent-builder` (cheat sheet, branching/joins, continue mode, vs process text). Mentioned in concepts, packages/core, the landing hero text and README. Sidebar picks the page up from the content collection.
+
+## 2026-11-22 — Auto-layout: message flows cross sub-process frames
+
+Driven by the agentic-generation eval (17-pool collaboration: message crossings per run rose 0.1 → 2.5 once agents shared one black-box partner across pools); re-laid eval models are scored offline, outside the repo.
+- Auto-layout (TS and Rust): an expanded sub-process no longer counts as a solid obstacle for message flows, in the router or the route repair. Its frame walled off every column it spans, so a message from a pool below to a partner above found no clear column and the repair sent it round the whole stack, across every other message. It now crosses the frame and misses only the shapes inside; sequence flows and associations still go round.
+- Re-laid eval models: message crossings per run 4.4 → 0.6 (haiku), 2.8 → 0.6 (sonnet), 0.2 → 0.6 (opus; one run reorders its pools), message bends down; message × sequence crossings up by about 2 per run (a straight drop through a sub-process meets its inner flows where the detour went round). Models without such frames are unchanged; `pnpm layout:score` and conformance fixtures unchanged.
+
+## 2026-11-22 — BPMN card keeps its docspack tags
+
+- The card trim had dropped the `build-script` and `write` tags, so docspack ranked the DMN card first for "write a bpmn build script" (recipe-ranking test). Restored them, dropped the stale `casen-build` and `annotation` tags to stay under the 2k-token card budget, re-synced the copies and rebuilt the docspack index.
+
+## 2026-11-22 — Text spec: one data object per name and pool; BPMN card on two-way exchanges and modelling fidelity
+
+Driven by the agentic-generation eval's adherence findings (agents re-declared a data object by name and got two; dropped the answer flow back to a task that asks a partner).
+- `bpmnkit build` text spec: `[object Name]` written again in the same pool is that object again (one id, one shape, both associations), not `name2`; pools keep their own objects. Same-name references with explicit different ids in one process share one `dataObject`.
+- BPMN agent card (and its docs/plugin copies): message flows are one line per direction, and template 2 shows a task that asks a partner and gets the answer (`Confirm address`, a flow each way); a same-name object in a pool is one object; "model the text, no more" (one node per named step, `user` for a person's work, `service` for a system's, a timer `at=` unless the text says it repeats). Trimmed elsewhere to stay under the 2k-token budget.
+
+## 2026-11-22 — Auto-layout: exception rows without crossings, edit loops, loops inside pools
+
+Driven by the agentic-generation eval (Opus judge: bpmnkit layouts 3.1 vs Bare-Opus 4.1); re-laid eval models are scored offline, outside the repo.
+- Semantic engine (TS and Rust): a gateway's plain branch goes above the spine when a boundary handler's flow runs below past the gateway's rank (and none runs above), so its trunk no longer drops through the exception row. The side is decided on the first band pass and kept after the exception row re-ranks. The exception row widens the spine by one narrow column when only an earlier handler's end event sits in a host's column, so every handler stays straight under its host instead of stepping right. Card-payment-like flows: 1 crossing → 0, bends per flow 0.4 → 0.07.
+- Auto-layout (TS and Rust): a pool's height counts its flows' waypoints, so a loop routed over every shape stays inside the frame instead of running across the border.
+- `placeNewShapes` (edits): a new flow no longer starts or ends on a port another flow uses (a correction loop ran back along the boundary event's drop), a route that runs along another flow counts as two crossings, and a boundary event's name sits beside its exit stem, not across it.
+- `pnpm layout:score`: crossings 2.25 → 2.18, sequence crossings 0.14 → 0.07, bends per flow 0.35 → 0.33, boundary labels crossed 0.02 → 0; a few cases grow in height (room-deposit, visa-hold, it-incident: the branch moves above instead of crossing). Baseline, conformance fixtures, the compact-lanes capture and the P2d rule updated to match.
+
 ## 2026-11-21 — Release job: consumability check skips other platforms' binaries
 
 - `scripts/check-package-consumable.mjs` skips a package whose `os`/`cpu` excludes the runner (the `@bpmnkit/cli-<platform>` packages): npm refuses to install them there (EBADPLATFORM), which failed the Changesets release job on main after the CLI merge. PR CI only runs `--pack-only`, so it did not catch it.

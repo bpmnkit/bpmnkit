@@ -1,5 +1,48 @@
 # @bpmnkit/drop
 
+## 0.4.25
+
+### Patch Changes
+
+- Updated dependencies [edb874a]
+- Updated dependencies [b8999e6]
+- Updated dependencies [d323491]
+- Updated dependencies [8711af9]
+- Updated dependencies [deea32f]
+- Updated dependencies [14adf53]
+- Updated dependencies [462a0f0]
+  - @bpmnkit/engine@1.6.0
+  - @bpmnkit/feel@2.1.1
+  - @bpmnkit/core@1.18.4
+
+## 0.4.24
+
+### Patch Changes
+
+- Updated dependencies [159cc21]
+- Updated dependencies [2622741]
+- Updated dependencies [d9376af]
+  - @bpmnkit/feel@2.1.0
+
+## 0.4.23
+
+### Patch Changes
+
+- Updated dependencies [5639dcd]
+- Updated dependencies [5639dcd]
+  - @bpmnkit/engine@1.5.0
+  - @bpmnkit/core@1.18.3
+  - @bpmnkit/plugins@1.4.2
+  - @bpmnkit/feel@2.0.0
+
+## 0.4.22
+
+### Patch Changes
+
+- Updated dependencies [b784a61]
+- Updated dependencies [b784a61]
+  - @bpmnkit/core@1.18.2
+
 ## 0.4.21
 
 ### Patch Changes

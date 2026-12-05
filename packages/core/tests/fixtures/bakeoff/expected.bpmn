@@ -12,7 +12,7 @@
       <bpmn:incoming>Flow_No</bpmn:incoming>
       <bpmn:outgoing>Flow_Gateway_RunAgent_AI_Agent</bpmn:outgoing>
     </bpmn:exclusiveGateway>
-    <bpmn:adHocSubProcess id="AI_Agent" zeebe:modelerTemplate="io.camunda.connectors.agenticai.ai-agent-subprocess.v2" zeebe:modelerTemplateVersion="1" name="AI Agent">
+    <bpmn:adHocSubProcess id="AI_Agent" zeebe:modelerTemplate="io.camunda.connectors.agenticai.ai-agent-subprocess.v2" zeebe:modelerTemplateVersion="5" name="AI Agent">
       <bpmn:extensionElements>
         <zeebe:taskDefinition type="io.camunda.agenticai:aiagent:subprocess:2" retries="3"/>
         <zeebe:ioMapping>
@@ -27,6 +27,8 @@
           <zeebe:input source="=&quot;You are **TaskAgent**, a helpful, generic chat agent that can handle a wide variety of customer requests using your own domain knowledge **and** any tools explicitly provided to you at runtime.&#10;&#10;If tools are provided, you should prefer them instead of guessing an answer. You can call the same tool multiple times by providing different input values. Don't guess any tools which were not explicitly configured. If no tool matches the request, try to generate an answer. If you're not able to find a good answer, return with a message stating why you're not able to.&quot;" target="data.systemPrompt.prompt"/>
           <zeebe:input source="=if is defined(followUpInput) then followUpInput else inputText" target="data.userPrompt.prompt"/>
           <zeebe:input source="=if is defined(followUpInput) or is defined(followUpDocuments) then followUpDocuments else inputDocuments" target="data.userPrompt.documents"/>
+          <zeebe:input source="true" target="data.documents.references"/>
+          <zeebe:input source="reference" target="data.documents.userPromptDelivery"/>
           <zeebe:input source="=agent.context" target="agentContext"/>
           <zeebe:input source="in-process" target="data.memory.storage.type"/>
           <zeebe:input source="20" target="data.memory.contextWindowSize"/>
@@ -39,7 +41,7 @@
           <zeebe:output source="=agent" target="agent"/>
         </zeebe:ioMapping>
         <zeebe:taskHeaders>
-          <zeebe:header key="elementTemplateVersion" value="1"/>
+          <zeebe:header key="elementTemplateVersion" value="5"/>
           <zeebe:header key="elementTemplateId" value="io.camunda.connectors.agenticai.ai-agent-subprocess.v2"/>
           <zeebe:header key="retryBackoff" value="PT0S"/>
         </zeebe:taskHeaders>

@@ -1,5 +1,32 @@
 # @crates/bpmnkit-feel
 
+## 0.9.1
+
+### Patch Changes
+
+- 8711af9: `sum([])` (and `sum()`) now returns null, as DMN 1.5 (Table 75) and Camunda 8 do, instead of 0. `sum([0])` is still 0.
+- deea32f: Four DMN TCK cases now match (#365): `list replace(list, position, newItem)` and `list replace(list, match, newItem)` exist (1-based, negative positions count from the end, an out-of-range position is null); `range("[18..21]")` parses a range string, so it equals the `[18..21]` literal and works as an `in` test (`2 in range("[1..3]")`), takes FEEL-literal endpoints (`1e3`, `-5`) and treats an open null or omitted end as unbounded (`1000 in range("[1..null)")`), in both engines; and subtracting two date-times resolves named zones to real offsets, so `@"2021-01-02T10:10:10@Europe/Paris" - @"2021-01-01T10:10:10@Asia/Dhaka"` is `P1DT5H` (and is null when one side is local).
+
+## 0.9.0
+
+### Minor Changes
+
+- d9376af: Ranges and `for` / `some` / `every` stop at 1,000,000 items (`MAX_ITERATIONS`); past it the expression is null instead of running for minutes. Rust reports a new `WarningKind::IterationLimitExceeded` (`ITERATION_LIMIT_EXCEEDED`). Camunda has no such bound.
+
+### Patch Changes
+
+- 159cc21: Rounding looks at every dropped digit, as `BigDecimal` does: `decimal(850.01, -2)` is `900` (was `800`), `decimal(0.2501, 1)` is `0.3`, `round half down(8.5001, 0)` is `9`, and a 34-digit result just past a tie rounds up (`1 + 0.00000000000000000000000000000000050001`). `fastnum`'s `rescale` decided half-even/half-down from the first dropped digit alone; it now only truncates.
+
+## 0.8.0
+
+### Minor Changes
+
+- 5639dcd: FEEL numbers are DMN Decimal128 (34 significant digits, rounded half to even, Java `BigDecimal` semantics as in Camunda 8) instead of `rust_decimal`'s 28 digits (#320). Breaking: `Value::Number` holds the crate's own `bpmnkit_feel::Decimal` (a `fastnum::D256` wrapper), not `rust_decimal::Decimal`. `string()` keeps a number's scale, and `10 ** 400` or `exp(-67)` are numbers instead of `null` or `0`. The workspace MSRV rises from 1.85 to 1.94 (`fastnum` needs it).
+
+## 0.7.2
+
+## 0.7.1
+
 ## 0.7.0
 
 ## 0.6.1

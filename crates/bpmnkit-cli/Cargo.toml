@@ -1,6 +1,6 @@
 [package]
 name = "bpmnkit-cli"
-description = "The bpmnkit command line (alias casen): native commands, subprocess plugins, legacy Node fallback"
+description = "The bpmnkit command line: native commands, subprocess plugins, legacy Node fallback"
 version.workspace = true
 authors = ["BPMN Kit contributors"]
 edition.workspace = true
@@ -25,10 +25,10 @@ name = "bpmnkit"
 path = "src/main.rs"
 
 [dependencies]
-bpmnkit-codegen = { path = "../bpmnkit-codegen", version = "0.7.0" }
-bpmnkit-connector-runtime = { path = "../bpmnkit-connector-runtime", version = "0.7.0" }
-bpmnkit-jobspec = { path = "../bpmnkit-jobspec", version = "0.7.0" }
-bpmnkit-profiles = { path = "../bpmnkit-profiles", version = "0.7.0" }
+bpmnkit-codegen = { path = "../bpmnkit-codegen", version = "0.9.1" }
+bpmnkit-connector-runtime = { path = "../bpmnkit-connector-runtime", version = "0.9.1" }
+bpmnkit-jobspec = { path = "../bpmnkit-jobspec", version = "0.9.1" }
+bpmnkit-profiles = { path = "../bpmnkit-profiles", version = "0.9.1" }
 bpmnkit-bpmn = { workspace = true }
 bpmnkit-compat = { workspace = true }
 bpmnkit-connectors = { workspace = true }

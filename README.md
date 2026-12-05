@@ -48,6 +48,7 @@ It follows the [docspack](https://docspack.dev) package format, so the upstream 
 - **Native desktop app** *(experimental)* — Tauri build of the editor for Windows, macOS and Linux, attached to [GitHub Releases](https://github.com/bpmnkit/bpmnkit/releases?q=desktop)
 - **Share a diagram as a link** — [Drop](https://bpmnkit.com/drop) renders a BPMN/DMN/Form file for anyone with the link, live, and lets one of them edit it at a time
 - **VS Code extension** — preview, edit, lint, simulate and visually diff `.bpmn`, `.dmn` and `.form` beside the code, with no bpmn.io and no reformatting on save
+- **Wasm job workers** *(experimental)* — write a Camunda 8 job worker in Rust, build it to a sandboxed WebAssembly component and run it with `bpmnkit-wasm-host` ([guide](https://bpmnkit.com/docs/guides/wasm-workers))
 - **Zero-dependency execution** — lightweight BPMN simulation engine for offline testing and step-through debugging
 
 ## Product tiers
@@ -71,7 +72,7 @@ Camunda. "Zeebe" and "Camunda" are trademarks of Camunda Services GmbH.
 
 | Package | Version | Description |
 |---------|---------|-------------|
-| [`@bpmnkit/core`](packages/core) | [![npm](https://img.shields.io/npm/v/@bpmnkit/core?style=flat-square&color=6244d7)](https://www.npmjs.com/package/@bpmnkit/core) | BPMN/DMN/Form parser, builder, layout engine, optimizer |
+| [`@bpmnkit/core`](packages/core) | [![npm](https://img.shields.io/npm/v/@bpmnkit/core?style=flat-square&color=6244d7)](https://www.npmjs.com/package/@bpmnkit/core) | BPMN/DMN/Form parser, builder (BPMN Kit Fluent), layout engine, optimizer |
 | [`@bpmnkit/canvas`](packages/canvas) | [![npm](https://img.shields.io/npm/v/@bpmnkit/canvas?style=flat-square&color=6244d7)](https://www.npmjs.com/package/@bpmnkit/canvas) | Zero-dependency SVG BPMN viewer with pan/zoom and plugin API |
 | [`@bpmnkit/editor`](packages/editor) | [![npm](https://img.shields.io/npm/v/@bpmnkit/editor?style=flat-square&color=6244d7)](https://www.npmjs.com/package/@bpmnkit/editor) | Full-featured interactive BPMN editor |
 | [`@bpmnkit/engine`](packages/engine) | [![npm](https://img.shields.io/npm/v/@bpmnkit/engine?style=flat-square&color=6244d7)](https://www.npmjs.com/package/@bpmnkit/engine) | Zero-dependency BPMN simulator for tests and demos |
@@ -176,7 +177,7 @@ See the [`@bpmnkit/editor`](packages/editor/README.md) and [`@bpmnkit/plugins`](
 
 ### CLI — manage Camunda 8 from the terminal
 
-`bpmnkit` is a native binary since 2.0 (alias `casen` stays); commands it does not run yet fall back to `@bpmnkit/cli-legacy`. Also on GitHub Releases as shell/PowerShell/MSI installers and a Homebrew tap (`bpmnkit self update` updates those).
+`bpmnkit` is a native binary since 2.0 (one bin; alias `casen` was dropped in 2.0.1, `npx @bpmnkit/cli …` works); commands it does not run yet fall back to `@bpmnkit/cli-legacy`. Also on GitHub Releases as shell/PowerShell/MSI installers and a Homebrew tap (`bpmnkit self update` updates those).
 
 ```sh
 npm install -g @bpmnkit/cli

@@ -145,7 +145,7 @@ const service: ApiService = {"id":"grafana","name":"Grafana API","auth":{"type":
 	{"method":"POST","path":"/org/invites","summary":"Add invite","body":["name","loginOrEmail","role","sendEmail"]},
 	{"method":"DELETE","path":"/org/invites/{invitation_code}/revoke","summary":"Revoke invite"},
 	{"method":"GET","path":"/org/quotas","summary":"Fetch Organization quota"},
-	{"method":"GET","path":"/org/users","summary":"Get all users within the current organization","query":["query","limit"]},
+	{"method":"GET","path":"/org/users","summary":"Get all users within the current organization","query":["userUid","userId","query","limit"]},
 	{"method":"POST","path":"/org/users","summary":"Add a new user to the current organization","body":["loginOrEmail","role"]},
 	{"method":"GET","path":"/org/users/lookup","summary":"Get all users within the current organization","query":["query","limit"]},
 	{"method":"PATCH","path":"/org/users/{user_id}","summary":"Updates the given user","body":["role"]},

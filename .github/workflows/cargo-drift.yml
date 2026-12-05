@@ -1,0 +1,91 @@
+name: cargo-drift
+
+# Owns RustSec drift for the lockfiles CI audits (scripts/cargo-drift.mjs TARGETS): a crate
+# yanked, or an advisory published, after a lockfile was last touched. The audit steps in ci.yml,
+# reebe.yml and wasm-workers.yml only warn about drift, so it cannot fail unrelated PRs; this job
+# runs `cargo update -p` for each flagged crate and opens (or refreshes) one bosun:kind/mainfix PR.
+#
+# A PR opened with GITHUB_TOKEN starts no workflows, so CI would never judge it: the PR needs the
+# repo secret DRIFT_PR_TOKEN (contents + pull-requests write). Without it the job files the
+# `cargo update -p` commands as one issue (refreshed, never duplicated) instead.
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: cargo-drift
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+env:
+  BRANCH: bosun/mainfix-cargo-drift
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.DRIFT_PR_TOKEN || github.token }}
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: cargo update flagged crates
+        id: fix
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          node scripts/cargo-drift.mjs fix 2>&1 | tee "$RUNNER_TEMP/drift.log"
+
+      - name: Open or refresh the mainfix PR
+        env:
+          GH_TOKEN: ${{ secrets.DRIFT_PR_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
+          HAS_TOKEN: ${{ secrets.DRIFT_PR_TOKEN != '' }}
+        run: |
+          if git diff --quiet -- '*Cargo.lock'; then echo "no lockfile change"; exit 0; fi
+          # Without the token a PR would never be checked: file the commands as one issue instead.
+          if [ "$HAS_TOKEN" != "true" ]; then
+            title="cargo drift: lockfile updates needed"
+            body="$(printf 'Found by .github/workflows/cargo-drift.yml. Run, then open a bosun:kind/mainfix PR:\n\n```sh\n%s\n```\n\nSet the DRIFT_PR_TOKEN secret to have the workflow open the PR itself.' \
+              "$(sed -nE 's/^([a-z]+): (cargo update .*)/\2   # \1/p' "$RUNNER_TEMP/drift.log")")"
+            n="$(gh api "repos/$REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+              --jq "[.[] | select(.title == \"$title\")][0].number // empty")"
+            if [ -n "$n" ]; then gh api -X PATCH "repos/$REPO/issues/$n" -f body="$body" >/dev/null
+            else n="$(gh api "repos/$REPO/issues" -f title="$title" -f body="$body" --jq .number)"; fi
+            echo "issue #$n"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          # checkout fetched only main, so a bare lease would expect the branch to be absent and reject
+          # every run after the first: lease on the remote tip read here (empty = must not exist yet).
+          lease="$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)"
+          git checkout -B "$BRANCH"
+          git commit -qam "fix(deps): cargo update yanked/advisory crates (cargo-drift)" \
+            -m "$(grep -E '^[a-z]+: cargo update' "$RUNNER_TEMP/drift.log" || true)"
+          # Bot-owned branch, rewritten each run from fresh main. --force-with-lease (not -f) refuses
+          # to clobber commits a person pushed to it since this job fetched.
+          git push --force-with-lease="$BRANCH:$lease" origin "$BRANCH"
+          owner="${REPO%%/*}"
+          n="$(gh api "repos/$REPO/pulls?state=open&head=$owner:$BRANCH" --jq '.[0].number // empty')"
+          if [ -z "$n" ]; then
+            n="$(gh api "repos/$REPO/pulls" -f title="fix(deps): cargo drift (yanked crates / RustSec advisories)" \
+              -f head="$BRANCH" -f base=main \
+              -f body="Automated by .github/workflows/cargo-drift.yml: \`cargo update -p\` for every crate \`cargo audit --deny warnings\` flags in the lockfiles CI audits. Lockfile-only." \
+              --jq .number)"
+          fi
+          gh api "repos/$REPO/issues/$n/labels" -f "labels[]=bosun:kind/mainfix" >/dev/null
+          echo "PR #$n"
+
+      # A crate with no fixed release stays flagged: that needs a dependency change or a
+      # reasoned ignore in the target's .cargo/audit.toml, so the run goes red for a person.
+      - name: Fail when something is still flagged
+        if: steps.fix.outcome == 'failure'
+        run: exit 1

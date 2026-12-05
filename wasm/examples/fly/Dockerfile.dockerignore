@@ -1,0 +1,18 @@
+# Build context is the repo root (see deploy.sh); keep it to what the image builds from.
+**/target
+**/node_modules
+.git
+.github
+.claude
+doc
+apps/landing
+apps/learn
+apps/studio
+apps/demo
+apps/desktop
+apps/vscode
+apps/cli
+apps/drop
+apps/proxy
+packages
+**/dist

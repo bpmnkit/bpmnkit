@@ -38,7 +38,7 @@ const NATIVE: &[&str] = &[
     version,
     about = "BPMN Kit command line",
     after_help = "Other commands run a `bpmnkit-<name>` plugin from PATH or <plugins dir>/bin, or fall\n\
-back to the legacy Node CLI (disable with BPMNKIT_NO_LEGACY=1). `casen` is an alias."
+back to the legacy Node CLI (disable with BPMNKIT_NO_LEGACY=1)."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -210,7 +210,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             }
             0
         }
-        Cmd::Worker { action } => worker::run(action),
+        Cmd::Worker { action } => worker::run(action, &roots),
         Cmd::Installation {
             action: SelfAction::Update,
         } => selfupdate::run(),

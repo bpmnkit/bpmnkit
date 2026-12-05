@@ -1,5 +1,37 @@
 # Features
 
+## FEEL iteration limit (2026-11-26)
+
+`@bpmnkit/feel` and `bpmnkit-feel` cap ranges and `for` / `some` / `every` at 1,000,000 items (`MAX_ITERATIONS`); past it the expression is null (Rust adds an `ITERATION_LIMIT_EXCEEDED` warning). Camunda runs such loops to the end.
+
+## FEEL Decimal128 numbers (2026-11-25)
+
+`@bpmnkit/feel` computes FEEL numbers as DMN Decimal128 (`FeelNumber`, 34 digits, HALF_EVEN), like Camunda 8, so `0.1 + 0.2 = 0.3` and gateway conditions such as `amount * 1.1 <= 110` take the branch Camunda takes. `toJs` / `fromJs` convert to and from plain JS data; `formatFeelValue` prints a result with every nested number exact.
+
+## Wasm workers M3-lite: builder, signed registry, hot-load (2026-11-26)
+
+`bpmnkit-wasm-builder` (`serve` / `keygen`) takes a worker's manifest, source and samples over an authenticated HTTP API, builds it in a sandbox (`bwrap` without network, else `prlimit`), signs the component digest and manifest with ed25519 and publishes it to a directory registry. `bpmnkit-wasm-host run --registry <dir> --trusted-key <hex>` verifies each `CURRENT` version and hot-swaps it on the next poll; a bad version keeps the previous one serving. `samples.json` takes canned `http` answers, so `bpmnkit-wasm test` runs HTTP paths offline. The order-fulfilment blueprint (`wasm/examples/order-fulfilment`) runs end to end: builder, registry, host, reebe.
+
+## Wasm job workers (2026-11-24)
+
+Write a Camunda 8 job worker in Rust, build it to a sandboxed `wasm32-wasip2` component and run it on `bpmnkit-wasm-host`. `bpmnkit worker wasm init|check|build|test|inspect|run` (also `bpmnkit-wasm`) covers the loop; `worker.toml` sets the memory, time, HTTP allow-list and secret names the sandbox enforces. See [the guide](https://bpmnkit.com/docs/guides/wasm-workers).
+
+## BPMN Kit Text element reference (2026-11-23)
+
+`guides/process-text-reference` shows every element of BPMN Kit Text as a rendered diagram next to its BPMN Kit Fluent code; `@bpmnkit/markdown` renders ` ```bpmnkit-text ` fences. A test keeps every example parsing and building.
+
+## BPMN Kit Text docs page (2026-11-23)
+
+Named the process line format "BPMN Kit Text" (`parseProcessText`, `createProcessTextStream`, `writeProcessText`, `PROCESS_TEXT_GUIDE`) and added `guides/process-text` as its reference page, with an example the test suite runs.
+
+## BPMN Kit Fluent docs page (2026-11-23)
+
+Named the TS fluent builder and added `guides/fluent-builder` as its reference page.
+
+## Auto-layout: crossing-free exception rows (2026-11-22)
+
+Boundary handlers drop straight under their hosts on one shared row, even when hosts sit side by side (the spine gets a narrow column for an earlier handler's end event), and a gateway's other branch goes above the spine when going below would cross that row. Loops stay inside their pool's frame. When an edit adds shapes (`placeNewShapes`), a loop back does not reuse another flow's port or run along it, and a boundary event's name sits beside its outgoing flow.
+
 ## Local REST connector runner: `bpmnkit connector run|test` (2026-11-21)
 
 `bpmnkit connector run` executes Camunda REST connector jobs (`io.camunda:http-json:1`, plus private types via `--as` or `--templates dir`) against your cluster without the Java connector runtime; `bpmnkit connector test template.json --vars vars.json` runs one call from a template and prints the command the engine would get. Secrets as in the 8.8 runtime (`{{secrets.X}}` from env, `CAMUNDA_CONNECTOR_SECRETPROVIDER_ENVIRONMENT_PREFIX`, never logged), auth none / API key / basic / bearer / OAuth2 client credentials, FEEL `resultExpression` / `errorExpression` with `bpmnError`, `jobError`, `ignoreError`. Library: `bpmnkit-connector-runtime`. `connector gen --api-index` writes the API index the worker rules read.
@@ -30,7 +62,7 @@
 
 ## `bpmnkit` distribution and rename (2026-11-21)
 
-`@bpmnkit/cli` 2.0.0 (dist-tag `next`) is a small Node launcher plus one optional platform package per target (`@bpmnkit/cli-{linux-x64,linux-arm64,darwin-x64,darwin-arm64,win32-x64}`); bins `bpmnkit` and alias `casen`. Without the platform package it downloads the release archive and checks its sha256. The old Node CLI is `@bpmnkit/cli-legacy`, resolved by the launcher (`BPMNKIT_LEGACY_CLI`) for commands the binary does not run. cargo-dist builds GitHub releases with shell/PowerShell/MSI installers and a Homebrew tap (`bpmnkit-cli-v*` tags); `bpmnkit self update` uses axoupdater and refuses on npm and Homebrew installs. The Rust crates (`bpmnkit-cli`, `-codegen`, `-jobspec`, `-connector-runtime`, `-connectors`, `-profiles`) are publishable; the facade re-exports the libraries. the old name (alias `casen`) became `bpmnkit` across docs and sources; `scripts/check-casen.mjs` keeps it that way (allowlist: `scripts/lib/casen-rules.mjs`). `@bpmnkit/create-bpmnkit-plugin` replaces `create-casen-plugin` and `BpmnkitPlugin` replaces the `CasenPlugin` type, which stays as an alias.
+`@bpmnkit/cli` 2.0.1 (`latest`) is a small Node launcher plus one optional platform package per target (`@bpmnkit/cli-{linux-x64,linux-arm64,darwin-x64,darwin-arm64,win32-x64}`); one bin, `bpmnkit` (alias `casen` was dropped in 2.0.1 so `npx @bpmnkit/cli` works). Without the platform package it downloads the release archive and checks its sha256. The old Node CLI is `@bpmnkit/cli-legacy`, resolved by the launcher (`BPMNKIT_LEGACY_CLI`) for commands the binary does not run. cargo-dist builds GitHub releases with shell/PowerShell/MSI installers and a Homebrew tap (`bpmnkit-cli-v*` tags); `bpmnkit self update` uses axoupdater and refuses on npm and Homebrew installs. The Rust crates (`bpmnkit-cli`, `-codegen`, `-jobspec`, `-connector-runtime`, `-connectors`, `-profiles`) are publishable; the facade re-exports the libraries. the old name (alias `casen`) became `bpmnkit` across docs and sources; `scripts/check-casen.mjs` keeps it that way (allowlist: `scripts/lib/casen-rules.mjs`). `@bpmnkit/create-bpmnkit-plugin` replaces `create-casen-plugin` and `BpmnkitPlugin` replaces the `CasenPlugin` type, which stays as an alias.
 
 ## `bpmnkit` Rust CLI skeleton (2026-11-21)
 

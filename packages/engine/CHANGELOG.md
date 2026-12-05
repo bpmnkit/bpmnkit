@@ -1,5 +1,35 @@
 # @bpmnkit/engine
 
+## 1.6.0
+
+### Minor Changes
+
+- edb874a: Gateway and join semantics match Camunda 8 (#334–#337). Inclusive and complex gateways fail when no condition is true and there is no default flow. A gateway or multi-instance completion condition that is not a boolean fails the instance (`lenientConditions` restores the old reading as false; `dryRun` uses it). A parallel join still waiting for tokens keeps the instance `active`, listed in the new `waitingJoins`. Missing `incoming`/`outgoing` are derived from the sequence flows.
+
+### Patch Changes
+
+- 14adf53: Inclusive gateways with several incoming flows now join: the gateway waits until no other token in its scope can still reach an incoming flow without a token, then fires once per wave (#340).
+- Updated dependencies [b8999e6]
+- Updated dependencies [d323491]
+- Updated dependencies [8711af9]
+- Updated dependencies [deea32f]
+- Updated dependencies [462a0f0]
+  - @bpmnkit/feel@2.1.1
+  - @bpmnkit/core@1.18.4
+
+## 1.5.0
+
+### Minor Changes
+
+- 5639dcd: Adapt to `@bpmnkit/feel` numbers being Decimal128 `FeelNumber`s (#320). The engine evaluates exactly inside a FEEL expression, so a gateway condition such as `= amount * 1.1 <= 110` with `amount = 100` takes the conditional flow, as on Camunda 8, and `0.1 + 0.2 = 0.3` is `true`. Process and DMN variables, DMN decision results and `feel:evaluated` event results stay plain JSON-like data: numbers are converted with `toJs` (a variable set from `0.1 + 0.2` is the JS number `0.3`). DMN `COLLECT` aggregations (`SUM`, `MIN`, `MAX`, `COUNT`) now add and compare exactly. The FEEL playground shows a number result with its scale (`100 * 1.1` is `110.0`), and the Zeebe validator recognises FEEL numbers when reporting a result type.
+
+### Patch Changes
+
+- Updated dependencies [5639dcd]
+- Updated dependencies [5639dcd]
+  - @bpmnkit/core@1.18.3
+  - @bpmnkit/feel@2.0.0
+
 ## 1.4.1
 
 ### Patch Changes

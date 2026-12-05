@@ -1,0 +1,11 @@
+{
+	"extends": ["//"],
+	"tasks": {
+		"test": {
+			"dependsOn": ["^build", "@bpmnkit/engine#build"]
+		},
+		"typecheck": {
+			"dependsOn": ["^build", "^build:wasm", "@bpmnkit/engine#build"]
+		}
+	}
+}

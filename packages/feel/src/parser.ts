@@ -1,4 +1,5 @@
 import type { BinaryOp, FeelNode } from "./ast.js"
+import { FeelNumber } from "./decimal.js"
 import { tokenize, unescapeString } from "./lexer.js"
 import type { FeelToken } from "./lexer.js"
 
@@ -22,6 +23,7 @@ const BUILTIN_NAMES = new Set([
 	"substring after",
 	"string join",
 	"list contains",
+	"list replace",
 	"insert before",
 	"index of",
 	"distinct values",
@@ -398,7 +400,7 @@ class Parser {
 		// Number literal
 		if (tok.kind === "number") {
 			this.advance()
-			return { kind: "number", value: Number(tok.value), start: tok.start, end: tok.end }
+			return { kind: "number", value: FeelNumber.from(tok.value), start: tok.start, end: tok.end }
 		}
 
 		// String literal

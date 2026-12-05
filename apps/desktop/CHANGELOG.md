@@ -1,5 +1,28 @@
 # @bpmnkit/desktop
 
+## 0.1.68
+
+### Patch Changes
+
+- Updated dependencies [462a0f0]
+  - @bpmnkit/core@1.18.4
+
+## 0.1.67
+
+### Patch Changes
+
+- Updated dependencies [5639dcd]
+  - @bpmnkit/core@1.18.3
+  - @bpmnkit/plugins@1.4.2
+
+## 0.1.66
+
+### Patch Changes
+
+- Updated dependencies [b784a61]
+- Updated dependencies [b784a61]
+  - @bpmnkit/core@1.18.2
+
 ## 0.1.65
 
 ### Patch Changes

@@ -1,5 +1,31 @@
 # @bpmnkit/core
 
+## 1.18.4
+
+### Patch Changes
+
+- 462a0f0: Lint `data-flow` no longer warns on connector tasks: static input values (`GET`, `noAuth`) are not read as undefined variables, and variables set by `resultExpression` or a script's `resultVariable` count as set.
+- Updated dependencies [b8999e6]
+- Updated dependencies [d323491]
+- Updated dependencies [8711af9]
+- Updated dependencies [deea32f]
+  - @bpmnkit/feel@2.1.1
+
+## 1.18.3
+
+### Patch Changes
+
+- 5639dcd: Adapt to `@bpmnkit/feel` numbers being Decimal128 `FeelNumber`s (#320). The engine evaluates exactly inside a FEEL expression, so a gateway condition such as `= amount * 1.1 <= 110` with `amount = 100` takes the conditional flow, as on Camunda 8, and `0.1 + 0.2 = 0.3` is `true`. Process and DMN variables, DMN decision results and `feel:evaluated` event results stay plain JSON-like data: numbers are converted with `toJs` (a variable set from `0.1 + 0.2` is the JS number `0.3`). DMN `COLLECT` aggregations (`SUM`, `MIN`, `MAX`, `COUNT`) now add and compare exactly. The FEEL playground shows a number result with its scale (`100 * 1.1` is `110.0`), and the Zeebe validator recognises FEEL numbers when reporting a result type.
+- Updated dependencies [5639dcd]
+  - @bpmnkit/feel@2.0.0
+
+## 1.18.2
+
+### Patch Changes
+
+- b784a61: Auto-layout: boundary handlers stay straight under their hosts and a gateway branch that would cross their row goes above the spine; loops stay inside their pool; `placeNewShapes` keeps a loop back off another flow's port and puts a boundary event's name beside its outgoing flow.
+- b784a61: Auto-layout: a message flow crosses an expanded sub-process's frame like a pool's, missing only the shapes inside, instead of going round the whole pool stack.
+
 ## 1.18.1
 
 ### Patch Changes
