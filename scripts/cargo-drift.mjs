@@ -60,6 +60,23 @@ function lockChanged(lock, base) {
 	return d.status === 0 ? false : d.status === 1 ? true : null
 }
 
+/**
+ * Parse `cargo audit --json` output. A report without `database` means the RustSec advisory DB
+ * was not loaded (fetch failed, no cached copy), so "no findings" would be a false all-clear.
+ */
+export function parseReport(stdout, stderr, lock) {
+	let report = null
+	try {
+		report = JSON.parse(stdout)
+	} catch {}
+	if (!report) throw new Error(`cargo audit produced no report for ${lock}:\n${stderr}`)
+	if (!report.database)
+		throw new Error(
+			`cargo audit could not load the RustSec advisory database for ${lock}; refusing to report "no drift":\n${stderr}`,
+		)
+	return report
+}
+
 function audit({ cwd, lock }) {
 	const file = join(ROOT, lock)
 	const r = spawnSync("cargo", ["audit", "--json", "--deny", "warnings", "--file", file], {
@@ -67,12 +84,7 @@ function audit({ cwd, lock }) {
 		encoding: "utf8",
 		maxBuffer: 64 << 20,
 	})
-	let report = null
-	try {
-		report = JSON.parse(r.stdout)
-	} catch {}
-	if (!report) throw new Error(`cargo audit produced no report for ${lock}:\n${r.stderr}`)
-	return flagged(report)
+	return flagged(parseReport(r.stdout, r.stderr, lock))
 }
 
 function gate(name) {
@@ -125,10 +137,15 @@ function fix() {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const [cmd, arg] = process.argv.slice(2)
-	if (cmd === "gate") gate(arg)
-	else if (cmd === "fix") fix()
-	else {
-		console.error("usage: cargo-drift.mjs gate <root|reebe|wasm> | fix")
-		process.exitCode = 2
+	try {
+		if (cmd === "gate") gate(arg)
+		else if (cmd === "fix") fix()
+		else {
+			console.error("usage: cargo-drift.mjs gate <root|reebe|wasm> | fix")
+			process.exitCode = 2
+		}
+	} catch (e) {
+		console.error(`::error::${e instanceof Error ? e.message : e}`)
+		process.exitCode = 1
 	}
 }
