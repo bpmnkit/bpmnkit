@@ -1096,3 +1096,4 @@ not code.
 - [x] M3-lite: ed25519 signing, directory registry, host hot-loads `CURRENT`
 - [ ] OCI distribution; KMS or Sigstore signing keys
 - [ ] M4: Slack agent tool (generate, fix loop, manifest approval, deploy)
+- [x] Fly appliance M1 (`doc/wasm-workers/plan-fly.md`): image, `fly.toml`, `deploy.sh`, builder `/healthz`, `smoke.sh`, guide
