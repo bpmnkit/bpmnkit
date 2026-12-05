@@ -6,6 +6,7 @@
 - `start.sh`: found by running the stack locally: the host exits with an empty registry (a fresh volume), which took the whole machine down. A supervisor now starts the host after the first build and restarts it when a new worker name appears.
 - Guide section "Run it on Fly.io" in `guides/wasm-workers.md` (docspack rebuilt), `doc/features.md` entry.
 - #363 / #362 (main red at `14adf530`): `engine#test` ran before `reebe-wasm#build:wasm` because `test` only depended on `^build`. Fixed by #364 (`^build:wasm`) and caught statically by `scripts/check-test-deps.mjs`; no new gate needed.
+
 ## 2026-12-04 — feel: stable timing in the long-`for` linearity test
 
 Test only. The 5k baseline ran ~2 ms, so CI jitter flaked it (124 ms vs 96 ms limit). Now 10k (best of 5) vs 100k, limit 30x with a 2 ms floor: linear is ~10x, the quadratic `partial` copy ~100x (measured 14 s vs 0.6 s limit, so it still fails).
