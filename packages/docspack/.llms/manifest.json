@@ -5680,7 +5680,7 @@
 		{
 			"id": "guides.wasm-workers.run-it-on-fly.io",
 			"file": "chunks/guides.wasm-workers.run-it-on-fly.io.md",
-			"tokens": 268,
+			"tokens": 276,
 			"tags": [
 				"guides",
 				"wasm-workers",

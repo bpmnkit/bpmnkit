@@ -10,7 +10,8 @@ wasm/examples/fly/deploy.sh                 # app, volume, secrets, fly deploy; 
 curl https://bpmnkit-wasm.fly.dev/healthz   # ok <version>
 
 fly proxy 8080 -a bpmnkit-wasm              # second shell: reebe has no auth, so it is not public
-BPMNKIT_BUILDER_TOKEN=<token> wasm/examples/fly/smoke.sh
+export BPMNKIT_BUILDER_TOKEN                  # the value deploy.sh printed
+wasm/examples/fly/smoke.sh
 ```
 
 `deploy.sh` creates the signing key pair and the `BPMNKIT_BUILDER_TOKEN`, `BPMNKIT_SIGNING_KEY` and

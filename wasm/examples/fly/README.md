@@ -44,7 +44,8 @@ curl https://bpmnkit-wasm.fly.dev/healthz       # ok <version>
 
 ```sh
 fly proxy 8080 -a bpmnkit-wasm &                 # reebe, on 127.0.0.1:8080
-BPMNKIT_BUILDER_TOKEN=<token from deploy.sh> wasm/examples/fly/smoke.sh [app-name]
+export BPMNKIT_BUILDER_TOKEN                  # the value deploy.sh printed
+wasm/examples/fly/smoke.sh [app-name]
 ```
 
 Variables: `BPMNKIT_BUILDER_URL` (default `https://<app>.fly.dev`), `REEBE_URL` (default

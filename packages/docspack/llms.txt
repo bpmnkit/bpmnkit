@@ -397,7 +397,7 @@ npx bpmnkit-docs ask "how do I deploy a process"
 - [Wasm Job Workers — Build stage timing](.llms/chunks/guides.wasm-workers.build-stage-timing.md) — 215 tokens
 - [Wasm Job Workers — Running the host](.llms/chunks/guides.wasm-workers.running-the-host.md) — 521 tokens
 - [Wasm Job Workers — Blueprint](.llms/chunks/guides.wasm-workers.blueprint.md) — 194 tokens
-- [Wasm Job Workers — Run it on Fly.io](.llms/chunks/guides.wasm-workers.run-it-on-fly.io.md) — 268 tokens
+- [Wasm Job Workers — Run it on Fly.io](.llms/chunks/guides.wasm-workers.run-it-on-fly.io.md) — 276 tokens
 - [Wasm Job Workers — Not yet](.llms/chunks/guides.wasm-workers.not-yet.md) — 142 tokens
 - [Standalone Workers](.llms/chunks/guides.workers-standalone.md) — 184 tokens
 - [Standalone Workers — Anatomy of a worker](.llms/chunks/guides.workers-standalone.anatomy-of-a-worker.md) — 212 tokens

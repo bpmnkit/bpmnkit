@@ -3,7 +3,7 @@
 # the signed build, deploy smoke.bpmn to reebe, start an instance and assert it completes (which
 # only happens once the host has hot-loaded the signed worker and served the job).
 #
-#   BPMNKIT_BUILDER_TOKEN=<token> ./smoke.sh [app-name]
+#   export BPMNKIT_BUILDER_TOKEN (the token deploy.sh printed); ./smoke.sh [app-name]
 #
 # Env: BPMNKIT_BUILDER_URL  default https://<app>.fly.dev (app = fly.toml's `app`)
 #      REEBE_URL            default http://127.0.0.1:8080. Reebe has no auth and is not public on
