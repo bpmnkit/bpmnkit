@@ -38,6 +38,9 @@ export const envRoutes: Route[] = [
 				if (b[k] !== undefined && (typeof b[k] !== "string" || b[k] === ""))
 					throw new HttpError(400, `${k} must be a non-empty string`)
 			}
+			// The Worker sends GATEWAY_TOKEN to this URL: plain http only to this machine (local e2e).
+			if (typeof b.gatewayUrl === "string" && !safeGatewayUrl(b.gatewayUrl))
+				throw new HttpError(400, "gatewayUrl must be an https:// URL (http:// only for localhost)")
 			const existing = await getEnvRow(c.env.DB, name)
 			const next: EnvRow = {
 				name,
@@ -53,3 +56,14 @@ export const envRoutes: Route[] = [
 		},
 	},
 ]
+
+function safeGatewayUrl(raw: string): boolean {
+	let u: URL
+	try {
+		u = new URL(raw)
+	} catch {
+		return false
+	}
+	if (u.protocol === "https:") return true
+	return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)
+}

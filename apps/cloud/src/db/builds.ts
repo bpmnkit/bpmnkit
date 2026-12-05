@@ -88,18 +88,23 @@ export async function listBuilds(db: D1Database, limit: number): Promise<Build[]
 	return results.map(toBuild)
 }
 
+/** An in-flight build older than this is presumed stuck and no longer blocks a rebuild. */
+export const IN_FLIGHT_REUSE_MS = 30 * 60_000
+
 /** A finished build wins over one still in flight; failed builds never dedupe (retry should rebuild). */
 export async function findReusable(
 	db: D1Database,
 	sourceHash: string,
 	toolchain: string,
+	now: number,
 ): Promise<Build | null> {
 	const row = await db
 		.prepare(
-			`SELECT ${COLUMNS} FROM builds WHERE source_hash = ? AND toolchain = ? AND status IN ('succeeded', 'queued', 'running')
+			`SELECT ${COLUMNS} FROM builds WHERE source_hash = ? AND toolchain = ?
+			 AND (status = 'succeeded' OR (status IN ('queued', 'running') AND created_at > ?))
 			 ORDER BY (status = 'succeeded') DESC, created_at DESC LIMIT 1`,
 		)
-		.bind(sourceHash, toolchain)
+		.bind(sourceHash, toolchain, now - IN_FLIGHT_REUSE_MS)
 		.first<BuildRow>()
 	return row === null ? null : toBuild(row)
 }

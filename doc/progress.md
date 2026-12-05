@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-05 — #360 review round 4: no traffic to removed backends
+
+Gateway search/topology fan-out and the meta refresh skip backends removed from the control-plane list (contacting them autostarted their stopped Fly machines and mixed retired data into results); the unauthenticated `/actuator/health` answers from cached meta. `PUT /envs/:name` refuses a `gatewayUrl` that is not https (http only for localhost), since the Worker sends `GATEWAY_TOKEN` there. In-flight builds older than 30 minutes no longer block a rebuild of the same source.
+
 ## 2026-12-05 — #360 review round 3: builder upload token, JWKS miss cooldown
 
 `bpmnkit-build-agent` requires `upload_token` (400 otherwise) instead of sending its shared build token to the caller's `upload_url`. Access JWT verification refetches the JWKS for an unknown kid at most once per 30 s (`CachedJwks.refreshOnMiss`). Runbook §3: everyone the Access policy admits is an admin.

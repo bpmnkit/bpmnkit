@@ -77,7 +77,7 @@ function createdBy(c: Ctx): string | null {
 async function createBuild(c: Ctx): Promise<Response> {
 	const { profile, files } = await readSource(c.request)
 	const sourceHash = await hashSource(profile, files)
-	const existing = await findReusable(c.env.DB, sourceHash, c.env.TOOLCHAIN)
+	const existing = await findReusable(c.env.DB, sourceHash, c.env.TOOLCHAIN, c.deps.now())
 	if (existing !== null) {
 		return json(existing, { headers: { location: `/builds/${existing.id}` } })
 	}

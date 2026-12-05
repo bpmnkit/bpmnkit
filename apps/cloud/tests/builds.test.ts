@@ -155,6 +155,13 @@ describe("create and dedupe", () => {
 		expect(((await res.json()) as BuildJson).status).toBe("running")
 	})
 
+	it("does not reuse an in-flight build stuck for over 30 minutes", async () => {
+		await create()
+		await env.DB.prepare("UPDATE builds SET status = 'running' WHERE id = 'b1'").run()
+		clock += 30 * 60_000 + 1
+		expect((await create()).status).toBe(201)
+	})
+
 	it("treats a different profile or toolchain as a new build; failed builds are retried", async () => {
 		await create()
 		expect((await create(form({ profile: "release" }))).status).toBe(201)

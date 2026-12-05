@@ -177,6 +177,17 @@ impl Backends {
         self.list.read().unwrap()[idx].url.clone()
     }
 
+    /// Indices of backends still in the list. Removed (pulled-then-vanished) backends are kept
+    /// only so indices stay valid; nothing may contact them, or Fly would autostart their machines.
+    pub fn live(&self) -> Vec<usize> {
+        self.snapshot()
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.enabled.load(Ordering::Relaxed))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
     fn snapshot(&self) -> Vec<Arc<Backend>> {
         self.list.read().unwrap().clone()
     }
@@ -214,6 +225,9 @@ impl Backends {
 
     pub async fn refresh(&self) {
         for (i, b) in self.snapshot().into_iter().enumerate() {
+            if !b.enabled.load(Ordering::Relaxed) {
+                continue;
+            }
             let idle = b
                 .meta
                 .read()

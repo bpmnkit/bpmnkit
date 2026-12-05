@@ -228,6 +228,12 @@ describe("env routes", () => {
 		const { call } = harness()
 		expect((await call("/envs/Bad_Name", { method: "PUT", json: {} })).status).toBe(400)
 		expect((await call("/envs/ok", { method: "PUT", json: { region: 5 } })).status).toBe(400)
+		for (const gatewayUrl of ["http://gw.example.com", "ftp://x", "not a url"]) {
+			expect((await call("/envs/ok", { method: "PUT", json: { gatewayUrl } })).status).toBe(400)
+		}
+		for (const gatewayUrl of ["https://bk-ok-gateway.fly.dev", "http://127.0.0.1:8080"]) {
+			expect((await call("/envs/ok", { method: "PUT", json: { gatewayUrl } })).status).not.toBe(400)
+		}
 		const { secret } = (await (
 			await call("/tokens", { method: "POST", json: { name: "t", scopes: ["build"] } })
 		).json()) as { secret: string }

@@ -436,7 +436,7 @@ async fn search(st: &State, h: &HeaderMap, pq: &str, body: Bytes) -> Response {
         .ok()
         .and_then(|v| v["page"]["limit"].as_u64())
         .unwrap_or(100) as usize;
-    let all: Vec<usize> = (0..st.len()).collect();
+    let all = st.live();
     let mut items = vec![];
     let (mut total, mut ok) = (0u64, false);
     for r in fan_out(st, &all, &Method::POST, h, pq, &body)
@@ -464,7 +464,7 @@ async fn search(st: &State, h: &HeaderMap, pq: &str, body: Bytes) -> Response {
 }
 
 async fn topology(st: &State, h: &HeaderMap) -> Response {
-    let all: Vec<usize> = (0..st.len()).collect();
+    let all = st.live();
     let mut brokers = vec![];
     for r in fan_out(st, &all, &Method::GET, h, "/v2/topology", &Bytes::new())
         .await
@@ -495,8 +495,9 @@ async fn topology(st: &State, h: &HeaderMap) -> Response {
     }))
 }
 
+/// Cached meta only: the route is unauthenticated, so it must not let anyone trigger backend
+/// traffic (the refresh loop keeps the meta current).
 async fn health(st: &State) -> Response {
-    st.refresh().await;
     let up = st.matching(|_| true).len();
     let (status, s) = if up > 0 {
         (StatusCode::OK, "UP")

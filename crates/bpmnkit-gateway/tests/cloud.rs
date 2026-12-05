@@ -282,13 +282,18 @@ async fn pulled_backends_drain_and_vanish() {
         "\"v3\"".into(),
         json!({"version":3,"backends":[{"url":b,"partitionId":2,"draining":false}]}),
     );
+    let mut gone = false;
     for _ in 0..100 {
         if call(&r, "GET", &key, None).await.0 == 404 {
-            return;
+            gone = true;
+            break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("removed backend still routed");
+    assert!(gone, "removed backend still routed");
+    // Nor does fan-out reach it: contacting a removed app would autostart its stopped machine.
+    let (_, v) = call(&r, "POST", "/v2/incidents/search", None).await;
+    assert_eq!(v["items"], json!([{"from":"b"}]));
 }
 
 #[tokio::test]
