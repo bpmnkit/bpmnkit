@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
   <bpmn:process id="p" name="P" isExecutable="true">
-    <bpmn:startEvent id="s"/>
-    <bpmn:serviceTask id="t"><bpmn:extensionElements><zeebe:taskDefinition type="try"/></bpmn:extensionElements></bpmn:serviceTask>
-    <bpmn:exclusiveGateway id="x" default="fd"/>
-    <bpmn:endEvent id="e"/>
+    <bpmn:startEvent id="s"><bpmn:outgoing>f1</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:serviceTask id="t"><bpmn:extensionElements><zeebe:taskDefinition type="try"/></bpmn:extensionElements><bpmn:incoming>f1</bpmn:incoming><bpmn:incoming>fback</bpmn:incoming><bpmn:outgoing>f2</bpmn:outgoing></bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="x" default="fd"><bpmn:incoming>f2</bpmn:incoming><bpmn:outgoing>fback</bpmn:outgoing><bpmn:outgoing>fd</bpmn:outgoing></bpmn:exclusiveGateway>
+    <bpmn:endEvent id="e"><bpmn:incoming>fd</bpmn:incoming></bpmn:endEvent>
     <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="t"/>
     <bpmn:sequenceFlow id="f2" sourceRef="t" targetRef="x"/>
     <bpmn:sequenceFlow id="fback" sourceRef="x" targetRef="t"><bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=retry</bpmn:conditionExpression></bpmn:sequenceFlow>

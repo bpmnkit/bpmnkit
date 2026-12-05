@@ -62,6 +62,10 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # The legacy CLI's build waits for @bpmnkit/reebe-wasm#build:wasm, which needs wasm-pack.
+      - name: Install wasm-pack
+        run: bash scripts/install-wasm-pack.sh
+
       # run.sh builds the legacy CLI and worker-client itself when missing; building the
       # workspace first lets turbo's cache serve them.
       - name: Build the Node CLI and worker client

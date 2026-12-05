@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
   <bpmn:process id="main" isExecutable="true">
-    <bpmn:startEvent id="s"/>
-    <bpmn:callActivity id="call"><bpmn:extensionElements><zeebe:calledElement processId="child" propagateAllChildVariables="false"/><zeebe:ioMapping><zeebe:input source="=n" target="x"/><zeebe:output source="=doubled" target="result"/></zeebe:ioMapping></bpmn:extensionElements></bpmn:callActivity>
-    <bpmn:endEvent id="e"/>
+    <bpmn:startEvent id="s"><bpmn:outgoing>f1</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:callActivity id="call"><bpmn:extensionElements><zeebe:calledElement processId="child" propagateAllChildVariables="false"/><zeebe:ioMapping><zeebe:input source="=n" target="x"/><zeebe:output source="=doubled" target="result"/></zeebe:ioMapping></bpmn:extensionElements><bpmn:incoming>f1</bpmn:incoming><bpmn:outgoing>f2</bpmn:outgoing></bpmn:callActivity>
+    <bpmn:endEvent id="e"><bpmn:incoming>f2</bpmn:incoming></bpmn:endEvent>
     <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="call"/>
     <bpmn:sequenceFlow id="f2" sourceRef="call" targetRef="e"/>
   </bpmn:process>
   <bpmn:process id="child" isExecutable="true">
-    <bpmn:startEvent id="cs"/>
-    <bpmn:scriptTask id="calc"><bpmn:extensionElements><zeebe:script expression="=x * 2" resultVariable="doubled"/></bpmn:extensionElements></bpmn:scriptTask>
-    <bpmn:endEvent id="ce"/>
+    <bpmn:startEvent id="cs"><bpmn:outgoing>g1</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:scriptTask id="calc"><bpmn:extensionElements><zeebe:script expression="=x * 2" resultVariable="doubled"/></bpmn:extensionElements><bpmn:incoming>g1</bpmn:incoming><bpmn:outgoing>g2</bpmn:outgoing></bpmn:scriptTask>
+    <bpmn:endEvent id="ce"><bpmn:incoming>g2</bpmn:incoming></bpmn:endEvent>
     <bpmn:sequenceFlow id="g1" sourceRef="cs" targetRef="calc"/>
     <bpmn:sequenceFlow id="g2" sourceRef="calc" targetRef="ce"/>
   </bpmn:process>

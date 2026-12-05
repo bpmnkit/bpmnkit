@@ -49,7 +49,10 @@ fn run(case: &str) -> String {
                     // The pinned template is checked by `process_lock`.
                     "(pinned template)\n".to_owned()
                 } else {
-                    String::from_utf8(f.content.clone()).unwrap()
+                    // Like rust.rs: a release bump must not rewrite every golden.
+                    String::from_utf8(f.content.clone())
+                        .unwrap()
+                        .replace(env!("CARGO_PKG_VERSION"), "<version>")
                 };
                 format!("=== {} ({:?}) ===\n{body}", f.path, f.kind)
             })

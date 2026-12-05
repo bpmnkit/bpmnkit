@@ -2,12 +2,12 @@
 <bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
   <bpmn:error id="err" name="Err" errorCode="E1"/>
   <bpmn:process id="p" name="P" isExecutable="true">
-    <bpmn:startEvent id="s"/>
-    <bpmn:serviceTask id="t"><bpmn:extensionElements><zeebe:taskDefinition type="risky"/></bpmn:extensionElements></bpmn:serviceTask>
-    <bpmn:boundaryEvent id="be" attachedToRef="t"><bpmn:errorEventDefinition errorRef="err"/></bpmn:boundaryEvent>
-    <bpmn:boundaryEvent id="ball" attachedToRef="t"><bpmn:errorEventDefinition/></bpmn:boundaryEvent>
-    <bpmn:endEvent id="ok"/><bpmn:endEvent id="handled"/>
-    <bpmn:endEvent id="fail"><bpmn:errorEventDefinition errorRef="err"/></bpmn:endEvent>
+    <bpmn:startEvent id="s"><bpmn:outgoing>f1</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:serviceTask id="t"><bpmn:extensionElements><zeebe:taskDefinition type="risky"/></bpmn:extensionElements><bpmn:incoming>f1</bpmn:incoming><bpmn:outgoing>f2</bpmn:outgoing></bpmn:serviceTask>
+    <bpmn:boundaryEvent id="be" attachedToRef="t"><bpmn:outgoing>f3</bpmn:outgoing><bpmn:errorEventDefinition errorRef="err"/></bpmn:boundaryEvent>
+    <bpmn:boundaryEvent id="ball" attachedToRef="t"><bpmn:outgoing>f4</bpmn:outgoing><bpmn:errorEventDefinition/></bpmn:boundaryEvent>
+    <bpmn:endEvent id="ok"><bpmn:incoming>f2</bpmn:incoming></bpmn:endEvent><bpmn:endEvent id="handled"><bpmn:incoming>f3</bpmn:incoming></bpmn:endEvent>
+    <bpmn:endEvent id="fail"><bpmn:incoming>f4</bpmn:incoming><bpmn:errorEventDefinition errorRef="err"/></bpmn:endEvent>
     <bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="t"/>
     <bpmn:sequenceFlow id="f2" sourceRef="t" targetRef="ok"/>
     <bpmn:sequenceFlow id="f3" sourceRef="be" targetRef="handled"/>

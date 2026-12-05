@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-05 — #360 merged with main; CI fixes
+
+Merged main (crates 0.9.1). `bpmnkit` facade re-exports `bpmnkit-process-rt` (`process-rt`) and `bpmnkit-c8-types` (`c8-types`); process-rt gets README and licenses; `bpmnkit-codegen-wasm` (publish = false) drops its package.json. `@bpmnkit/compile-wasm` builds with wasm-pack (`--no-pack`, no wasm-opt) instead of a separately installed wasm-bindgen CLI. Compiled showcase `run.sh` job installs wasm-pack. Changeset for the new crates.
+
 ## 2026-12-04 — feel: stable timing in the long-`for` linearity test
 
 Test only. The 5k baseline ran ~2 ms, so CI jitter flaked it (124 ms vs 96 ms limit). Now 10k (best of 5) vs 100k, limit 30x with a 2 ms floor: linear is ~10x, the quadratic `partial` copy ~100x (measured 14 s vs 0.6 s limit, so it still fails).
