@@ -5678,6 +5678,25 @@
 			]
 		},
 		{
+			"id": "guides.wasm-workers.run-it-on-fly.io",
+			"file": "chunks/guides.wasm-workers.run-it-on-fly.io.md",
+			"tokens": 268,
+			"tags": [
+				"guides",
+				"wasm-workers",
+				"run",
+				"fly.io"
+			],
+			"entities": [
+				"wasm/examples/fly",
+				"start.sh",
+				"deploy.sh",
+				"smoke.sh",
+				"smoke.bpmn",
+				"fly.toml"
+			]
+		},
+		{
 			"id": "guides.wasm-workers.not-yet",
 			"file": "chunks/guides.wasm-workers.not-yet.md",
 			"tokens": 142,
