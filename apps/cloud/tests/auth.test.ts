@@ -211,6 +211,23 @@ describe("worker auth, CORS and routing", () => {
 			scopes: ["admin", "build", "deploy", "c8:*"],
 		})
 	})
+	it("refuses an Access cookie sent from another site (CSRF)", async () => {
+		const { priv, call } = await app()
+		const jwt = await sign(priv, good)
+		const from = async (origin: string) =>
+			(
+				await call("/whoami", {
+					headers: { "cf-access-jwt-assertion": jwt, origin },
+				})
+			).status
+		expect(await from("https://evil.test")).toBe(401)
+		expect(await from(ORIGIN)).toBe(200)
+	})
+	it("a malformed escape in a path parameter is not a 500", async () => {
+		const { call } = await app()
+		const r = await call("/builds/%E0%A4%A", { headers: { authorization: `Bearer ${BOOTSTRAP}` } })
+		expect(r.status).toBe(404)
+	})
 	it("whoami with bootstrap", async () => {
 		const { call } = await app()
 		const r = await call("/whoami", { headers: { authorization: `Bearer ${BOOTSTRAP}` } })

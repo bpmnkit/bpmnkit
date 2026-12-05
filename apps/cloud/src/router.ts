@@ -91,8 +91,14 @@ function matchPath(pattern: string, segments: string[]): Record<string, string> 
 		}
 		const seg = segments[i]
 		if (seg === undefined) return null
-		if (part.startsWith(":")) params[part.slice(1)] = decodeURIComponent(seg)
-		else if (part !== seg) return null
+		if (part.startsWith(":")) {
+			try {
+				params[part.slice(1)] = decodeURIComponent(seg)
+			} catch {
+				// A malformed `%` escape cannot name anything: a missing resource, not a server error.
+				return null
+			}
+		} else if (part !== seg) return null
 	}
 	return segments.length === parts.length ? params : null
 }

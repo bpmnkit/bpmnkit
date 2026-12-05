@@ -40,7 +40,7 @@ async function upload(c: Ctx): Promise<Response> {
 	if (expected !== undefined && expected.toLowerCase() !== sha) {
 		throw new HttpError(422, `body hashes to ${sha}, not ${expected}`)
 	}
-	if (!(await claimUploadToken(c.env.DB, id, tokenHash))) {
+	if (!(await claimUploadToken(c.env.DB, id, tokenHash, sha))) {
 		throw new HttpError(403, "upload token is invalid, used or expired")
 	}
 	await c.env.BUCKET.put(`artifacts/${sha}`, bytes, {

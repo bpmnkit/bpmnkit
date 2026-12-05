@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { createToken } from "../src/auth/tokens.js"
+import { appName } from "../src/deploy/ops.js"
 import type { Deps } from "../src/deps.js"
 import { Waker } from "../src/do/waker.js"
 import { FakeFly } from "../src/fly/index.js"
@@ -109,7 +110,7 @@ describe("POST /deployments: new partition", () => {
 			version: 1,
 			partitionId: 1,
 			machineState: "started",
-			url: "http://bk-default-order-1.flycast:8080",
+			url: "http://bk-default-order-1-d1.flycast:8080",
 		})
 		expect(fly.calls.map((c) => c.method)).toEqual([
 			"createApp",
@@ -119,7 +120,7 @@ describe("POST /deployments: new partition", () => {
 			"waitMachine",
 		])
 		const machine = fly.machines.get("m1")
-		expect(fly.apps.has("bk-default-order-1")).toBe(true)
+		expect(fly.apps.has("bk-default-order-1-d1")).toBe(true)
 		expect(machine?.config.image).toBe("registry.fly.io/bk-runner:test")
 		expect(machine?.config.mounts).toEqual([{ volume: "vol1", path: "/state" }])
 		expect(machine?.config.guest).toEqual({ cpu_kind: "shared", cpus: 1, memory_mb: 256 })
@@ -131,7 +132,7 @@ describe("POST /deployments: new partition", () => {
 			ARTIFACT_URL: `http://cloud.test/internal/artifacts/${sha}`,
 		})
 		expect(backendCalls).toContain(
-			`GET http://gw.test/_bpmnkit/backends/bk-default-order-1/actuator/health Bearer ${GW}`,
+			`GET http://gw.test/_bpmnkit/backends/bk-default-order-1-d1/actuator/health Bearer ${GW}`,
 		)
 	})
 
@@ -166,7 +167,7 @@ describe("POST /deployments: new partition", () => {
 			/^bk-default-order-process-with-a-really-long-name-that-keeps-going-and-going-forever|^bk-default-/,
 		)
 		expect((name as string).length).toBeLessThanOrEqual(63)
-		expect(name).toMatch(/^[a-z0-9-]+-1$/)
+		expect(name).toMatch(/^[a-z0-9-]+-1-d1$/)
 		expect(fly.machines.get("m1")?.region).toBe("ams")
 		expect(fly.machines.get("m1")?.config.guest?.cpu_kind).toBe("performance")
 	})
@@ -180,7 +181,7 @@ describe("POST /deployments: new partition", () => {
 		const list1 = (await first.json()) as { version: number; backends: unknown[] }
 		expect(list1.version).toBeGreaterThan(0)
 		expect(list1.backends).toEqual([
-			{ url: "http://bk-default-order-1.flycast:8080", partitionId: 1, draining: false },
+			{ url: "http://bk-default-order-1-d1.flycast:8080", partitionId: 1, draining: false },
 		])
 
 		await deploy("b2")
@@ -211,7 +212,7 @@ describe("POST /deployments: new partition", () => {
 		expect((await view("d1")).status).toBe("active")
 		expect(fly.callsTo("destroyMachine").some((c) => c.args[1] === "m2")).toBe(true)
 		expect(fly.callsTo("deleteVolume")).toHaveLength(1)
-		expect(fly.apps.has("bk-default-order-2")).toBe(false)
+		expect(fly.apps.has("bk-default-order-2-d2")).toBe(false)
 		expect((await backends(etag as string)).status).toBe(304)
 	})
 
@@ -605,5 +606,16 @@ describe("access", () => {
 			n: number
 		}>()
 		expect(rows?.n).toBe(0)
+	})
+})
+
+describe("appName", () => {
+	it("keeps app names apart across envs, processes and installs (Fly names are global)", () => {
+		expect(appName("eu", "west-order", 1, "01J0000000000000000000AAAA")).not.toBe(
+			appName("eu-west", "order", 1, "01J0000000000000000000BBBB"),
+		)
+		expect(appName("default", "order", 1, "01J00000000000000000ZZZZ11")).toBe(
+			"bk-default-order-1-00zzzz11",
+		)
 	})
 })

@@ -221,8 +221,14 @@ export class BuildSession implements DurableObject {
 		}
 		if (msg.status !== "succeeded") return { ...base, status: "failed", artifact: null }
 		const artifact = msg.artifact
+		const uploaded = await this.env.DB.prepare(
+			"SELECT uploaded_artifact AS sha FROM builds WHERE id = ?",
+		)
+			.bind(this.buildId ?? "")
+			.first<{ sha: string | null }>()
 		if (
 			typeof artifact !== "string" ||
+			artifact.toLowerCase() !== uploaded?.sha ||
 			(await this.env.BUCKET.head(`artifacts/${artifact}`)) === null
 		) {
 			const message = "builder reported success but the artifact was not uploaded"

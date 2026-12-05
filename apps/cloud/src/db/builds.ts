@@ -174,16 +174,18 @@ export async function getUploadAuth(db: D1Database, id: string): Promise<UploadA
 }
 
 /** Atomically burns the token; false when someone else already did. */
+/** Burns the upload token and records the SHA-256 of what the upload stores. */
 export async function claimUploadToken(
 	db: D1Database,
 	id: string,
 	tokenHash: string,
+	sha256: string,
 ): Promise<boolean> {
 	const res = await db
 		.prepare(
-			"UPDATE builds SET upload_token_hash = NULL, upload_token_expires_at = NULL WHERE id = ? AND upload_token_hash = ?",
+			"UPDATE builds SET upload_token_hash = NULL, upload_token_expires_at = NULL, uploaded_artifact = ? WHERE id = ? AND upload_token_hash = ?",
 		)
-		.bind(id, tokenHash)
+		.bind(sha256, id, tokenHash)
 		.run()
 	return (res.meta.changes ?? 0) > 0
 }

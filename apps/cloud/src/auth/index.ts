@@ -19,6 +19,10 @@ export async function authenticate(
 		return bearer.startsWith("bk_") ? lookupToken(env.DB, bearer, deps.now()) : null
 	}
 	const jwt = request.headers.get("cf-access-jwt-assertion")
+	// Access derives this header from a browser cookie, so another site could send it along (CSRF).
+	// Browsers set Origin on cross-site and on non-GET requests; only studio's origin may use it.
+	const origin = request.headers.get("origin")
+	if (origin !== null && origin !== env.CORS_ORIGIN) return null
 	if (jwt !== null && deps.jwks !== null && env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD) {
 		return verifyAccessJwt(jwt, {
 			jwks: deps.jwks,

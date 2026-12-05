@@ -20,7 +20,13 @@ pub type State = Arc<Backends>;
 
 const MAX_BODY: usize = 32 * 1024 * 1024;
 
+/// The C8 routes only. The Flycast pass-through is added by `router_with_token` when a token is
+/// set: without one it would let anyone reach any `<app>.flycast` in the Fly org.
 pub fn router(state: State) -> Router {
+    Router::new().fallback(handle).with_state(state)
+}
+
+fn router_with_passthrough(state: State) -> Router {
     Router::new()
         // The Worker cannot reach Flycast, so deploy health checks and Waker `/_bpmnkit/meta`
         // polls go through the gateway. Registered before the C8 fallback.
@@ -94,13 +100,14 @@ async fn passthrough(
 
 /// With `Some(token)` every request but `GET /actuator/health` needs `Authorization: Bearer <token>`.
 pub fn router_with_token(state: State, token: Option<String>) -> Router {
-    let r = router(state);
     match token {
-        Some(t) => r.layer(axum::middleware::from_fn(move |req, next| {
-            let t = t.clone();
-            async move { check_token(&t, req, next).await }
-        })),
-        None => r,
+        Some(t) => {
+            router_with_passthrough(state).layer(axum::middleware::from_fn(move |req, next| {
+                let t = t.clone();
+                async move { check_token(&t, req, next).await }
+            }))
+        }
+        None => router(state),
     }
 }
 

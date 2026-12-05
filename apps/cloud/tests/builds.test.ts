@@ -309,6 +309,15 @@ describe("build session", () => {
 		expect(env.bucket.objects.has(`logs/${id}.ndjson`)).toBe(true)
 	})
 
+	it("fails when the claimed artifact exists but was not this build's upload", async () => {
+		const other = "e".repeat(64)
+		await env.BUCKET.put(`artifacts/${other}`, "someone else's binary")
+		builder = () => ndjson({ status: "succeeded", artifact: other, processIds: ["p"] })
+		const b = await getBuild(await run())
+		expect(b.status).toBe("failed")
+		expect(b.artifact).toBeUndefined()
+	})
+
 	it("fails when the claimed artifact was never uploaded", async () => {
 		builder = () => ndjson({ status: "succeeded", artifact: "f".repeat(64), processIds: ["p"] })
 		const b = await getBuild(await run())

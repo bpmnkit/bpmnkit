@@ -44,8 +44,11 @@ async fn gw(base: &str, token: Option<&str>) -> Router {
         flycast_template: format!("{base}/_flycast/{{app}}/"),
         ..Config::default()
     };
-    router_with_token(init(&cfg).await, token.map(str::to_string))
+    // The pass-through exists only behind a token; `None` here means the default test token.
+    router_with_token(init(&cfg).await, Some(token.unwrap_or(TOKEN).to_string()))
 }
+
+const TOKEN: &str = "t";
 
 async fn call(
     r: &Router,
@@ -55,6 +58,9 @@ async fn call(
     body: &str,
 ) -> (StatusCode, HeaderMap, Value) {
     let mut b = Request::builder().method(method).uri(uri);
+    if !hdrs.iter().any(|(k, _)| *k == "authorization") {
+        b = b.header("authorization", format!("Bearer {TOKEN}"));
+    }
     for (k, v) in hdrs {
         b = b.header(*k, *v);
     }
@@ -159,4 +165,19 @@ async fn upstream_down_is_502() {
     let r = gw("http://127.0.0.1:1", None).await;
     let (s, _, _) = call(&r, "GET", "/_bpmnkit/backends/a/x", &[], "").await;
     assert_eq!(s, StatusCode::BAD_GATEWAY);
+}
+
+#[tokio::test]
+async fn no_pass_through_without_a_token() {
+    let cfg = Config {
+        flycast_template: format!("{}/_flycast/{{app}}/", fake().await),
+        ..Config::default()
+    };
+    let r = router_with_token(init(&cfg).await, None);
+    let (s, _, _) = call(&r, "GET", "/_bpmnkit/backends/a/x", &[], "").await;
+    assert_ne!(
+        s,
+        StatusCode::CREATED,
+        "an open gateway must not reach arbitrary Flycast apps"
+    );
 }

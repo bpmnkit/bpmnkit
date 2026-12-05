@@ -107,10 +107,25 @@ export async function waitHealthy(ops: Ops, target: BackendTarget): Promise<void
 	throw new Error(`health check failed after ${HEALTH_ATTEMPTS} attempts: ${last}`)
 }
 
-/** `bk-<env>-<process>-<partition>`, lowercase, at most 63 characters (a DNS label). */
-export function appName(env: string, processId: string, partition: number): string {
+/**
+ * `bk-<env>-<process>-<partition>-<deployment>`, lowercase, at most 63 characters (a DNS label).
+ * Fly app names are global: without the deployment suffix env `eu` + process `west-order` and env
+ * `eu-west` + process `order`, or two installs, would share a name, and a later delete of one
+ * would remove the other's app. The suffix is the random tail of the deployment's ULID.
+ */
+export function appName(
+	env: string,
+	processId: string,
+	partition: number,
+	deploymentId: string,
+): string {
 	const head = `bk-${env}-`
-	const tail = `-${partition}`
+	const unique =
+		deploymentId
+			.toLowerCase()
+			.replace(/[^a-z0-9]/g, "")
+			.slice(-8) || "x"
+	const tail = `-${partition}-${unique}`
 	const room = Math.max(1, 63 - head.length - tail.length)
 	const slug =
 		processId
@@ -231,7 +246,7 @@ export async function deployNew(ops: Ops, id: string): Promise<void> {
 	if (row === null || row.status !== "creating") return
 	const patch = (p: Parameters<typeof updateDeployment>[2]) =>
 		updateDeployment(db, id, p, ops.deps.now())
-	const app = appName(row.env, row.process_id, row.partition_id)
+	const app = appName(row.env, row.process_id, row.partition_id, row.id)
 	const region = row.region ?? "fra"
 	let url: string
 	try {

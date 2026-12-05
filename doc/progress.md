@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-05 — #360 review round 2: Fly app names, open gateway, artifact binding, CSRF
+
+Fly app names gain the deployment ULID's random tail (`bk-<env>-<process>-<partition>-<id8>`): names are global, and `eu`+`west-order` vs `eu-west`+`order` (or two installs) collided, so a delete could remove another deployment's app. The gateway registers the Flycast pass-through only when `BPMNKIT_GATEWAY_TOKEN` is set. A build succeeds only with the SHA its own upload stored (migration 0003 `builds.uploaded_artifact`). Access-JWT requests with a foreign `Origin` are refused (CSRF); a malformed `%` escape in a path is 404, not 500.
+
 ## 2026-12-05 — #360 review fixes: gateway token, scale to zero, deploy race
 
 Gateway no longer forwards `Authorization` (the gateway token) to process apps; the refresh loop bounds each meta read and control-plane pull (3 s) and re-reads an idle backend's meta only after it forwarded traffic there, so stopped Fly machines are not autostarted every refresh; search fan-out cuts the merged page to `page.limit`. `apps/cloud`: migration 0002 (one `creating` deployment per process, unique index) closes the concurrent-deploy race; partitions stop at 4095 (positive keys). Build agent compares its token in constant time. Runbook: B1 resolved, `BUILDER_TOKEN` required.
