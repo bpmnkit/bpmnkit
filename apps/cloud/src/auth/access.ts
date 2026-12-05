@@ -3,12 +3,18 @@ import type { JwksSource, Principal } from "./types.js"
 /** A key source that can be told to refetch (a kid it does not know may mean a key rotation). */
 export interface RefreshableJwks extends JwksSource {
 	refresh(): Promise<readonly JsonWebKey[]>
+	/** Refetch for an unknown kid, at most once per cooldown; otherwise the cached keys. */
+	refreshOnMiss(): Promise<readonly JsonWebKey[]>
 }
+
+/** Forged kids must not turn every request into a JWKS fetch. */
+const MISS_REFRESH_COOLDOWN_MS = 30_000
 
 /** Keys of the Access team, cached; Cloudflare rotates them rarely, so 10 minutes is plenty. */
 export class CachedJwks implements RefreshableJwks {
 	private cached: readonly JsonWebKey[] = []
 	private fetchedAt = Number.NEGATIVE_INFINITY
+	private missRefreshAt = Number.NEGATIVE_INFINITY
 
 	constructor(
 		readonly url: string,
@@ -22,6 +28,12 @@ export class CachedJwks implements RefreshableJwks {
 		return this.cached
 	}
 
+	async refreshOnMiss(): Promise<readonly JsonWebKey[]> {
+		if (this.clock() - this.missRefreshAt < MISS_REFRESH_COOLDOWN_MS) return this.cached
+		this.missRefreshAt = this.clock()
+		return this.refresh()
+	}
+
 	async refresh(): Promise<readonly JsonWebKey[]> {
 		const res = await this.fetchFn(this.url)
 		if (!res.ok) throw new Error(`jwks fetch failed: ${res.status}`)
@@ -33,7 +45,7 @@ export class CachedJwks implements RefreshableJwks {
 }
 
 function isRefreshable(j: JwksSource): j is RefreshableJwks {
-	return typeof (j as Partial<RefreshableJwks>).refresh === "function"
+	return typeof (j as Partial<RefreshableJwks>).refreshOnMiss === "function"
 }
 
 interface VerifyOptions {
@@ -72,9 +84,8 @@ export async function verifyAccessJwt(jwt: string, o: VerifyOptions): Promise<Pr
 		const find = (keys: readonly JsonWebKey[]) =>
 			keys.find((k) => (k as { kid?: string }).kid === header.kid && k.kty === "RSA")
 		let jwk = find(await o.jwks.keys())
-		// Refetching only after a miss means a stream of forged kids costs one fetch each; Workers
-		// share the cache per isolate, which bounds it well enough for a team-sized Access setup.
-		if (!jwk && isRefreshable(o.jwks)) jwk = find(await o.jwks.refresh())
+		// A miss may be a key rotation; the cooldown keeps a stream of forged kids to one fetch.
+		if (!jwk && isRefreshable(o.jwks)) jwk = find(await o.jwks.refreshOnMiss())
 		if (!jwk) return null
 		const key = await crypto.subtle.importKey(
 			"jwk",

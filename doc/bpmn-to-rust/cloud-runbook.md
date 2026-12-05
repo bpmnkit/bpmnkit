@@ -60,6 +60,9 @@ Run from `apps/cloud` unless noted.
 
 1. `[CF dash]` Zero Trust → Access → Applications → Add → Self-hosted. Name `bpmnkit-cloud`, destination = Worker host.
 2. `[CF dash]` Policy "operators": **Allow**, include the emails you choose (cloud.md §8.2 decision).
+   Everyone this policy admits is an **admin** of the control plane: the Worker grants Access users every scope
+   (mint `admin` tokens, deploy, call the C8 API of every env). Keep the list to the people who operate it; give
+   anyone else a scoped `bk_` token instead.
 3. `[CF dash]` Two more self-hosted apps with **Bypass / Everyone** for path prefixes `<host>/internal/*` and
    `<host>/c8/*`. Reason: builder, runner and gateway call `/internal/*` with tokens; job workers call `/c8/*` with `bk_`
    tokens. The Worker enforces auth on those routes (B4).

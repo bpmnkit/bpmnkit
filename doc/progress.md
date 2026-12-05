@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-05 — #360 review round 3: builder upload token, JWKS miss cooldown
+
+`bpmnkit-build-agent` requires `upload_token` (400 otherwise) instead of sending its shared build token to the caller's `upload_url`. Access JWT verification refetches the JWKS for an unknown kid at most once per 30 s (`CachedJwks.refreshOnMiss`). Runbook §3: everyone the Access policy admits is an admin.
+
 ## 2026-12-05 — #360 review round 2: Fly app names, open gateway, artifact binding, CSRF
 
 Fly app names gain the deployment ULID's random tail (`bk-<env>-<process>-<partition>-<id8>`): names are global, and `eu`+`west-order` vs `eu-west`+`order` (or two installs) collided, so a delete could remove another deployment's app. The gateway registers the Flycast pass-through only when `BPMNKIT_GATEWAY_TOKEN` is set. A build succeeds only with the SHA its own upload stored (migration 0003 `builds.uploaded_artifact`). Access-JWT requests with a foreign `Origin` are refused (CSRF); a malformed `%` escape in a path is 404, not 500.

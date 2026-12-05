@@ -172,6 +172,19 @@ describe("CachedJwks", () => {
 		expect(
 			await verifyAccessJwt(await sign(priv, good, { alg: "RS256", kid: "zz" }), opts),
 		).toBeNull()
+		// Within the miss cooldown an unknown kid does not refetch again.
+		expect(f.calls()).toBe(2)
+	})
+	it("refetches for an unknown kid at most once per cooldown", async () => {
+		const f = fake([[{ kid: "a", kty: "RSA" }]])
+		let t = 0
+		const jwks = new CachedJwks("http://x.test/certs", f.fn, 10 * 60_000, () => t)
+		await jwks.keys()
+		await jwks.refreshOnMiss()
+		await jwks.refreshOnMiss()
+		expect(f.calls()).toBe(2)
+		t = 30_000
+		await jwks.refreshOnMiss()
 		expect(f.calls()).toBe(3)
 	})
 	it("throws on a failed fetch", async () => {

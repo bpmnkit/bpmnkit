@@ -182,8 +182,17 @@ async fn build(State(st): State<Arc<State_>>, headers: HeaderMap, body: Bytes) -
     let Some(form) = parse_multipart(ct, &body) else {
         return problem(StatusCode::BAD_REQUEST, "malformed multipart body");
     };
-    let (Some(bpmn), Some(upload_url)) = (form.bpmn.clone(), form.upload_url.clone()) else {
-        return problem(StatusCode::BAD_REQUEST, "bpmn and upload_url are required");
+    // No fallback to the shared build token for the upload: it would go to whatever
+    // `upload_url` the caller named. The Worker always sends a per-build `upload_token`.
+    let (Some(bpmn), Some(upload_url), Some(upload_token)) = (
+        form.bpmn.clone(),
+        form.upload_url.clone(),
+        form.upload_token.clone(),
+    ) else {
+        return problem(
+            StatusCode::BAD_REQUEST,
+            "bpmn, upload_url and upload_token are required",
+        );
     };
     let profile = form.profile.clone().unwrap_or_else(|| "cloud".into());
     if !matches!(profile.as_str(), "cloud" | "release") {
@@ -195,7 +204,6 @@ async fn build(State(st): State<Arc<State_>>, headers: HeaderMap, body: Bytes) -
     let (tx, rx) = mpsc::channel::<String>(256);
     let st2 = st.clone();
     tokio::spawn(async move {
-        let upload_token = form.upload_token.unwrap_or_else(|| st2.cfg.token.clone());
         let result = run_build(
             &st2,
             &tx,

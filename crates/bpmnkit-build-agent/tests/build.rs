@@ -41,6 +41,7 @@ fn multipart(upload: &str, profile: &str) -> (String, Vec<u8>) {
         ("dmn", "<d/>"),
         ("profile", profile),
         ("upload_url", upload),
+        ("upload_token", "bkb_test"),
     ] {
         s.push_str(&format!(
             "--{b}\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n"
@@ -162,6 +163,10 @@ async fn rejects_missing_fields_and_bad_profile() {
         post(&base, "t", ct, b"--Z--\r\n".to_vec()).await.status(),
         400
     );
+    // Without upload_token the build token must not be sent to the caller's upload_url.
+    let no_token = b"--Z\r\nContent-Disposition: form-data; name=\"bpmn\"\r\n\r\n<d/>\r\n--Z\r\nContent-Disposition: form-data; name=\"upload_url\"\r\n\r\nhttp://x/up\r\n--Z--\r\n";
+    let ct = "multipart/form-data; boundary=Z".to_string();
+    assert_eq!(post(&base, "t", ct, no_token.to_vec()).await.status(), 400);
 }
 
 #[tokio::test]
