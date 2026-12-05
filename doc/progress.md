@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-05 — #360 review round 5: in-place swap only for identical source
+
+`POST /deployments` swaps a binary in place only when the new build has the same BPMN/DMN source hash as the active one (e.g. a toolchain rebuild), not merely the same structural definition hash: a renamed message or changed condition, timer or job type kept that hash, and resumed instances would wait on the old behaviour forever. Any source change deploys a new partition.
+
 ## 2026-12-05 — #360 review round 4: no traffic to removed backends
 
 Gateway search/topology fan-out and the meta refresh skip backends removed from the control-plane list (contacting them autostarted their stopped Fly machines and mixed retired data into results); the unauthenticated `/actuator/health` answers from cached meta. `PUT /envs/:name` refuses a `gatewayUrl` that is not https (http only for localhost), since the Worker sends `GATEWAY_TOKEN` there. In-flight builds older than 30 minutes no longer block a rebuild of the same source.

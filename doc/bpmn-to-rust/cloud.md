@@ -66,7 +66,7 @@ Consequences of (a) that the design handles:
   jobs and polling workers stays up; that is correct.
 - **Versions do not migrate.** A new build with a different definition hash is a new app with a new partition id.
   The old one is marked `draining`: the gateway sends it no new instances but still routes by key; the control plane
-  destroys it when `activeInstances` reaches 0 (or on request). Same hash = in-place binary swap.
+  destroys it when `activeInstances` reaches 0 (or on request). Same source (and hash) = in-place binary swap; any BPMN/DMN change is a new partition.
 - **Artifact delivery without a registry.** One generic image `bpmnkit-runner` (static launcher, a few MB): on boot
   it loads `/state/.bin/<sha256>` or fetches it from the control plane (`ARTIFACT_URL`, deploy token), verifies the
   hash and `exec`s it. Deploy = Machines API create/update with env; no per-process image build or pull.
@@ -181,7 +181,7 @@ InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes job
 | Build, lock hash ≠ image (after a runtime release, before the image rebuild) | 40–70 s | 33 s measured cold release + start |
 | Repeat build of unchanged source | < 1 s | dedupe on source hash |
 | First deploy of a process version | 8–15 s | app + IP + volume + machine create, runner fetch (7 MB), health |
-| In-place redeploy (same definition hash) | 3–6 s | machine update + restart |
+| In-place redeploy (same source, e.g. a toolchain rebuild) | 3–6 s | machine update + restart |
 | Cold start from scale-to-zero | 0.5–1.5 s | Fly autostart + exec (5 ms) + snapshot resume |
 | C8 call, machine running | 30–80 ms | Worker → gateway → app |
 | Edit in studio → new version running | ~25–40 s | sum of the above |
@@ -353,7 +353,7 @@ Decisions taken without asking, per the phase rules:
   no `/health`), 30 tries 2 s apart; the Fly check uses `/_bpmnkit/meta`. Machine env: `ARTIFACT_SHA/URL/TOKEN`
   (`bkd_…`, hash in `artifact_token_hash`), `BPMNKIT_STATE_DIR=/state`, `BPMNKIT_PARTITION_ID`, `PORT=8080`; 1 GB volume
   `state`; autostop/autostart, `min_machines_running: 0`. App `bk-<env>-<process>-<partition>`. A second deploy while
-  one is `creating` → 409; same artifact as active → 200 no-op. Same definition hash → in-place swap (same row,
+  one is `creating` → 409; same artifact as active → 200 no-op. Same source and definition hash → in-place swap (same row,
   machine, partition and token; `ARTIFACT_SHA` updated, version+1, `202 {inPlace:true}`; failure restores the old
   config); swaps set no `previous_id`. New partition: new row active first, then previous → `draining` with
   `previous_id`. Failure → `failed` + `error`, created Fly resources destroyed, partition burned, previous untouched.

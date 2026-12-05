@@ -90,8 +90,15 @@ async function startDeployment(
 	const current = (await activeFor(db, envName, processId))[0]
 	if (current?.artifact === build.artifact) return json(toDeploymentView(current))
 
+	// In place only for the very same BPMN/DMN source (a toolchain rebuild). The definition hash
+	// covers structure, not behaviour: a renamed message, a changed condition, timer or job type
+	// keeps it, yet resumed instances would wait on the old behaviour forever. Any source change
+	// is a new version on a new partition ("versions do not migrate").
+	const sameSource =
+		current !== undefined && (await getBuild(db, current.build_id))?.sourceHash === build.sourceHash
 	if (
 		current !== undefined &&
+		sameSource &&
 		current.definition_hash === build.definitionHash &&
 		current.fly_machine_id !== null
 	) {
