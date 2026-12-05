@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-05 — #360 review fixes: gateway token, scale to zero, deploy race
+
+Gateway no longer forwards `Authorization` (the gateway token) to process apps; the refresh loop bounds each meta read and control-plane pull (3 s) and re-reads an idle backend's meta only after it forwarded traffic there, so stopped Fly machines are not autostarted every refresh; search fan-out cuts the merged page to `page.limit`. `apps/cloud`: migration 0002 (one `creating` deployment per process, unique index) closes the concurrent-deploy race; partitions stop at 4095 (positive keys). Build agent compares its token in constant time. Runbook: B1 resolved, `BUILDER_TOKEN` required.
+
 ## 2026-12-05 — #360 merged with main; CI fixes
 
 Merged main (crates 0.9.1). `bpmnkit` facade re-exports `bpmnkit-process-rt` (`process-rt`) and `bpmnkit-c8-types` (`c8-types`); process-rt gets README and licenses; `bpmnkit-codegen-wasm` (publish = false) drops its package.json. `@bpmnkit/compile-wasm` builds with wasm-pack (`--no-pack`, no wasm-opt) instead of a separately installed wasm-bindgen CLI. Compiled showcase `run.sh` job installs wasm-pack. Changeset for the new crates.

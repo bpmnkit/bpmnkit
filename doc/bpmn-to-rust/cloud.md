@@ -293,7 +293,7 @@ InstanceDetail under profile `cloud:<env>`. A "mock worker" toggle completes job
   need `admin`; a token cannot mint scopes it does not hold.
 - **Builder protocol** (matches phase 11): the DO `POST`s multipart `bpmn`, `dmn`, `profile`, `upload_url`
   (`${PUBLIC_URL}/internal/builds/<id>/artifact`) and `upload_token` to `/build`, with the per-build token also as
-  `Authorization: Bearer` and `BUILDER_TOKEN` (optional shared secret) as `x-bpmnkit-builder-token`. The upload
+  `Authorization: Bearer` and `BUILDER_TOKEN` (required shared secret; the builder authenticates only this) as `x-bpmnkit-builder-token`. The upload
   route takes `PUT` or `POST`, with or without a trailing `/<sha256>` (verified when present). Upload tokens are
   `bkb_…`, single use, 10 min; runner tokens are `bkd_…` on `deployments.artifact_token_hash` (minted by phase 13).
 - **Dedupe:** a `queued`/`running` build with the same source hash and toolchain is returned as well (200), not

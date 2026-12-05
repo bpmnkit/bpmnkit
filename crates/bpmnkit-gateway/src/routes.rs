@@ -422,7 +422,13 @@ async fn message(
     first.map_or_else(|| unavailable("no backend answered"), into_response)
 }
 
+/// Merges each backend's page. Sort and cursors stay per backend (a merged sort would need every
+/// backend's full result); the merged page is cut to the requested `page.limit` (C8 default 100).
 async fn search(st: &State, h: &HeaderMap, pq: &str, body: Bytes) -> Response {
+    let limit = serde_json::from_slice::<Value>(&body)
+        .ok()
+        .and_then(|v| v["page"]["limit"].as_u64())
+        .unwrap_or(100) as usize;
     let all: Vec<usize> = (0..st.len()).collect();
     let mut items = vec![];
     let (mut total, mut ok) = (0u64, false);
@@ -446,6 +452,7 @@ async fn search(st: &State, h: &HeaderMap, pq: &str, body: Bytes) -> Response {
     if !ok {
         return unavailable("no backend answered the search");
     }
+    items.truncate(limit);
     json_ok(json!({ "items": items, "page": { "totalItems": total } }))
 }
 

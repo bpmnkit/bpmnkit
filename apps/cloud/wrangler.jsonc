@@ -19,7 +19,7 @@
 		"ACCESS_TEAM_DOMAIN": "",
 		"ACCESS_AUD": ""
 		// Secrets (wrangler secret put): BOOTSTRAP_TOKEN (admin bearer for the first token),
-		// BUILDER_TOKEN (optional shared secret the builder checks in addition to the build token).
+		// BUILDER_TOKEN (required: the shared secret the builder checks; without it builds get 401).
 	},
 	"d1_databases": [
 		{

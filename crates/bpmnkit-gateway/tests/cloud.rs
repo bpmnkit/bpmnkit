@@ -319,3 +319,107 @@ async fn search_routes_merge_and_definition_key_routes() {
     .await;
     assert_eq!(v["backend"], "b");
 }
+
+/// Backend that records the `authorization` it saw and counts meta reads; `meta_delay` stalls them.
+async fn recording_backend(
+    active: u64,
+    meta_delay: Duration,
+) -> (String, Arc<AtomicUsize>, Arc<Mutex<Option<String>>>) {
+    let metas = Arc::new(AtomicUsize::new(0));
+    let auth = Arc::new(Mutex::new(None));
+    let (m, a) = (metas.clone(), auth.clone());
+    let app = Router::new()
+        .route(
+            "/_bpmnkit/meta",
+            get(move || {
+                let m = m.clone();
+                async move {
+                    m.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(meta_delay).await;
+                    Json(json!({"processIds":["p"],"jobTypes":["j"],"messageNames":[],"partitionId":1,"activeInstances":active}))
+                }
+            }),
+        )
+        .route(
+            "/v2/process-instances",
+            post(move |h: HeaderMap| {
+                let a = a.clone();
+                async move {
+                    *a.lock().unwrap() = h
+                        .get(header::AUTHORIZATION)
+                        .map(|v| v.to_str().unwrap().to_string());
+                    Json(json!({"processInstanceKey":"1"}))
+                }
+            }),
+        );
+    (spawn(app).await, metas, auth)
+}
+
+#[tokio::test]
+async fn gateway_token_is_not_forwarded_to_backends() {
+    let (url, _, auth) = recording_backend(1, Duration::ZERO).await;
+    let r = app(vec![url], Some("s3cret")).await;
+    let (st, _) = call(&r, "POST", "/v2/process-instances", Some("Bearer s3cret")).await;
+    assert_eq!(st, 200);
+    assert_eq!(*auth.lock().unwrap(), None);
+}
+
+#[tokio::test]
+async fn idle_backend_meta_is_reread_only_after_traffic() {
+    let (url, metas, _) = recording_backend(0, Duration::ZERO).await;
+    let cfg = Config {
+        backends: vec![url],
+        ..Config::default()
+    };
+    let st = init(&cfg).await;
+    assert_eq!(metas.load(Ordering::SeqCst), 1);
+    st.refresh().await;
+    st.refresh().await;
+    // Reading an idle backend would autostart its stopped Fly machine.
+    assert_eq!(metas.load(Ordering::SeqCst), 1);
+    let r = router_with_token(st.clone(), None);
+    assert_eq!(call(&r, "POST", "/v2/process-instances", None).await.0, 200);
+    st.refresh().await;
+    assert_eq!(metas.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_hung_backend_does_not_stall_refresh() {
+    let (url, _, _) = recording_backend(1, Duration::from_secs(3600)).await;
+    let cfg = Config {
+        backends: vec![url],
+        ..Config::default()
+    };
+    let st = tokio::time::timeout(Duration::from_secs(10), init(&cfg))
+        .await
+        .expect("init refresh is bounded");
+    tokio::time::timeout(Duration::from_secs(10), st.refresh())
+        .await
+        .expect("refresh is bounded");
+    assert!(
+        st.meta_of(0).is_none(),
+        "an unanswered meta drops the backend from routing"
+    );
+}
+
+#[tokio::test]
+async fn search_fan_out_keeps_the_requested_page_limit() {
+    let (a, _) = stub("a", P1, Some(1)).await;
+    let (b, _) = stub("b", P2, Some(1)).await;
+    let r = app(vec![a, b], None).await;
+    let req = Request::builder()
+        .method("POST")
+        .uri("/v2/incidents/search")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"page":{"limit":1}}"#))
+        .unwrap();
+    let resp = r.oneshot(req).await.unwrap();
+    let v: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(v["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(v["page"]["totalItems"], 6);
+}

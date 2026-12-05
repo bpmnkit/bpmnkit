@@ -9,6 +9,11 @@ use hyper_util::rt::TokioExecutor;
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+/// Bounds each background `/_bpmnkit/meta` read and control-plane pull, so one backend that
+/// never answers cannot stall the refresh loop (and with it every later meta and list update).
+const REFRESH_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -36,6 +41,10 @@ pub struct Backend {
     /// so indices held across awaits remain valid.
     enabled: AtomicBool,
     pulled: bool,
+    /// Set when the gateway forwarded a request to the backend since its last meta read. An idle
+    /// backend (`activeInstances: 0`) is re-read only then: reading it through Flycast would
+    /// autostart a stopped machine every refresh and defeat scale to zero.
+    touched: AtomicBool,
 }
 
 impl Backend {
@@ -148,6 +157,7 @@ impl Backends {
             draining: AtomicBool::new(false),
             enabled: AtomicBool::new(true),
             pulled,
+            touched: AtomicBool::new(true),
         })
     }
 
@@ -204,17 +214,20 @@ impl Backends {
 
     pub async fn refresh(&self) {
         for (i, b) in self.snapshot().into_iter().enumerate() {
-            let fetched = match self
-                .send(
-                    i,
-                    Method::GET,
-                    "/_bpmnkit/meta",
-                    &HeaderMap::new(),
-                    Bytes::new(),
-                )
-                .await
-            {
-                Ok(r) if r.status.is_success() => serde_json::from_slice::<Meta>(&r.body).ok(),
+            let idle = b
+                .meta
+                .read()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|m| m.active_instances == Some(0));
+            if idle && !b.touched.load(Ordering::Relaxed) {
+                continue;
+            }
+            b.touched.store(false, Ordering::Relaxed);
+            let none = HeaderMap::new();
+            let read = self.request(i, Method::GET, "/_bpmnkit/meta", &none, Bytes::new());
+            let fetched = match tokio::time::timeout(REFRESH_TIMEOUT, read).await {
+                Ok(Ok(r)) if r.status.is_success() => serde_json::from_slice::<Meta>(&r.body).ok(),
                 _ => None,
             };
             // A backend that stops answering is dropped from routing until it returns.
@@ -235,14 +248,16 @@ impl Backends {
         let Ok(req) = req.body(Full::new(Bytes::new())) else {
             return false;
         };
-        let Ok(resp) = self.client.request(req).await else {
-            return false;
+        let fetch = async {
+            let resp = self.client.request(req).await.ok()?;
+            let (parts, body) = resp.into_parts();
+            if !parts.status.is_success() {
+                return None;
+            }
+            let body = body.collect().await.ok()?.to_bytes();
+            Some((parts, body))
         };
-        let (parts, body) = resp.into_parts();
-        if !parts.status.is_success() {
-            return false;
-        }
-        let Ok(body) = body.collect().await.map(|b| b.to_bytes()) else {
+        let Ok(Some((parts, body))) = tokio::time::timeout(REFRESH_TIMEOUT, fetch).await else {
             return false;
         };
         let Ok(list) = serde_json::from_slice::<BackendList>(&body) else {
@@ -275,7 +290,23 @@ impl Backends {
         }
     }
 
+    /// Forwards a client request; marks the backend for the next meta read.
     pub async fn send(
+        &self,
+        idx: usize,
+        method: Method,
+        path_and_query: &str,
+        headers: &HeaderMap,
+        body: Bytes,
+    ) -> Result<Reply, String> {
+        if let Some(b) = self.list.read().unwrap().get(idx) {
+            b.touched.store(true, Ordering::Relaxed);
+        }
+        self.request(idx, method, path_and_query, headers, body)
+            .await
+    }
+
+    async fn request(
         &self,
         idx: usize,
         method: Method,
@@ -288,8 +319,9 @@ impl Backends {
             self.url(idx),
             path_and_query
         ));
-        // Only what the C8 API needs; hop-by-hop and host headers must not be forwarded.
-        for name in ["content-type", "authorization", "accept"] {
+        // Only what the C8 API needs; hop-by-hop and host headers must not be forwarded, and
+        // never `authorization`: it carries the gateway token, which must not reach a process app.
+        for name in ["content-type", "accept"] {
             if let Some(v) = headers.get(name) {
                 req = req.header(name, v);
             }

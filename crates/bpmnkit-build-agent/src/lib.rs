@@ -171,7 +171,7 @@ async fn build(State(st): State<Arc<State_>>, headers: HeaderMap, body: Bytes) -
         && [bearer, secret]
             .into_iter()
             .flatten()
-            .any(|t| t == st.cfg.token);
+            .any(|t| ct_eq(t.as_bytes(), st.cfg.token.as_bytes()));
     if !authed {
         return problem(StatusCode::UNAUTHORIZED, "invalid build token");
     }
@@ -335,4 +335,22 @@ async fn run_build(
         "diagnostics": meta.get("diagnostics").cloned().unwrap_or(json!([])),
         "durationMs": started.elapsed().as_millis() as u64,
     }))
+}
+
+/// Equality whose time does not depend on where the inputs differ (the length is not secret).
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+#[cfg(test)]
+mod ct_eq_tests {
+    use super::ct_eq;
+
+    #[test]
+    fn equal_only_for_identical_bytes() {
+        assert!(ct_eq(b"secret", b"secret"));
+        assert!(!ct_eq(b"secret", b"secreT"));
+        assert!(!ct_eq(b"secret", b"secrets"));
+        assert!(!ct_eq(b"", b"x"));
+    }
 }

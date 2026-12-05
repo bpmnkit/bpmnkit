@@ -7,10 +7,9 @@ Where: `[laptop]` your shell at the repo root unless noted; `[CF dash]` Cloudfla
 
 ## 0. Known blockers (resolve before §7)
 
-- **B1 Builder auth mismatch (code).** The Worker (`apps/cloud/src/do/build-session.ts`) sends a per-build single-use
-  `bkb_` token as Bearer to `POST /build`; the builder (`crates/bpmnkit-build-agent/src/lib.rs`) accepts only its static
-  `BPMNKIT_BUILD_TOKEN`, uploads with that value, ignores `upload_token`, and never checks `BUILDER_TOKEN`. Expect
-  `builder returned HTTP 401`. Needs a code fix; not in this runbook.
+- **B1 Builder auth (resolved).** The builder checks its `BPMNKIT_BUILD_TOKEN` against the
+  `x-bpmnkit-builder-token` header, which the Worker sends from its `BUILDER_TOKEN` secret; the per-build `bkb_` token
+  is the upload credential. `BUILDER_TOKEN` is **required**: without it every build fails with `builder returned HTTP 401`.
 - **B2 Reachability (resolved).** The per-env gateway `bk-<env>-gateway` is the only public Fly app: Fly TLS
   (`https://bk-<env>-gateway.fly.dev`), and every request except `GET /actuator/health` needs `Authorization: Bearer <GATEWAY_TOKEN>`.
   Process apps stay private (Flycast). The Worker never contacts Flycast: deploy health checks and Waker polls use the gateway
@@ -46,7 +45,7 @@ Run from `apps/cloud` unless noted.
    pnpm exec wrangler secret put GATEWAY_TOKEN     # $GATEWAY_TOKEN (same value as the gateway, §4.6)
    pnpm exec wrangler secret put FLY_API_TOKEN     # org token from §4.1
    pnpm exec wrangler secret put FLY_ORG           # org slug (env.ts reads it as a secret or var)
-   pnpm exec wrangler secret put BUILDER_TOKEN     # optional; inert until B1 is fixed
+   pnpm exec wrangler secret put BUILDER_TOKEN     # $BUILD_TOKEN (required; same value as the builder, §4.2)
    ```
 5. `[laptop]` Vars, edited in `apps/cloud/wrangler.jsonc` `vars` (wrangler overwrites dashboard values that the config lists):
    - `PUBLIC_URL` = `$WORKER` (the Worker's public origin; upload URLs use it)
@@ -81,7 +80,7 @@ Run the `docker` steps from the repo root.
    fly secrets set BPMNKIT_BUILD_TOKEN=$BUILD_TOKEN --app bk-builder
    fly tokens create deploy -a bk-builder -x 720h
    ```
-   `BPMNKIT_BUILD_TOKEN` must match what the Worker sends. That is B1, so this value is provisional.
+   `BPMNKIT_BUILD_TOKEN` must equal the Worker's `BUILDER_TOKEN` secret (§2.4).
 3. `[laptop]` Builder image. The first build creates the lock hash, the second labels it:
    ```
    docker build -f tools/cloud/builder.Dockerfile -t bk-builder:tmp .
@@ -143,7 +142,7 @@ curl -s -X PUT $WORKER/envs/default -H "authorization: Bearer $BK_ADMIN" -H 'con
 
 ## 7. Smoke test
 
-1. `[curl]` Build the showcase process (expected to fail at the builder until B1 is fixed):
+1. `[curl]` Build the showcase process:
    `curl -s -X POST $WORKER/builds -H "authorization: Bearer $BK_BUILD" -F bpmn=@tools/compiled-showcase/order.bpmn -F profile=cloud`
    Poll `[curl]` `curl -s -H "authorization: Bearer $BK_BUILD" $WORKER/builds/<id>` until `succeeded` or `failed`. Logs:
    `curl -N -H "authorization: Bearer $BK_BUILD" "$WORKER/builds/<id>/logs"`.
@@ -173,4 +172,3 @@ curl -s -X PUT $WORKER/envs/default -H "authorization: Bearer $BK_ADMIN" -H 'con
 ## 10. Decisions needed from you
 
 - Domain, Access emails, Fly org and region, spend approval (cloud.md §8.1–8.3). Phase 17 spike: run or drop (§8.6).
-- B1 code fix landed before §7.

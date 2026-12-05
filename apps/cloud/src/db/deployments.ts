@@ -196,7 +196,13 @@ export async function activeIdsForEnv(db: D1Database, env: string): Promise<stri
 	return results.map((r) => r.id)
 }
 
-/** Allocates the next partition id of an environment; ids are never handed out twice (13-bit key space). */
+/**
+ * Zeebe keys are signed 64-bit with the partition id above 51 counter bits, so ids 1..4095 keep
+ * keys positive (the gateway rejects negative ones).
+ */
+export const MAX_PARTITION = 4095
+
+/** Allocates the next partition id of an environment; ids are never handed out twice. */
 export async function nextPartition(db: D1Database, env: string): Promise<number> {
 	await db.prepare("INSERT OR IGNORE INTO partition_seq (env, next) VALUES (?, 1)").bind(env).run()
 	const row = await db
@@ -204,6 +210,8 @@ export async function nextPartition(db: D1Database, env: string): Promise<number
 		.bind(env)
 		.first<{ id: number }>()
 	if (row === null) throw new Error(`no partition counter for ${env}`)
+	if (row.id > MAX_PARTITION)
+		throw new Error(`environment ${env} has used all ${MAX_PARTITION} partitions`)
 	return row.id
 }
 

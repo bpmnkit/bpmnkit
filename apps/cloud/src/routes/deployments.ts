@@ -109,7 +109,7 @@ async function startDeployment(
 		throw new HttpError(400, `unknown vm size ${vm}`)
 	}
 	const id = c.deps.id()
-	await insertDeployment(db, {
+	const row = {
 		id,
 		env: envName,
 		process_id: processId,
@@ -121,7 +121,19 @@ async function startDeployment(
 		region: opts.region ?? env.region,
 		vm_size: vm,
 		created_at: c.deps.now(),
-	})
+	}
+	try {
+		await insertDeployment(db, row)
+	} catch (err) {
+		// A concurrent deploy that also passed `hasCreating` loses here (unique index, migration 0002).
+		if (String(err).includes("UNIQUE")) {
+			throw new HttpError(
+				409,
+				`a deployment of ${processId} is already being created in ${envName}`,
+			)
+		}
+		throw err
+	}
 	try {
 		await waker(c, id).fetch("https://waker/deploy", {
 			method: "POST",
