@@ -1,7 +1,7 @@
 # Build an Executable Camunda Process — How do I build an AI Agent sub-process with tools in a BPMN Kit build script (8.10, v2)?
 
 To build an AI agent sub-process with tools in a BPMN Kit script, make an `adHocSubProcess` whose children are the tools, then apply the
-`io.camunda.connectors.agenticai.ai-agent-subprocess.v2@1` template to it. Each tool is a
+`io.camunda.connectors.agenticai.ai-agent-subprocess.v2@5` template to it. Each tool is a
 service task inside the sub-process; its `documentation` is what the model reads to decide
 when to call it. Give each tool its own template, such as HTTP JSON.
 
@@ -23,7 +23,7 @@ when to call it. Give each tool its own template, such as HTTP JSON.
 const { definitions, problems } = applyTemplates(model.build(), [
 	{
 		elementId: "AI_Agent",
-		template: "io.camunda.connectors.agenticai.ai-agent-subprocess.v2@1",
+		template: "io.camunda.connectors.agenticai.ai-agent-subprocess.v2@5",
 		values: {
 			"provider.type": "openai",
 			"provider.openai.backend.openai.apiKey": "=camunda.secrets.OPENAI_API_KEY",

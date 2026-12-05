@@ -37,7 +37,7 @@ Write a build script: `adHocSubProcess(id, cb, { toolGrid: { columns, fill } })`
 
 ```ts
 applyTemplates(model.build(), [
-  { elementId: "AI_Agent", template: "io.camunda.connectors.agenticai.ai-agent-subprocess.v2@1", values: { /* ... */ } },
+  { elementId: "AI_Agent", template: "io.camunda.connectors.agenticai.ai-agent-subprocess.v2@5", values: { /* ... */ } },
   { elementId: "SomeTool", template: "io.camunda.connectors.HttpJson.v2@18", values: { /* ... */ } },
 ])
 ```
