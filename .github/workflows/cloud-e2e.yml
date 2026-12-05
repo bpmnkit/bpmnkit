@@ -60,3 +60,13 @@ jobs:
 
       - name: Run the cloud flow
         run: tools/cloud/e2e.sh
+
+      # The builder's real path: `bpmnkit compile` to a static musl binary, as on the Fly builder
+      # (the e2e above builds for the host). The CLI is the debug build e2e.sh just made.
+      - name: Builder with the real toolchain (musl)
+        env:
+          BPMNKIT_RT_PATH: ${{ github.workspace }}/crates
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          export PATH="$GITHUB_WORKSPACE/target/debug:$PATH"
+          cargo test --locked -p bpmnkit-build-agent --features real-toolchain --test build real_toolchain

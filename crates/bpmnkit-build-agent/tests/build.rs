@@ -17,12 +17,15 @@ async fn serve(r: Router) -> String {
 async fn stub() -> (String, Arc<Mutex<Vec<Vec<u8>>>>) {
     let got = Arc::new(Mutex::new(vec![]));
     let g = got.clone();
-    let r = Router::new().route(
-        "/up",
-        put(move |b: Bytes| async move {
-            g.lock().unwrap().push(b.to_vec());
-        }),
-    );
+    let r = Router::new()
+        .route(
+            "/up",
+            put(move |b: Bytes| async move {
+                g.lock().unwrap().push(b.to_vec());
+            }),
+        )
+        // A real release binary is several MB; axum's default body limit is 2 MB.
+        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024));
     (format!("{}/up", serve(r).await), got)
 }
 
@@ -189,9 +192,10 @@ async fn idle_clock_resets_after_build() {
     assert!(st.idle_for() < std::time::Duration::from_secs(1));
 }
 
-/// Needs the rust toolchain, musl target and a built `bpmnkit`: run with `-- --ignored`.
+/// The real `bpmnkit compile` to a musl binary: needs the musl target and `bpmnkit` on PATH, so it
+/// is built only with `--features real-toolchain` (CI: cloud-e2e.yml).
+#[cfg(feature = "real-toolchain")]
 #[tokio::test]
-#[ignore]
 async fn real_toolchain() {
     let (up, got) = stub().await;
     let cfg = Config {
@@ -204,7 +208,7 @@ async fn real_toolchain() {
     let bpmn = std::fs::read_to_string("../../tools/compiled-showcase/order.bpmn").unwrap();
     let b = "B";
     let body = format!(
-        "--{b}\r\nContent-Disposition: form-data; name=\"bpmn\"\r\n\r\n{bpmn}\r\n--{b}\r\nContent-Disposition: form-data; name=\"profile\"\r\n\r\ncloud\r\n--{b}\r\nContent-Disposition: form-data; name=\"upload_url\"\r\n\r\n{up}\r\n--{b}--\r\n"
+        "--{b}\r\nContent-Disposition: form-data; name=\"bpmn\"\r\n\r\n{bpmn}\r\n--{b}\r\nContent-Disposition: form-data; name=\"profile\"\r\n\r\ncloud\r\n--{b}\r\nContent-Disposition: form-data; name=\"upload_url\"\r\n\r\n{up}\r\n--{b}\r\nContent-Disposition: form-data; name=\"upload_token\"\r\n\r\nbkb_test\r\n--{b}--\r\n"
     );
     let text = post(
         &base,

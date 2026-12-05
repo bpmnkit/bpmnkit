@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-05 — build agent: real-toolchain test runs in CI
+
+`real_toolchain` (the real `bpmnkit compile` to a musl binary through the build agent) is behind the `real-toolchain` feature instead of `#[ignore]`, and `cloud-e2e.yml` runs it. It had rotted while ignored (no `upload_token`, a 2 MB upload stub limit); both fixed.
+
 ## 2026-12-05 — #360 review round 5: in-place swap only for identical source
 
 `POST /deployments` swaps a binary in place only when the new build has the same model hash as the active one (the BPMN/DMN source minus XML comments, migration 0003 `builds.model_hash`; e.g. a toolchain rebuild), not merely the same structural definition hash: a renamed message or changed condition, timer or job type kept that hash, and resumed instances would wait on the old behaviour forever. Any other source change deploys a new partition. CI: the wasm32 target and wasm-pack are installed on every run (compile-wasm builds even when the reebe-wasm cache hits).

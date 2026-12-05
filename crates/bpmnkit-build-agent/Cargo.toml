@@ -19,5 +19,9 @@ tempfile = "3"
 tokio = { version = "1.40", features = ["rt-multi-thread", "sync", "time", "macros", "net", "process", "io-util", "signal"] }
 tokio-stream = "0.1"
 
+[features]
+# Builds the `real_toolchain` integration test (musl target and `bpmnkit` on PATH; CI: cloud-e2e.yml).
+real-toolchain = []
+
 [dev-dependencies]
 tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "net", "time"] }
