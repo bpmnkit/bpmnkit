@@ -6,7 +6,7 @@ Camunda 8's **AI Agent Sub-process** lets a process delegate a step to an LLM th
 
 ## v2: AI Agent Sub-process on Camunda 8.10
 
-- It's a **`bpmn:AdHocSubProcess`** with template `io.camunda.connectors.agenticai.ai-agent-subprocess.v2` (version `1`, alias `ai-agent-subprocess`) and job type `io.camunda.agenticai:aiagent:subprocess:2`.
+- It's a **`bpmn:AdHocSubProcess`** with template `io.camunda.connectors.agenticai.ai-agent-subprocess.v2` (version `5`, alias `ai-agent-subprocess`) and job type `io.camunda.agenticai:aiagent:subprocess:2`.
 - Build the sub-process with `adHocSubProcess(id, cb, { toolGrid: { columns, fill } })`, then call `applyTemplates(model.build(), [{ elementId, template: "io.camunda.connectors.agenticai.ai-agent-subprocess.v2@1", values }])` from `@bpmnkit/core/connectors`. It returns `{ definitions, problems }`; any problem is a failure.
 - Each **tool** is a root-node activity inside the sub-process with no incoming flow. Its element id is its name for the LLM, its `documentation` is the description the LLM reads. HTTP tools take `io.camunda.connectors.HttpJson.v2@18` through the same `applyTemplates` call.
 - Tool parameters the LLM supplies use `fromAi(toolCall.<param>, "<description>", ...)` inside the tool's template values (e.g. `queryParameters`); the first argument must reference `toolCall.<name>`.

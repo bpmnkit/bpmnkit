@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Target platform for every fixture: `modeler:executionPlatform="Camunda Cloud"`, `executionPlatformVersion` `8.10.0`.
-- Templates: `io.camunda.connectors.HttpJson.v2` version `18`; `io.camunda.connectors.agenticai.ai-agent-subprocess.v2` version `1` (both already bundled in `packages/core/src/connectors/templates/generated.ts`).
+- Templates: `io.camunda.connectors.HttpJson.v2` version `18`; `io.camunda.connectors.agenticai.ai-agent-subprocess.v2` version `5` (both already bundled in `packages/core/src/connectors/templates/generated.ts`).
 - No new runtime or dev dependencies. Dev dependencies go in the root `package.json` only.
 - Zero `tsc` errors, zero Biome findings, all existing tests pass: `pnpm turbo typecheck check test`.
 - Every change adds a line to `doc/progress.md`. Feature additions go in `doc/features.md`.
