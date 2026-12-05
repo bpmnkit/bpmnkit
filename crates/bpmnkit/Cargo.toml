@@ -35,6 +35,8 @@ bpmnkit-codegen = { path = "../bpmnkit-codegen", version = "0.9.1", optional = t
 bpmnkit-connectors = { path = "../bpmnkit-connectors", version = "0.9.1", optional = true }
 bpmnkit-connector-runtime = { path = "../bpmnkit-connector-runtime", version = "0.9.1", optional = true }
 bpmnkit-profiles = { path = "../bpmnkit-profiles", version = "0.9.1", optional = true }
+bpmnkit-process-rt = { workspace = true, optional = true }
+bpmnkit-c8-types = { workspace = true, optional = true }
 serde_json = { workspace = true }
 
 [features]
@@ -78,6 +80,10 @@ connectors = ["dep:bpmnkit-connectors"]
 connector-runtime = ["dep:bpmnkit-connector-runtime"]
 # Profile store paths and the bpmnkit → bpmnkit copy migration.
 profiles = ["dep:bpmnkit-profiles"]
+# Runtime for processes compiled to Rust by `bpmnkit compile` (tokio).
+process-rt = ["dep:bpmnkit-process-rt"]
+# Camunda 8 REST v2 request/response types and the Zeebe key layout.
+c8-types = ["dep:bpmnkit-c8-types"]
 
 [package.metadata.docs.rs]
 all-features = true

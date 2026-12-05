@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 /**
- * Builds crates/bpmnkit-codegen-wasm to wasm32 and runs wasm-bindgen (`--target web`) into src/generated.
- * Not wasm-pack: the repo's other wasm build (scripts/build-wasm.mjs) shows it adds nothing here,
- * and wasm-bindgen-cli at the crate's pinned version is enough. Skips when src/generated is newer than
- * every Rust source of the crate and its dependencies.
+ * Builds crates/bpmnkit-codegen-wasm to wasm32 with wasm-pack (`--target web`, `--no-pack`) into
+ * src/generated. wasm-pack, not a bare wasm-bindgen: CI and scripts/install-wasm-pack.sh already
+ * provide it, and it fetches the wasm-bindgen CLI matching Cargo.lock, which nothing else installs.
+ * Skips when src/generated is newer than every Rust source of the crate and its dependencies.
  *
- * Needs: `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --locked`
- * (version must equal the `wasm-bindgen` entry in Cargo.lock).
+ * Needs: `rustup target add wasm32-unknown-unknown` and wasm-pack (scripts/install-wasm-pack.sh).
  */
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs"
@@ -16,7 +15,6 @@ import { fileURLToPath } from "node:url"
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url))
 const OUT = fileURLToPath(new URL("../src/generated", import.meta.url))
 const WASM = join(OUT, "bpmnkit_codegen_wasm_bg.wasm")
-const BUILT = join(ROOT, "target/wasm32-unknown-unknown/release/bpmnkit_codegen_wasm.wasm")
 
 function newest(dir) {
 	let t = 0
@@ -59,22 +57,18 @@ function run(cmd, args) {
 	if (r.status !== 0) process.exit(r.status ?? 1)
 }
 
-run("cargo", [
-	"build",
-	"-p",
-	"bpmnkit-codegen-wasm",
-	"--target",
-	"wasm32-unknown-unknown",
-	"--release",
-	"--locked",
-])
 mkdirSync(OUT, { recursive: true })
-run("wasm-bindgen", [
+run("wasm-pack", [
+	"build",
+	"crates/bpmnkit-codegen-wasm",
+	"--release",
 	"--target",
 	"web",
+	"--no-pack",
 	"--out-dir",
 	OUT,
 	"--out-name",
 	"bpmnkit_codegen_wasm",
-	BUILT,
+	"--",
+	"--locked",
 ])
