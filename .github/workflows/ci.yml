@@ -47,6 +47,13 @@ jobs:
       - name: spec-gen
         run: node scripts/spec-gen.mjs --check
 
+      # The landing page quotes package facts generated from the manifests; a hand edit or a
+      # missed regeneration after a version bump must fail here, not on the next `build`.
+      - name: ecosystem
+        run: |
+          node scripts/generate-ecosystem.mjs
+          git diff --exit-code apps/landing/src/generated/
+
       # The recording suites resolve @bpmnkit/feel and @bpmnkit/core through dist/; nothing
       # else (the engine's wasm runner included) is needed to record.
       - name: Build feel and core
