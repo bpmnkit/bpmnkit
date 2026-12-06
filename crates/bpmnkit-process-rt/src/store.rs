@@ -241,12 +241,15 @@ impl Store for JsonFileStore {
         std::fs::create_dir_all(&self.dir)?;
         let tmp = path.with_extension("json.tmp");
         // fsync before the rename: otherwise a crash can leave a renamed but truncated snapshot,
-        // and resume would fail on it. The directory sync makes the rename itself durable.
+        // and resume would fail on it. The directory sync (unix) makes the rename itself durable.
         let mut f = std::fs::File::create(&tmp)?;
         std::io::Write::write_all(&mut f, &serde_json::to_vec(s)?)?;
         f.sync_all()?;
         std::fs::rename(&tmp, &path)?;
-        std::fs::File::open(&self.dir)?.sync_all()
+        // Windows cannot open a directory as a file; NTFS journals the rename itself.
+        #[cfg(unix)]
+        std::fs::File::open(&self.dir)?.sync_all()?;
+        Ok(())
     }
 
     fn load(&self, id: &str) -> io::Result<Option<Snapshot>> {
