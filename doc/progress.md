@@ -1,5 +1,8 @@
 # Progress
 
+## 2026-12-05 — bosun: review rounds 5 → 8
+
+`.bosun/bosun.toml` `[mode] review_rounds = 8`: large PRs (#360) used up the default five rounds while each round still found real issues.
 ## 2026-12-05 — build agent: real-toolchain test runs in CI
 
 `real_toolchain` (the real `bpmnkit compile` to a musl binary through the build agent) is behind the `real-toolchain` feature instead of `#[ignore]`, and `cloud-e2e.yml` runs it. It had rotted while ignored (no `upload_token`, a 2 MB upload stub limit); both fixed.
