@@ -11,6 +11,15 @@ use crate::vars::Vars;
 
 pub(super) const TENANT: &str = "<default>";
 
+/// Upper bound for client-given durations (job timeout, long-poll wait, message TTL): 30 days.
+/// Larger values would overflow `Instant + Duration` and the epoch-ms deadline.
+const MAX_DURATION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+/// A client-given millisecond count, clamped to `0..=MAX_DURATION_MS`.
+pub(super) fn bounded_ms(ms: i64) -> u64 {
+    ms.clamp(0, MAX_DURATION_MS) as u64
+}
+
 /// Every error of the API is an RFC 9457 `ProblemDetail`.
 #[derive(Debug)]
 pub(super) struct ApiError(pub ProblemDetail);

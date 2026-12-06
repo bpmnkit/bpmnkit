@@ -13,7 +13,7 @@ use bpmnkit_c8_types::jobs::{
 };
 use serde_json::{Map, Value};
 
-use super::util::{bad_request, body, not_found, parse_key, vars_of, Res, TENANT};
+use super::util::{bad_request, body, bounded_ms, not_found, parse_key, vars_of, Res, TENANT};
 use crate::api::Process;
 use crate::engine::{Activation, Engine};
 
@@ -69,13 +69,13 @@ pub(super) async fn activate<P: Process>(
     }
     let wait = Duration::from_millis(
         req.request_timeout
-            .map_or(DEFAULT_REQUEST_TIMEOUT_MS, |t| t.max(0) as u64),
+            .map_or(DEFAULT_REQUEST_TIMEOUT_MS, bounded_ms),
     );
     let jobs = e
         .activate(
             &req.job_type,
             req.max_jobs_to_activate as usize,
-            Duration::from_millis(req.timeout as u64),
+            Duration::from_millis(bounded_ms(req.timeout)),
             req.worker.as_deref().unwrap_or_default(),
             wait,
         )

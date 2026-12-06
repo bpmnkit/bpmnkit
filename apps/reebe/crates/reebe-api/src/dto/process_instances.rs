@@ -18,18 +18,16 @@ impl ProcessInstanceFilterExt for ProcessInstanceFilter {
 pub fn process_instance_dto_from(
     pi: reebe_db::state::process_instances::ProcessInstance,
 ) -> ProcessInstanceDto {
-    {
-        ProcessInstanceDto {
-            process_instance_key: pi.key.to_string(),
-            process_definition_key: pi.process_definition_key.to_string(),
-            process_definition_id: pi.bpmn_process_id.clone(),
-            bpmn_process_id: pi.bpmn_process_id,
-            version: pi.version,
-            state: pi.state,
-            start_date: pi.start_date.to_rfc3339(),
-            end_date: pi.end_date.map(|d| d.to_rfc3339()),
-            tenant_id: pi.tenant_id,
-        }
+    ProcessInstanceDto {
+        process_instance_key: pi.key.to_string(),
+        process_definition_key: pi.process_definition_key.to_string(),
+        process_definition_id: pi.bpmn_process_id.clone(),
+        bpmn_process_id: pi.bpmn_process_id,
+        version: pi.version,
+        state: pi.state,
+        start_date: pi.start_date.to_rfc3339(),
+        end_date: pi.end_date.map(|d| d.to_rfc3339()),
+        tenant_id: pi.tenant_id,
     }
 }
 

@@ -301,3 +301,27 @@ async fn external_outside_an_engine_fails() {
         other => panic!("{other:?}"),
     }
 }
+
+#[tokio::test]
+async fn huge_timeouts_are_clamped_not_overflowed() {
+    // i64::MAX ms used to overflow the deadline (a debug panic after the job left the queue).
+    let app = router(Arc::new(Svc), None);
+    let key = create(&app, "svc", json!({})).await;
+    let job = eventually("a job", || async {
+        let mut jobs = activate(&app, i64::MAX as u64, 0).await;
+        (!jobs.is_empty()).then(|| jobs.remove(0))
+    })
+    .await;
+    let uri = format!("/v2/jobs/{}/completion", job["jobKey"].as_str().unwrap());
+    let (s, _) = call(&app, "POST", &uri, json!({})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    wait_state(&app, &key, "COMPLETED").await;
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/v2/messages/publication",
+        json!({"name": "m", "correlationKey": "k", "timeToLive": i64::MAX}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+}

@@ -83,7 +83,7 @@ CREATE TABLE tokens (
 	revoked_at INTEGER
 );
 
--- Next partition id per environment. Destroyed partitions are never reused (13-bit key space).
+-- Next partition id per environment. Destroyed partitions are never reused (ids stop at 4095: keys are signed 64-bit with 51 counter bits).
 CREATE TABLE partition_seq (
 	env TEXT PRIMARY KEY REFERENCES envs (name),
 	next INTEGER NOT NULL DEFAULT 1

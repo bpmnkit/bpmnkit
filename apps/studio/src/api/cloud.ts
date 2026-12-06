@@ -24,7 +24,7 @@ export interface Build {
 	processIds?: string[]
 	jobTypes?: string[]
 	diagnostics?: Diagnostic[]
-	startedAt?: string
+	startedAt?: number // epoch ms
 	durationMs?: number
 }
 
@@ -38,7 +38,7 @@ export interface Deployment {
 	status: DeploymentStatus
 	machineState?: string
 	activeInstances?: number
-	nextTimerAt?: string | null
+	nextTimerAt?: number | null // epoch ms
 	url?: string
 }
 

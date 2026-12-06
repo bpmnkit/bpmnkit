@@ -10,7 +10,7 @@ use bpmnkit_c8_types::messages::{
     PublishMessageResponse,
 };
 
-use super::util::{body, not_found, vars_of, Res, TENANT};
+use super::util::{body, bounded_ms, not_found, vars_of, Res, TENANT};
 use crate::api::Process;
 use crate::engine::Engine;
 
@@ -24,7 +24,7 @@ pub(super) async fn publish<P: Process>(
         .publish(
             &req.message_name,
             req.correlation_key.as_deref(),
-            req.time_to_live.unwrap_or(0),
+            bounded_ms(req.time_to_live.unwrap_or(0)) as i64,
             vars,
         )
         .await;

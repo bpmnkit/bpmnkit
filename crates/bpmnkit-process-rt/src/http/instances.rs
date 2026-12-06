@@ -13,7 +13,7 @@ use bpmnkit_c8_types::process_instances::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::util::{body, iso, not_found, parse_key, problem, vars_of, Res, TENANT};
+use super::util::{body, bounded_ms, iso, not_found, parse_key, problem, vars_of, Res, TENANT};
 use crate::api::Process;
 use crate::engine::{CancelError, Engine, State as InstState, View};
 
@@ -64,7 +64,7 @@ pub(super) async fn create<P: Process>(
             extra
                 .request_timeout
                 .filter(|t| *t > 0)
-                .map_or(10_000, |t| t as u64),
+                .map_or(10_000, bounded_ms),
         );
         let Some(mut rx) = e.watch(key) else {
             return Err(not_found("instance vanished"));

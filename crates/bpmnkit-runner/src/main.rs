@@ -18,7 +18,10 @@ async fn main() {
         }
     };
     let mut cmd = Command::new(&bin);
-    cmd.arg("serve").args(std::env::args().skip(1));
+    // The download credential is the runner's alone; the process app never needs it.
+    cmd.arg("serve")
+        .args(std::env::args().skip(1))
+        .env_remove("ARTIFACT_TOKEN");
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
