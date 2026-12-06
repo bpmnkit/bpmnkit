@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-05 — bosun: review rounds 5 → 8
+
+`.bosun/bosun.toml` `[mode] review_rounds = 8`: large PRs (#360) used up the default five rounds while each round still found real issues.
+
 ## 2026-12-04 — feel: stable timing in the long-`for` linearity test
 
 Test only. The 5k baseline ran ~2 ms, so CI jitter flaked it (124 ms vs 96 ms limit). Now 10k (best of 5) vs 100k, limit 30x with a 2 ms floor: linear is ~10x, the quadratic `partial` copy ~100x (measured 14 s vs 0.6 s limit, so it still fails).
