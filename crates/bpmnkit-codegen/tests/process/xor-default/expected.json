@@ -1,0 +1,7 @@
+{
+	"status": "completed",
+	"trace": ["s", "x", "a", "e"],
+	"vars": {
+		"amount": 150
+	}
+}

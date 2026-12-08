@@ -1,0 +1,2 @@
+# Payment | id=payment camunda=8.10
+start[start Payment requested] > receipt[service Send receipt | job=send-receipt] > done[end Payment done]

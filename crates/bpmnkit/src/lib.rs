@@ -33,6 +33,8 @@ pub use bpmnkit_worker as worker;
 #[cfg(feature = "xml")]
 pub use bpmnkit_xml as xml;
 
+#[cfg(feature = "c8-types")]
+pub use bpmnkit_c8_types as c8_types;
 #[cfg(feature = "codegen")]
 pub use bpmnkit_codegen as codegen;
 #[cfg(feature = "connector-runtime")]
@@ -41,6 +43,8 @@ pub use bpmnkit_connector_runtime as connector_runtime;
 pub use bpmnkit_connectors as connectors;
 #[cfg(feature = "jobspec")]
 pub use bpmnkit_jobspec as jobspec;
+#[cfg(feature = "process-rt")]
+pub use bpmnkit_process_rt as process_rt;
 #[cfg(feature = "profiles")]
 pub use bpmnkit_profiles as profiles;
 

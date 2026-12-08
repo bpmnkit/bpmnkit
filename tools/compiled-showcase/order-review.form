@@ -1,0 +1,20 @@
+{
+  "executionPlatform": "Camunda Cloud",
+  "executionPlatformVersion": "8.10.0",
+  "schemaVersion": 16,
+  "id": "order-review",
+  "components": [
+    {
+      "text": "## Review order",
+      "type": "text",
+      "id": "Field_title"
+    },
+    {
+      "label": "Done",
+      "type": "checkbox",
+      "id": "Field_done",
+      "key": "reviewDone"
+    }
+  ],
+  "type": "default"
+}

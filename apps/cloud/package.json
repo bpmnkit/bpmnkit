@@ -1,0 +1,12 @@
+{
+	"name": "@bpmnkit/cloud",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"typecheck": "tsc -p tsconfig.json --noEmit",
+		"check": "biome check .",
+		"test": "vitest run",
+		"dev": "wrangler dev --local"
+	}
+}

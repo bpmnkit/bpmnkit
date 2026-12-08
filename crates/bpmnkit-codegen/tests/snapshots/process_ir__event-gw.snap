@@ -1,0 +1,20 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"event-gw\")"
+---
+process p name=Some("P") messages=["payment"] decisions=[]
+  scope 0 parent=None owner=None start=[0]
+  start n0 None
+  n0 s scope=0 Pass
+    -> n1 cond=None default=false
+  n1 g scope=0 EventGw
+    -> n2 cond=None default=false
+    -> n3 cond=None default=false
+  n2 t scope=0 CatchTimer(Duration(ExprId(0)))
+    -> n4 cond=None default=false
+  n3 m scope=0 CatchMessage { name: "payment", key: Some(ExprId(1)) }
+    -> n5 cond=None default=false
+  n4 e1 scope=0 End
+  n5 e2 scope=0 End
+  e0 lit "PT1H"
+  e1 feel "orderId"

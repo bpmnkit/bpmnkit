@@ -1,0 +1,17 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"script-rule\")"
+---
+process p name=Some("P") messages=[] decisions=["approve"]
+  scope 0 parent=None owner=None start=[0]
+  start n0 None
+  n0 s scope=0 Pass
+    -> n1 cond=None default=false
+  n1 calc scope=0 Script { expr: ExprId(0), result: "sum" }
+    -> n2 cond=None default=false
+  n2 rule scope=0 Decision { decision_id: "approve", result: "verdict" }
+    -> n3 cond=None default=false
+  n3 notify scope=0 Throw { ty: "mail", retries: None, headers: [] }
+    -> n4 cond=None default=false
+  n4 e scope=0 Terminate
+  e0 feel "a + b"

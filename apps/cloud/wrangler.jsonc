@@ -1,0 +1,44 @@
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	"name": "bpmnkit-cloud",
+	"main": "src/worker.ts",
+	"compatibility_date": "2026-07-01",
+	"observability": { "enabled": true },
+	"vars": {
+		// Public origin of this Worker; the builder uploads to `${PUBLIC_URL}/internal/...`.
+		"PUBLIC_URL": "http://localhost:8787",
+		// Only origin allowed by CORS (studio).
+		"CORS_ORIGIN": "http://localhost:5173",
+		// Fallback when the BUILDER service binding is absent (the Fly builder app, via Fly proxy).
+		"BUILDER_URL": "http://localhost:8790",
+		// Builder image lock hash; part of the build dedupe key.
+		"TOOLCHAIN": "dev",
+		// Image of process machines (generic launcher; the artifact is downloaded at boot).
+		"RUNNER_IMAGE": "registry.fly.io/bk-runner:latest",
+		// Cloudflare Access. Unset = Access JWTs are not accepted (API tokens only).
+		"ACCESS_TEAM_DOMAIN": "",
+		"ACCESS_AUD": ""
+		// Secrets (wrangler secret put): BOOTSTRAP_TOKEN (admin bearer for the first token),
+		// BUILDER_TOKEN (required: the shared secret the builder checks; without it builds get 401).
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "bpmnkit-cloud",
+			// Placeholder; replaced after `wrangler d1 create bpmnkit-cloud` (not done: phase 16).
+			"database_id": "00000000-0000-0000-0000-000000000000",
+			"migrations_dir": "migrations"
+		}
+	],
+	"r2_buckets": [{ "binding": "BUCKET", "bucket_name": "bpmnkit-cloud" }],
+	"durable_objects": {
+		"bindings": [
+			{ "name": "BUILD_SESSION", "class_name": "BuildSession" },
+			{ "name": "WAKER", "class_name": "Waker" }
+		]
+	},
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["BuildSession"] },
+		{ "tag": "v2", "new_sqlite_classes": ["Waker"] }
+	]
+}

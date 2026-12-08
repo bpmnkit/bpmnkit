@@ -1096,3 +1096,11 @@ not code.
 - [x] M3-lite: ed25519 signing, directory registry, host hot-loads `CURRENT`
 - [ ] OCI distribution; KMS or Sigstore signing keys
 - [ ] M4: Slack agent tool (generate, fix loop, manifest approval, deploy)
+
+## BPMN → Rust (`doc/bpmn-to-rust/plan.md`)
+
+- [x] Phase 8: external-job stubs, `compile --image`, `bpmnkit-c8-types::key`
+- [x] Phase 8: `tools/compiled-showcase` (`run.sh`, compose with gateway, `fly.toml`), CI workflow, "Deploy a compiled process" guide
+- [x] Cloud phase 16: local end-to-end emulation (`tools/cloud/e2e.sh`, fake Fly, CI job) and the real-setup runbook (`doc/bpmn-to-rust/cloud-runbook.md`)
+- [ ] Cloud: public TLS path between the Worker, gateway and runners (Flycast is private; see runbook §0)
+- [ ] BPMN content-hash check on `POST /v2/deployments`

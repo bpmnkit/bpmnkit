@@ -1,0 +1,6 @@
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="d" name="d" namespace="n"><decision id="approve"><decisionTable id="tt" hitPolicy="FIRST">
+<input id="i"><inputExpression id="ie" typeRef="number"><text>sum</text></inputExpression></input>
+<output id="o" name="verdict" typeRef="string"/>
+<rule id="r1"><inputEntry id="r1i"><text>&gt; 10</text></inputEntry><outputEntry id="r1o"><text>"approved"</text></outputEntry></rule>
+<rule id="r2"><inputEntry id="r2i"><text></text></inputEntry><outputEntry id="r2o"><text>"rejected"</text></outputEntry></rule>
+</decisionTable></decision></definitions>

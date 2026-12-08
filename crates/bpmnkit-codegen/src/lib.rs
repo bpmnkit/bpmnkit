@@ -10,6 +10,7 @@ use bpmnkit_jobspec::{Decision, JobSpec, WorkerProject};
 pub mod java;
 pub mod lock;
 mod names;
+pub mod process;
 pub mod rust;
 pub mod template;
 pub mod write;

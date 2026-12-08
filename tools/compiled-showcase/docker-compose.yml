@@ -1,0 +1,56 @@
+# order + payment as two compiled apps behind one C8 endpoint (bpmnkit-gateway).
+#   docker compose -f tools/compiled-showcase/docker-compose.yml up --build --exit-code-from check
+# Each app has its own partition id: the gateway routes /{key}/... by the partition bits of the key.
+name: compiled-showcase
+
+services:
+  order:
+    build:
+      context: ../..
+      dockerfile: tools/compiled-showcase/Dockerfile
+      target: app
+      args: { BPMN: order.bpmn, PROCESS: order }
+    environment: { BPMNKIT_PARTITION_ID: "1" }
+    volumes: ["order-state:/state"]
+
+  payment:
+    build:
+      context: ../..
+      dockerfile: tools/compiled-showcase/Dockerfile
+      target: app
+      args: { BPMN: payment.bpmn, PROCESS: payment }
+    environment: { BPMNKIT_PARTITION_ID: "2" }
+    volumes: ["payment-state:/state"]
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: tools/compiled-showcase/Dockerfile
+      target: gateway
+    environment:
+      BPMNKIT_BACKENDS: http://order:8080,http://payment:8080
+    depends_on: [order, payment]
+    ports: ["8080:8080"]
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: tools/compiled-showcase/Dockerfile
+      target: node
+    command: ["node", "worker.mjs"]
+    environment: { ZEEBE_ADDRESS: "http://gateway:8080" }
+    depends_on: [gateway]
+
+  # Plays the client: starts instances, publishes the message, completes the user task, asserts.
+  check:
+    build:
+      context: ../..
+      dockerfile: tools/compiled-showcase/Dockerfile
+      target: node
+    command: ["node", "check.mjs"]
+    environment: { GATEWAY: "http://gateway:8080" }
+    depends_on: [gateway, worker]
+
+volumes:
+  order-state:
+  payment-state:

@@ -1,0 +1,14 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"usertask-output\")"
+---
+process p name=Some("P") messages=[] decisions=[]
+  scope 0 parent=None owner=None start=[0]
+  start n0 None
+  n0 s scope=0 Pass
+    -> n1 cond=None default=false
+  n1 ut scope=0 UserTask { form: None, assignee: None, candidate_groups: None, candidate_users: None }
+    -> n2 cond=None default=false
+    out e0 -> doubled
+  n2 e scope=0 End
+  e0 feel "amount * 2"
