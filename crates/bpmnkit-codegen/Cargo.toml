@@ -18,8 +18,8 @@ exclude = ["tests/", "benches/"]
 [dependencies]
 bpmnkit-bpmn = { workspace = true }
 # Parse-check only: every FEEL expression in the BPMN is validated at lowering time.
-bpmnkit-feel = { path = "../bpmnkit-feel", version = "0.9.1", default-features = false }
-bpmnkit-jobspec = { path = "../bpmnkit-jobspec", version = "0.9.1" }
+bpmnkit-feel = { path = "../bpmnkit-feel", version = "0.10.0", default-features = false }
+bpmnkit-jobspec = { path = "../bpmnkit-jobspec", version = "0.10.0" }
 # Generated Rust is parsed and pretty-printed, so it is rustfmt-stable and syntactically valid.
 prettyplease = "0.2"
 syn = { version = "2", default-features = false, features = ["full", "parsing", "printing", "clone-impls"] }
