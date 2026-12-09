@@ -112,6 +112,33 @@ export const LINT_CSS = `
 .bpmnkit-lint-count[data-severity="info"] {
   color: var(--bpmnkit-chrome-accent);
 }
+.bpmnkit-lint-popover {
+  position: absolute;
+  top: 44px;
+  left: 12px;
+  z-index: 11;
+  max-width: 420px;
+  max-height: 50%;
+  overflow: auto;
+  background: var(--bpmnkit-chrome-bg, #fff);
+  border: 1px solid var(--bpmnkit-chrome-line);
+  font: 12px var(--bpmnkit-font-mono, monospace);
+}
+.bpmnkit-lint-popover[hidden] { display: none; }
+.bpmnkit-lint-problem {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--bpmnkit-chrome-line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.bpmnkit-lint-problem:hover:not(:disabled) { background: var(--bpmnkit-chrome-hover, rgba(0,0,0,.06)); }
+.bpmnkit-lint-problem:disabled { opacity: .5; cursor: default; }
 .bpmnkit-lint-clean {
   color: var(--bpmnkit-success, #16a34a);
 }
