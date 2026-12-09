@@ -907,7 +907,9 @@ export function ModelDetail() {
 		const tokenHighlight = createTokenHighlightPlugin()
 		// Static analysis on the canvas: a marker per offending element and a
 		// control that counts them and steps through them.
-		const lint = createLintPlugin()
+		const lint = createLintPlugin({
+			onSelect: (id) => editorRef.current?.setSelection([id]),
+		})
 		// Keyboard traversal along sequence flows.
 		const flowNavigation = createFlowNavigationPlugin()
 		// Go-to-reference. The plugin reads what an element points at; this port

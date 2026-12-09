@@ -1,7 +1,12 @@
 # Progress
 
-- 2026-12-09 — lint chip opens a problems popover (severity, message, element name); click selects/scrolls; F8 / Shift+F8 step (ux-F7). `onSelect` hook for hosts.
-- 2026-12-09: studio runtime lists (instances, incidents, tasks, decisions): "Load more" server-side paging (`page.limit` grows by 50); search, state filter and limit kept in URL query (dx-F6, dx-F7).
+## 2026-12-09 — lint chip opens a problems popover
+
+lint chip opens a problems popover (severity, message, element name); click selects/scrolls; F8 / Shift+F8 step (ux-F7). `onSelect` hook for hosts.
+
+## 2026-12-09 — runtime lists
+
+runtime lists (instances, incidents, tasks, decisions): "Load more" server-side paging (`page.limit` grows by 50); search, state filter and limit kept in URL query (dx-F6, dx-F7).
 
 ## 2026-12-09 — improvement study (3 rounds) and plan
 
