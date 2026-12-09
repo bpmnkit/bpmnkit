@@ -1,7 +1,7 @@
 use crate::app::ApiState;
 use crate::dto::jobs::{
-    ActivateJobsRequest, ActivateJobsResponse, ActivatedJob, CompleteJobRequest, FailJobRequest,
-    JobDto, SearchJobsRequest, ThrowErrorRequest,
+    activated_job_from, job_dto_from, ActivateJobsRequest, ActivateJobsResponse, ActivatedJob,
+    CompleteJobRequest, FailJobRequest, JobDto, SearchJobsRequest, ThrowErrorRequest,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::pagination::PageResponse;
@@ -33,7 +33,7 @@ pub async fn activate_jobs(
     .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
     if !jobs.is_empty() || request_timeout == 0 {
-        let activated: Vec<ActivatedJob> = jobs.into_iter().map(Into::into).collect();
+        let activated: Vec<ActivatedJob> = jobs.into_iter().map(activated_job_from).collect();
         return Ok(Json(ActivateJobsResponse { jobs: activated }));
     }
 
@@ -56,7 +56,7 @@ pub async fn activate_jobs(
     .await
     .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
-    let activated: Vec<ActivatedJob> = jobs.into_iter().map(Into::into).collect();
+    let activated: Vec<ActivatedJob> = jobs.into_iter().map(activated_job_from).collect();
     Ok(Json(ActivateJobsResponse { jobs: activated }))
 }
 
@@ -78,7 +78,7 @@ pub async fn get_job(
             key: key.clone(),
         })?;
 
-    Ok(Json(JobDto::from(job)))
+    Ok(Json(job_dto_from(job)))
 }
 
 pub async fn search_jobs(
@@ -111,7 +111,7 @@ pub async fn search_jobs(
 
     let first_key = jobs.first().map(|j| j.key);
     let last_key = jobs.last().map(|j| j.key);
-    let dtos: Vec<JobDto> = jobs.into_iter().map(Into::into).collect();
+    let dtos: Vec<JobDto> = jobs.into_iter().map(job_dto_from).collect();
 
     Ok(Json(PageResponse::new(dtos, first_key, last_key)))
 }

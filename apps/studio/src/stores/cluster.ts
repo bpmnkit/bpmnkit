@@ -1,6 +1,8 @@
 import { create } from "zustand"
+import { cloudProfileName } from "../api/cloud.js"
 import { queryClient } from "../api/queryClient.js"
 import { initWasmEngine, setSimulationMode as setWasmSimulationMode } from "../api/wasm-adapter.js"
+import { useCloudStore } from "./cloud.js"
 
 const PROFILE_KEY = "bpmnkit-studio-profile"
 const PROXY_KEY = "bpmnkit-studio-proxy"
@@ -72,7 +74,11 @@ export const useClusterStore = create<ClusterState>()((set, get) => ({
 			// proxy down — that's ok, wasm still works
 		}
 
-		const allProfiles = [...proxyProfiles, WASM_PROFILE]
+		const cloud = useCloudStore.getState()
+		const cloudProfiles: Profile[] = cloud.endpoint
+			? [{ name: cloudProfileName(cloud.env), apiType: "cloud", description: "BPMN Kit cloud" }]
+			: []
+		const allProfiles = [...proxyProfiles, ...cloudProfiles, WASM_PROFILE]
 
 		// If the wasm profile is active, also initialise the engine.
 		if (current === WASM_PROFILE.name) {
@@ -97,7 +103,7 @@ export const useClusterStore = create<ClusterState>()((set, get) => ({
 		}
 		set({
 			profiles: allProfiles,
-			status: proxyOk ? "connected" : "offline",
+			status: proxyOk || effective?.startsWith("cloud:") ? "connected" : "offline",
 			activeProfile: effective,
 		})
 	},

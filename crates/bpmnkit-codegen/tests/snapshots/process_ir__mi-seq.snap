@@ -1,0 +1,14 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"mi-seq\")"
+---
+process p name=Some("P") messages=[] decisions=[]
+  scope 0 parent=None owner=None start=[0]
+  start n0 None
+  n0 s scope=0 Pass
+    -> n1 cond=None default=false
+  n1 t scope=0 Job { ty: "each", retries: None, headers: [] }
+    -> n2 cond=None default=false
+    mi Mi { sequential: true, input_collection: ExprId(0), input_element: Some("item"), output_collection: None, output_element: None, completion: None }
+  n2 e scope=0 End
+  e0 feel "items"

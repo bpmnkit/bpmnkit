@@ -1,0 +1,8 @@
+{
+	"status": "completed",
+	"trace": ["s", "t", "ok"],
+	"vars": {
+		"code": "",
+		"done": true
+	}
+}

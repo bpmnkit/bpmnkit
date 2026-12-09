@@ -1,0 +1,23 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"mixed-gateway\")"
+---
+process p name=Some("P") messages=[] decisions=[]
+  scope 0 parent=None owner=None start=[0, 1]
+  start n0 None
+  start n1 None
+  n0 s1 scope=0 Pass
+    -> n2 cond=None default=false
+  n1 s2 scope=0 Pass
+    -> n2 cond=None default=false
+  n2 g scope=0 AndJoin { arity: 2 }
+    -> n3 cond=None default=false
+  n3 g#fork scope=0 AndFork
+    -> n4 cond=None default=false
+    -> n5 cond=None default=false
+  n4 a scope=0 Pass
+    -> n6 cond=None default=false
+  n5 b scope=0 Pass
+    -> n7 cond=None default=false
+  n6 e1 scope=0 End
+  n7 e2 scope=0 End

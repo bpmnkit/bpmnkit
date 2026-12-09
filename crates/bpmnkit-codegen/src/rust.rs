@@ -39,7 +39,7 @@ const KEYWORDS: &[&str] = &[
 ];
 
 /// `snake_case` identifier that is not a keyword.
-fn ident(s: &str) -> String {
+pub(crate) fn ident(s: &str) -> String {
     let mut n = upper_snake(s).to_ascii_lowercase();
     if KEYWORDS.contains(&n.as_str()) {
         n.push('_');

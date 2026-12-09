@@ -1,0 +1,11 @@
+{
+	"status": "terminated",
+	"trace": ["s", "calc", "rule", "notify", "e"],
+	"vars": {
+		"a": 4,
+		"b": 9,
+		"mailed": "approved",
+		"sum": 13,
+		"verdict": "approved"
+	}
+}

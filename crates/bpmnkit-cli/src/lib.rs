@@ -1,6 +1,8 @@
 //! `bpmnkit` (alias `casen`): a few native commands, `bpmnkit-<name>` subprocess plugins, and a
 //! fallback to the legacy Node CLI for everything not ported yet.
 
+mod artifact;
+mod compile;
 mod connector;
 mod legacy;
 mod native;
@@ -29,6 +31,7 @@ const NATIVE: &[&str] = &[
     "render",
     "convert",
     "worker",
+    "compile",
     "connector",
 ];
 
@@ -62,6 +65,8 @@ enum Cmd {
     Render(native::RenderArgs),
     /// Convert Camunda 7 models to Camunda 8 and report what needs manual work
     Convert(native::ConvertArgs),
+    /// Compile a BPMN process to a standalone Rust crate
+    Compile(compile::CompileArgs),
     /// Connector templates: generate from OpenAPI, bind to a BPMN element
     Connector {
         #[command(subcommand)]
@@ -211,6 +216,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             0
         }
         Cmd::Worker { action } => worker::run(action, &roots),
+        Cmd::Compile(args) => compile::run(&args),
         Cmd::Installation {
             action: SelfAction::Update,
         } => selfupdate::run(),

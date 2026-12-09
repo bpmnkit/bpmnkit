@@ -1,0 +1,31 @@
+[package]
+name = "bpmnkit-process-rt"
+description = "Tiny runtime for BPMN processes compiled to Rust by `bpmnkit compile`: token scheduler, scopes, joins, timers, messages, boundaries, multi-instance and snapshots. Not an engine: it has no process model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["bpmn", "workflow", "camunda", "runtime", "codegen"]
+categories = ["asynchronous", "development-tools"]
+exclude = ["tests/", "package.json"]
+
+[dependencies]
+bpmnkit-feel = { path = "../bpmnkit-feel", version = "0.9.1" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { version = "1.40", features = ["rt", "sync", "time", "macros"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"], optional = true }
+bpmnkit-c8-types = { workspace = true, optional = true }
+
+[features]
+# `serve`: the process behind a Camunda 8 REST v2 subset (`http::router`, `http::serve`, `Engine`).
+http = ["dep:axum", "dep:bpmnkit-c8-types", "tokio/net"]
+
+[dev-dependencies]
+tokio = { version = "1.40", features = ["rt", "rt-multi-thread", "macros", "test-util", "net"] }
+bpmnkit-worker = { path = "../bpmnkit-worker", version = "0.9.1" }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

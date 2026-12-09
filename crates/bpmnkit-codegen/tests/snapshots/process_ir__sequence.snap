@@ -1,0 +1,20 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"sequence\")"
+---
+process p name=Some("P") messages=[] decisions=[]
+  scope 0 parent=None owner=None start=[0]
+  start n0 None
+  n0 s scope=0 Pass
+    -> n1 cond=None default=false
+  n1 work scope=0 Job { ty: "do-work", retries: Some("3"), headers: [("k", "v")] }
+    -> n2 cond=None default=false
+    in e0 -> id
+    in e1 -> mode
+    out e2 -> out
+  n2 manual scope=0 Pass
+    -> n3 cond=None default=false
+  n3 e scope=0 End
+  e0 feel "order.id"
+  e1 lit "static"
+  e2 feel "result"

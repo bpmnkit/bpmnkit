@@ -1,0 +1,15 @@
+---
+source: crates/bpmnkit-codegen/tests/process_ir.rs
+expression: "run(\"message-catch\")"
+---
+process p name=Some("P") messages=["payment", "start-msg"] decisions=[]
+  scope 0 parent=None owner=None start=[0]
+  start n0 Message { name: "start-msg" }
+  n0 s scope=0 Pass
+    -> n1 cond=None default=false
+  n1 pay scope=0 CatchMessage { name: "payment", key: Some(ExprId(0)) }
+    -> n2 cond=None default=false
+  n2 recv scope=0 CatchMessage { name: "payment", key: Some(ExprId(0)) }
+    -> n3 cond=None default=false
+  n3 e scope=0 End
+  e0 feel "orderId"

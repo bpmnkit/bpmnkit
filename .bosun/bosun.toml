@@ -22,3 +22,7 @@ mode = "subagent"
 # Who may approve (spec §8); the pinned release must know this value.
 policy = "autonomous"
 
+
+[mode]
+# Review rounds before bosun asks the owner (default 5); large PRs such as #360 needed more.
+review_rounds = 8
