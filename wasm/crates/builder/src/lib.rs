@@ -12,8 +12,8 @@ pub use auth::Tokens;
 pub use rate::{RateConfig, RateLimiter};
 pub use sandbox::{detect, Caps, Isolation, SandboxExecutor};
 pub use service::{
-    router, sign_entry, warm, BuildEvent, BuildState, BuildStatus, Builder, Config, Published,
-    Submitted,
+    router, sign_entry, warm, warming_router, BuildEvent, BuildState, BuildStatus, Builder, Config,
+    Published, Submitted,
 };
 
 /// `n` bytes from the OS CSPRNG.

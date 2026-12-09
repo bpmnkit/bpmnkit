@@ -363,6 +363,24 @@ pub fn router(b: Arc<Builder>) -> Router {
         .with_state(b)
 }
 
+/// Served while `--warm` runs: `/healthz` answers so the platform's health check (Fly caps the
+/// grace period at a minute) passes during a cold warm-up of several minutes; build endpoints
+/// answer 503 until the real router takes over the listener.
+pub fn warming_router() -> Router {
+    Router::new()
+        .route(
+            "/healthz",
+            get(|| async { concat!("warming ", env!("CARGO_PKG_VERSION")) }),
+        )
+        .fallback(|| async {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                [(header::RETRY_AFTER, "30")],
+                "warming the dependency set, retry shortly",
+            )
+        })
+}
+
 fn joined(e: tokio::task::JoinError) -> ApiError {
     error(
         StatusCode::INTERNAL_SERVER_ERROR,

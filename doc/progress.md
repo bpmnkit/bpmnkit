@@ -1,5 +1,14 @@
 # Progress
 
+## 2026-12-09 — Fly appliance: health check during warm-up, build context
+
+First live `deploy.sh` failed: the builder ran `--warm` (minutes on a cold volume) before binding,
+so Fly's `/healthz` check timed out, and `fly deploy` uploaded the whole repo (5.4 GB) because
+flyctl reads only `<context>/.dockerignore`. The builder now binds first and serves
+`warming_router` (`/healthz` → `warming <version>`, builds 503 + `Retry-After`) until the warm-up
+is done; `deploy.sh` passes `--ignorefile`; `smoke.sh` waits for `ok <version>`
+(`SMOKE_WARM_TIMEOUT`); README explains `fly proxy`'s "host was not found in DNS" (machine stopped).
+
 ## 2026-12-05 — Fly appliance smoke test and guide (M1/T4, T5)
 
 - `wasm/examples/fly/smoke.sh` + `smoke.bpmn`: builder healthz, reebe reachable, signed `check-stock` build via `order-fulfilment/submit.sh`, deploy, start instance, assert `COMPLETED`. README walkthrough; the live Fly run output is a placeholder until the owner runs `deploy.sh` and `smoke.sh`.

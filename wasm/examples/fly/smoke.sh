@@ -9,6 +9,7 @@
 #      REEBE_URL            default http://127.0.0.1:8080. Reebe has no auth and is not public on
 #                           Fly: `fly proxy 8080 -a <app>` in another shell.
 #      SMOKE_TIMEOUT        seconds to wait for the instance, default 120
+#      SMOKE_WARM_TIMEOUT   seconds to wait for the builder's first warm-up, default 1800
 # Needs curl, jq, python3 >= 3.11.
 set -euo pipefail
 
@@ -25,8 +26,16 @@ step() { printf '\n== %s\n' "$*"; }
 die() { echo "smoke: FAIL: $*" >&2; exit 1; }
 
 step "1/5 builder is up ($BUILDER/healthz)"
-curl -fsS --retry 5 --retry-all-errors --retry-delay 3 "$BUILDER/healthz" || die "builder /healthz"
-echo
+# A cold volume answers `warming <version>` while --warm builds the dependency set (minutes).
+warm_deadline=$((SECONDS + ${SMOKE_WARM_TIMEOUT:-1800}))
+while :; do
+  h=$(curl -fsS --retry 5 --retry-all-errors --retry-delay 3 "$BUILDER/healthz") || die "builder /healthz"
+  case "$h" in
+    ok\ *) echo "$h"; break ;;
+    warming\ *) [ "$SECONDS" -lt "$warm_deadline" ] || die "builder still warming"; echo "$h…"; sleep 15 ;;
+    *) die "builder /healthz: $h" ;;
+  esac
+done
 
 step "2/5 reebe is reachable ($REEBE)"
 curl -fsS --retry 3 --retry-all-errors --retry-delay 2 -o /dev/null "$REEBE/v2/topology" \

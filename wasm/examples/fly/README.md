@@ -23,7 +23,8 @@ wasm/examples/fly/deploy.sh [app-name]
 On the first run it creates the app, a 10 GB volume and three secrets: `BPMNKIT_BUILDER_TOKEN`,
 `BPMNKIT_SIGNING_KEY` (ed25519 seed, hex) and `BPMNKIT_TRUSTED_KEY` (its public key, hex). **The
 builder token is printed once**, save it. Later runs keep the secrets. The first boot warms the
-dependency set (`--warm`) before the builder listens, so `fly deploy` waits up to 20 minutes.
+dependency set (`--warm`, several minutes); meanwhile `/healthz` answers `warming <version>`
+and build requests get 503. `smoke.sh` waits for `ok <version>`.
 
 ```sh
 curl https://bpmnkit-wasm.fly.dev/healthz       # ok <version>
@@ -43,10 +44,14 @@ curl https://bpmnkit-wasm.fly.dev/healthz       # ok <version>
    `SMOKE_TIMEOUT` seconds (default 120).
 
 ```sh
+curl https://bpmnkit-wasm.fly.dev/healthz        # wakes the machine (auto-stop)
 fly proxy 8080 -a bpmnkit-wasm &                 # reebe, on 127.0.0.1:8080
 export BPMNKIT_BUILDER_TOKEN                  # the value deploy.sh printed
 wasm/examples/fly/smoke.sh [app-name]
 ```
+
+`fly proxy` resolves `<app>.internal`, which lists only started machines: `host was not found in
+DNS` means the machine is stopped (auto-stop, or a failed boot: `fly logs -a bpmnkit-wasm`).
 
 Variables: `BPMNKIT_BUILDER_URL` (default `https://<app>.fly.dev`), `REEBE_URL` (default
 `http://127.0.0.1:8080`), `SMOKE_TIMEOUT`. Needs `curl`, `jq` and `python3` >= 3.11. The same script

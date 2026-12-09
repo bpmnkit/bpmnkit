@@ -1,13 +1,14 @@
 //! `bpmnkit-wasm-builder`: the worker build service, and `keygen` for its signing key.
 
 use std::fs;
+use std::future::IntoFuture;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bpmnkit_wasm_build::{LocalExecutor, Toolchain};
 use bpmnkit_wasm_builder::{
-    detect, random_bytes, router, warm, Builder, Caps, Config, Isolation, RateConfig,
-    SandboxExecutor, Tokens,
+    detect, random_bytes, router, warm, warming_router, Builder, Caps, Config, Isolation,
+    RateConfig, SandboxExecutor, Tokens,
 };
 use bpmnkit_wasm_contract::{encode_hex, signing_key_from_hex, DirRegistry, SigningKey};
 
@@ -173,9 +174,35 @@ async fn serve(o: &Opts) -> Result<(), String> {
     if rate.burst == 0 || rate.per_minute == 0 {
         return Err("--rate-burst and --rate-per-min must be at least 1".into());
     }
+    // Bind before warming: a cold warm-up takes minutes, and health checks must not wait for it.
+    let addr = o.get("--listen").unwrap_or("127.0.0.1:8787");
+    let std_l = std::net::TcpListener::bind(addr).map_err(|e| format!("{addr}: {e}"))?;
+    std_l
+        .set_nonblocking(true)
+        .map_err(|e| format!("{addr}: {e}"))?;
+    eprintln!("listening on http://{addr}");
     if o.has("--warm") {
         eprintln!("warming the dependency set in {:?}…", tc.target_dir);
-        warm(&tc, &LocalExecutor).map_err(|e| format!("warm build failed: {e}"))?;
+        let l = std_l
+            .try_clone()
+            .and_then(tokio::net::TcpListener::from_std)
+            .map_err(|e| format!("{addr}: {e}"))?;
+        let (done, stop) = tokio::sync::oneshot::channel::<()>();
+        let interim = tokio::spawn(
+            axum::serve(l, warming_router())
+                .with_graceful_shutdown(async {
+                    let _ = stop.await;
+                })
+                .into_future(),
+        );
+        let wtc = tc.clone();
+        let r = tokio::task::spawn_blocking(move || warm(&wtc, &LocalExecutor))
+            .await
+            .map_err(|e| format!("warm task: {e}"))?;
+        let _ = done.send(());
+        let _ = interim.await;
+        r.map_err(|e| format!("warm build failed: {e}"))?;
+        eprintln!("warm: done");
     }
     // cargo takes a lock file in its home even offline.
     let mut rw = vec![tc.work_root.clone()];
@@ -204,11 +231,7 @@ async fn serve(o: &Opts) -> Result<(), String> {
         key,
         SandboxExecutor::new(iso, LocalExecutor),
     );
-    let addr = o.get("--listen").unwrap_or("127.0.0.1:8787");
-    let l = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|e| format!("{addr}: {e}"))?;
-    eprintln!("listening on http://{addr}");
+    let l = tokio::net::TcpListener::from_std(std_l).map_err(|e| format!("{addr}: {e}"))?;
     axum::serve(l, router(b))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
