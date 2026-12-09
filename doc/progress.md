@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-09 — engine long paths, editor V/H shortcuts (WP-B)
+
+Engine: activation resumes from a microtask after 200 synchronously nested elements, so a 5 000-task sequential chain completes (it overflowed the stack past ~700); shorter paths keep their event order. Editor: `V`/`H` switch to the select/hand tool, Ctrl+Shift+Z redoes (browsers report `Z`), the dead Ctrl+E row is gone, and a test checks every shortcut-help row has a handler.
+
 ## 2026-12-06 — #360 review round 6: timeouts, snapshot fsync, token scope
 
 `bpmnkit-process-rt` clamps client-given durations (job timeout, `requestTimeout`, message `timeToLive`) to 30 days; `i64::MAX` overflowed the job deadline (debug panic after the job left the queue). Snapshots are fsynced before the rename (and the directory after it, on unix; Windows cannot open a directory as a file). `bpmnkit-runner` drops `ARTIFACT_TOKEN` from the process app's environment. Studio cloud types: `startedAt`/`nextTimerAt` are epoch ms. reebe-api DTO converters lose leftover nested blocks.
