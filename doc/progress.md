@@ -1,5 +1,7 @@
 # Progress
 
+- 2026-12-09 — lint chip opens a problems popover (severity, message, element name); click selects/scrolls; F8 / Shift+F8 step (ux-F7). `onSelect` hook for hosts.
+
 ## 2026-12-09 — improvement study (3 rounds) and plan
 
 `doc/improve-2026-12/`: R1 studies (UX, perf, DX), R2 verified + ranked backlog, R3 plan. WP-A..D below implement rows 1–11; rows 12–18 deferred.
