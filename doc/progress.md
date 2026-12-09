@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-09 — studio WP-D: lazy routes, polling, bulk cancel
+
+Routes lazy-load (entry chunk 957 KB → 162 KB gzip; dead `manualChunks` rule dropped). Polling pauses while the tab is hidden and stops on terminal instances (`useInstance` polls 5 s while active). Bulk cancel uses `Promise.allSettled`, one toast with per-row failures, failed rows stay selected.
+
 ## 2026-12-06 — #360 review round 6: timeouts, snapshot fsync, token scope
 
 `bpmnkit-process-rt` clamps client-given durations (job timeout, `requestTimeout`, message `timeToLive`) to 30 days; `i64::MAX` overflowed the job deadline (debug panic after the job left the queue). Snapshots are fsynced before the rename (and the directory after it, on unix; Windows cannot open a directory as a file). `bpmnkit-runner` drops `ARTIFACT_TOKEN` from the process app's environment. Studio cloud types: `startedAt`/`nextTimerAt` are epoch ms. reebe-api DTO converters lose leftover nested blocks.

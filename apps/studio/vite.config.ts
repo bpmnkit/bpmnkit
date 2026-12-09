@@ -9,15 +9,5 @@ export default defineConfig({
 		outDir: "dist",
 		emptyOutDir: true,
 		chunkSizeWarningLimit: 600,
-		rolldownOptions: {
-			output: {
-				manualChunks(id) {
-					if (id.includes("/preact") || id.includes("/preact/")) return "vendor-preact"
-					if (id.includes("/@tanstack/react-query")) return "vendor-query"
-					if (id.includes("/@radix-ui/")) return "vendor-ui"
-					if (id.includes("/@bpmnkit/core")) return "vendor-bpmnkit-core"
-				},
-			},
-		},
 	},
 })

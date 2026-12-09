@@ -5,6 +5,7 @@ import { useCancelInstance, useInstances } from "../api/queries.js"
 import type { ProcessInstance } from "../api/types.js"
 import { ErrorState } from "../components/ErrorState.js"
 import { StatusPill } from "../components/StatusPill.js"
+import { runBulk } from "../lib/bulk.js"
 import { toast } from "../stores/toast.js"
 import { useUiStore } from "../stores/ui.js"
 
@@ -86,15 +87,11 @@ export function Instances() {
 	)
 
 	async function handleBulkCancel(ids: string[]) {
-		for (const key of ids) {
-			try {
-				await cancelMutation.mutateAsync(key)
-			} catch {
-				toast.error(`Failed to cancel instance ${key}`)
-			}
-		}
-		setSelected(new Set())
-		toast.success(`Cancelled ${ids.length} instance(s)`)
+		const { ok, failed } = await runBulk(ids, (k) => cancelMutation.mutateAsync(k))
+		// Keep failed rows selected so the user can retry just those.
+		setSelected(new Set(failed))
+		if (failed.length === 0) toast.success(`Cancelled ${ok.length} instance(s)`)
+		else toast.error(`Cancelled ${ok.length}, failed ${failed.length}: ${failed.join(", ")}`)
 	}
 
 	if (isError) {
