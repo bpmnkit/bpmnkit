@@ -4,6 +4,8 @@ import { Link } from "wouter"
 import { useDecisions } from "../api/queries.js"
 import type { DecisionDefinition } from "../api/types.js"
 import { ErrorState } from "../components/ErrorState.js"
+import { LoadMore } from "../components/LoadMore.js"
+import { useListState } from "../lib/list-state.js"
 import { useUiStore } from "../stores/ui.js"
 
 const columns: Column<DecisionDefinition>[] = [
@@ -39,8 +41,10 @@ const columns: Column<DecisionDefinition>[] = [
 ]
 
 export function Decisions() {
-	const [search, setSearch] = useState("")
-	const { data, isLoading, isError } = useDecisions()
+	const { state: listState, update } = useListState()
+	const search = listState.q
+	const setSearch = (q: string) => update({ q })
+	const { data, isLoading, isError } = useDecisions(undefined, listState.limit)
 	const { setBreadcrumbs } = useUiStore()
 
 	useEffect(() => {
@@ -92,6 +96,12 @@ export function Decisions() {
 				getRowId={(dec) => dec.decisionDefinitionKey}
 				loading={isLoading}
 				emptyState="No decisions found."
+			/>
+			<LoadMore
+				loaded={data?.items.length ?? 0}
+				total={data?.page?.totalItems}
+				limit={listState.limit}
+				onMore={(limit) => update({ limit })}
 			/>
 		</div>
 	)

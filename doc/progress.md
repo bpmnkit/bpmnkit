@@ -1,5 +1,7 @@
 # Progress
 
+- 2026-12-09: studio runtime lists (instances, incidents, tasks, decisions): "Load more" server-side paging (`page.limit` grows by 50); search, state filter and limit kept in URL query (dx-F6, dx-F7).
+
 ## 2026-12-09 — improvement study (3 rounds) and plan
 
 `doc/improve-2026-12/`: R1 studies (UX, perf, DX), R2 verified + ranked backlog, R3 plan. WP-A..D below implement rows 1–11; rows 12–18 deferred.
