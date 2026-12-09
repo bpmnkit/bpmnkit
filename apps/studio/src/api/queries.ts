@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useClusterStore } from "../stores/cluster.js"
 import { proxyDelete, proxyFetch, proxyFetchText, proxyPost, proxyPostMultipart } from "./client.js"
 import { keys } from "./keys.js"
+import { isTerminalInstance, pollInterval } from "./polling.js"
 import type {
 	DashboardStats,
 	DecisionDefinition,
@@ -74,7 +75,7 @@ export function useInstances(filter?: object) {
 			}),
 		enabled: proxyEnabled,
 		staleTime: 10_000,
-		refetchInterval: 15_000,
+		refetchInterval: pollInterval(15_000),
 	})
 }
 
@@ -85,6 +86,7 @@ export function useInstance(key: string) {
 		queryFn: () => proxyFetch<ProcessInstance>(`/api/process-instances/${key}`),
 		enabled: proxyEnabled && !!key,
 		staleTime: 15_000,
+		refetchInterval: pollInterval(5_000, isTerminalInstance),
 	})
 }
 
@@ -128,7 +130,7 @@ export function useIncidents(filter?: object) {
 			}),
 		enabled: proxyEnabled,
 		staleTime: 10_000,
-		refetchInterval: 15_000,
+		refetchInterval: pollInterval(15_000),
 	})
 }
 
@@ -250,7 +252,7 @@ export function useDashboardStats() {
 		},
 		enabled: proxyEnabled,
 		staleTime: 15_000,
-		refetchInterval: 15_000,
+		refetchInterval: pollInterval(15_000),
 	})
 }
 
@@ -395,7 +397,7 @@ export function useRunHistory(limit = 50, offset = 0) {
 		queryFn: () => proxyFetch<RunHistoryList>(`/run-history?limit=${limit}&offset=${offset}`),
 		enabled: proxyEnabled,
 		staleTime: 0,
-		refetchInterval: 5_000,
+		refetchInterval: pollInterval(5_000),
 	})
 }
 
@@ -406,7 +408,7 @@ export function useRunHistoryDetail(id: string) {
 		queryFn: () => proxyFetch<RunHistoryRun>(`/run-history/${id}`),
 		enabled: proxyEnabled && !!id,
 		staleTime: 0,
-		refetchInterval: 3_000,
+		refetchInterval: pollInterval(3_000),
 	})
 }
 
