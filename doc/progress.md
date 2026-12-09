@@ -4,7 +4,8 @@
 
 Main went red (#374) on new advisories: `serde_json` < 1.0.157 (RUSTSEC-2026-0649/0650/0659),
 `serde` 1.0.229 and `wasmtime` / `wasmtime-wasi-http` 51.0.0 (RUSTSEC-2026-0631). Lockfile-only:
-`scripts/cargo-drift.mjs fix` on `Cargo.lock`, `apps/reebe/Cargo.lock` and `wasm/Cargo.lock`;
+`scripts/cargo-drift.mjs fix` on `Cargo.lock`, `apps/reebe/Cargo.lock` and `wasm/Cargo.lock`, and the same
+serde versions in the codegen lock template (`process_lock` test);
 `cargo audit` is clean on all three.
 
 ## 2026-12-06 — #360 review round 6: timeouts, snapshot fsync, token scope
