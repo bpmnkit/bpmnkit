@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { delimiter } from "node:path"
 import { fileURLToPath } from "node:url"
-import { type ProxyServerOptions, startServer } from "@bpmnkit/proxy"
+import type { ProxyServerOptions } from "@bpmnkit/proxy"
 import type { Command, CommandGroup } from "../types.js"
 
 const startCmd: Command = {
@@ -60,6 +60,7 @@ const startCmd: Command = {
 
 		ctx.output.info(`Starting BPMN Kit proxy server on port ${port}...`)
 
+		const { startServer } = await import("@bpmnkit/proxy")
 		startServer(port, options)
 
 		await new Promise<void>((resolve) => {
