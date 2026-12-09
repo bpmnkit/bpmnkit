@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-09 — mainfix: RustSec advisories (serde_json, serde, wasmtime)
+
+Main went red (#374) on new advisories: `serde_json` < 1.0.157 (RUSTSEC-2026-0649/0650/0659),
+`serde` 1.0.229 and `wasmtime` / `wasmtime-wasi-http` 51.0.0 (RUSTSEC-2026-0631). Lockfile-only:
+`scripts/cargo-drift.mjs fix` on `Cargo.lock`, `apps/reebe/Cargo.lock` and `wasm/Cargo.lock`;
+`cargo audit` is clean on all three.
+
 ## 2026-12-06 — #360 review round 6: timeouts, snapshot fsync, token scope
 
 `bpmnkit-process-rt` clamps client-given durations (job timeout, `requestTimeout`, message `timeToLive`) to 30 days; `i64::MAX` overflowed the job deadline (debug panic after the job left the queue). Snapshots are fsynced before the rename (and the directory after it, on unix; Windows cannot open a directory as a file). `bpmnkit-runner` drops `ARTIFACT_TOKEN` from the process app's environment. Studio cloud types: `startedAt`/`nextTimerAt` are epoch ms. reebe-api DTO converters lose leftover nested blocks.
