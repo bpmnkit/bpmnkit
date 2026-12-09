@@ -20,7 +20,13 @@ export type OnRetry = (ctx: RetryContext) => void
 export async function withRetry<T>(
 	fn: () => Promise<T>,
 	config: RetryConfig | undefined,
-	shouldRetry: (error: unknown) => { retry: boolean; reason: string; statusCode?: number },
+	shouldRetry: (error: unknown) => {
+		retry: boolean
+		reason: string
+		statusCode?: number
+		/** Server-requested wait (Retry-After), overrides the backoff. */
+		delayMs?: number
+	},
 	onRetry?: OnRetry,
 ): Promise<T> {
 	const cfg = { ...DEFAULTS, ...config }
@@ -32,7 +38,7 @@ export async function withRetry<T>(
 		} catch (err) {
 			if (attempt === cfg.maxAttempts) throw err
 
-			const { retry, reason, statusCode } = shouldRetry(err)
+			const { retry, reason, statusCode, delayMs } = shouldRetry(err)
 
 			// If status code given, check against retryOn list
 			if (!retry || (statusCode !== undefined && !cfg.retryOn.includes(statusCode))) {
@@ -40,7 +46,7 @@ export async function withRetry<T>(
 			}
 
 			const jitter = Math.random() * 0.2 * delay
-			const actualDelay = Math.min(delay + jitter, cfg.maxDelay)
+			const actualDelay = Math.min(delayMs ?? delay + jitter, cfg.maxDelay)
 
 			onRetry?.({
 				attempt,

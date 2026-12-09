@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import type { CamundaClient } from "@bpmnkit/api"
-import { type AiCli, askText } from "@bpmnkit/proxy"
+import type { AiCli } from "@bpmnkit/proxy"
 import type { ColumnDef, CommandGroup, Relation, RunContext } from "../types.js"
 
 // ─── Spinner ──────────────────────────────────────────────────────────────────
@@ -341,6 +341,8 @@ export async function runAskQuery(
 	// Ask AI to translate query → search spec
 	onStatus(`Asking ${bin}…`)
 	// The query goes to the CLI as fenced data, and the CLI gets no tools: see askText.
+	// Loaded on demand: the proxy package costs ~175 ms that `--help` should not pay.
+	const { askText } = await import("@bpmnkit/proxy")
 	const raw = await askText(bin, SYSTEM_PROMPT, query)
 
 	// Extract JSON from the response (strip any prose/markdown fences)
