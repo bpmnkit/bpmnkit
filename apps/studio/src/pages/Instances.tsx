@@ -4,8 +4,10 @@ import { Link } from "wouter"
 import { useCancelInstance, useInstances } from "../api/queries.js"
 import type { ProcessInstance } from "../api/types.js"
 import { ErrorState } from "../components/ErrorState.js"
+import { LoadMore } from "../components/LoadMore.js"
 import { StatusPill } from "../components/StatusPill.js"
 import { runBulk } from "../lib/bulk.js"
+import { useListState } from "../lib/list-state.js"
 import { toast } from "../stores/toast.js"
 import { useUiStore } from "../stores/ui.js"
 
@@ -66,8 +68,11 @@ const columns: Column<ProcessInstance>[] = [
 ]
 
 export function Instances() {
-	const [search, setSearch] = useState("")
-	const [stateFilter, setStateFilter] = useState<StateFilter>("all")
+	const { state: listState, update } = useListState()
+	const search = listState.q
+	const setSearch = (q: string) => update({ q })
+	const stateFilter = listState.state as StateFilter
+	const setStateFilter = (state: StateFilter) => update({ state })
 	const [selected, setSelected] = useState<Set<string>>(new Set())
 	const cancelMutation = useCancelInstance()
 	const { setBreadcrumbs } = useUiStore()
@@ -77,7 +82,7 @@ export function Instances() {
 	}, [setBreadcrumbs])
 
 	const filter = stateFilter !== "all" ? { state: stateFilter } : undefined
-	const { data, isLoading, isError } = useInstances(filter)
+	const { data, isLoading, isError } = useInstances(filter, listState.limit)
 
 	const filtered = data?.items.filter(
 		(i) =>
@@ -151,6 +156,12 @@ export function Instances() {
 					onChange: (ids) => setSelected(new Set(ids)),
 				}}
 				batchActions={[{ label: "Cancel selected", onClick: (ids) => void handleBulkCancel(ids) }]}
+			/>
+			<LoadMore
+				loaded={data?.items.length ?? 0}
+				total={data?.page?.totalItems}
+				limit={listState.limit}
+				onMore={(limit) => update({ limit })}
 			/>
 		</div>
 	)

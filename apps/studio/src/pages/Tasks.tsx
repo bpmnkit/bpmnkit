@@ -4,6 +4,8 @@ import { Link } from "wouter"
 import { useUserTasks } from "../api/queries.js"
 import type { UserTask } from "../api/types.js"
 import { ErrorState } from "../components/ErrorState.js"
+import { LoadMore } from "../components/LoadMore.js"
+import { useListState } from "../lib/list-state.js"
 import { useUiStore } from "../stores/ui.js"
 
 function isOverdue(dueDate?: string): boolean {
@@ -85,8 +87,10 @@ const columns: Column<UserTask>[] = [
 ]
 
 export function Tasks() {
-	const [search, setSearch] = useState("")
-	const { data, isLoading, isError } = useUserTasks()
+	const { state: listState, update } = useListState()
+	const search = listState.q
+	const setSearch = (q: string) => update({ q })
+	const { data, isLoading, isError } = useUserTasks(undefined, listState.limit)
 	const { setBreadcrumbs } = useUiStore()
 
 	useEffect(() => {
@@ -138,6 +142,12 @@ export function Tasks() {
 				getRowId={(task) => task.userTaskKey}
 				loading={isLoading}
 				emptyState="No tasks found."
+			/>
+			<LoadMore
+				loaded={data?.items.length ?? 0}
+				total={data?.page?.totalItems}
+				limit={listState.limit}
+				onMore={(limit) => update({ limit })}
 			/>
 		</div>
 	)

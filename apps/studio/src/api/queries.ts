@@ -25,14 +25,14 @@ function useProxyEnabled() {
 
 // ── Definitions ────────────────────────────────────────────────────────────────
 
-export function useDefinitions(filter?: object) {
+export function useDefinitions(filter?: object, limit = 50) {
 	const proxyEnabled = useProxyEnabled()
 	return useQuery({
-		queryKey: keys.definitions(filter),
+		queryKey: [...keys.definitions(filter), limit],
 		queryFn: () =>
 			proxyPost<PageResponse<ProcessDefinition>>("/api/process-definitions/search", {
 				filter: filter ?? {},
-				page: { from: 0, limit: 50 },
+				page: { from: 0, limit },
 				sort: [{ field: "version", order: "DESC" }],
 			}),
 		enabled: proxyEnabled,
@@ -63,14 +63,14 @@ export function useDefinitionXml(key: string) {
 
 // ── Instances ──────────────────────────────────────────────────────────────────
 
-export function useInstances(filter?: object) {
+export function useInstances(filter?: object, limit = 50) {
 	const proxyEnabled = useProxyEnabled()
 	return useQuery({
-		queryKey: keys.instances(filter),
+		queryKey: [...keys.instances(filter), limit],
 		queryFn: () =>
 			proxyPost<PageResponse<ProcessInstance>>("/api/process-instances/search", {
 				filter: filter ?? {},
-				page: { from: 0, limit: 50 },
+				page: { from: 0, limit },
 				sort: [{ field: "startDate", order: "DESC" }],
 			}),
 		enabled: proxyEnabled,
@@ -118,14 +118,14 @@ export function useElementInstances(processInstanceKey: string) {
 
 // ── Incidents ──────────────────────────────────────────────────────────────────
 
-export function useIncidents(filter?: object) {
+export function useIncidents(filter?: object, limit = 50) {
 	const proxyEnabled = useProxyEnabled()
 	return useQuery({
-		queryKey: keys.incidents(filter),
+		queryKey: [...keys.incidents(filter), limit],
 		queryFn: () =>
 			proxyPost<PageResponse<Incident>>("/api/incidents/search", {
 				filter: filter ?? {},
-				page: { from: 0, limit: 50 },
+				page: { from: 0, limit },
 				sort: [{ field: "creationTime", order: "DESC" }],
 			}),
 		enabled: proxyEnabled,
@@ -146,14 +146,14 @@ export function useIncident(key: string) {
 
 // ── User Tasks ─────────────────────────────────────────────────────────────────
 
-export function useUserTasks(filter?: object) {
+export function useUserTasks(filter?: object, limit = 50) {
 	const proxyEnabled = useProxyEnabled()
 	return useQuery({
-		queryKey: keys.tasks(filter),
+		queryKey: [...keys.tasks(filter), limit],
 		queryFn: () =>
 			proxyPost<PageResponse<UserTask>>("/api/user-tasks/search", {
 				filter: filter ?? {},
-				page: { from: 0, limit: 50 },
+				page: { from: 0, limit },
 			}),
 		enabled: proxyEnabled,
 		staleTime: 30_000,
@@ -172,14 +172,14 @@ export function useUserTask(key: string) {
 
 // ── Decisions ──────────────────────────────────────────────────────────────────
 
-export function useDecisions(filter?: object) {
+export function useDecisions(filter?: object, limit = 50) {
 	const proxyEnabled = useProxyEnabled()
 	return useQuery({
-		queryKey: keys.decisions(filter),
+		queryKey: [...keys.decisions(filter), limit],
 		queryFn: () =>
 			proxyPost<PageResponse<DecisionDefinition>>("/api/decision-definitions/search", {
 				filter: filter ?? {},
-				page: { from: 0, limit: 50 },
+				page: { from: 0, limit },
 			}),
 		enabled: proxyEnabled,
 		staleTime: 60_000,
@@ -198,14 +198,14 @@ export function useDecision(key: string) {
 
 // ── Jobs ───────────────────────────────────────────────────────────────────────
 
-export function useJobs(filter?: object) {
+export function useJobs(filter?: object, limit = 50) {
 	const proxyEnabled = useProxyEnabled()
 	return useQuery({
-		queryKey: keys.jobs(filter),
+		queryKey: [...keys.jobs(filter), limit],
 		queryFn: () =>
 			proxyPost<PageResponse<Job>>("/api/jobs/search", {
 				filter: filter ?? {},
-				page: { from: 0, limit: 50 },
+				page: { from: 0, limit },
 			}),
 		enabled: proxyEnabled,
 		staleTime: 10_000,
