@@ -1,5 +1,14 @@
 # Progress
 
+## 2026-12-09 — Fly appliance: health check during warm-up, build context
+
+First live `deploy.sh` failed: the builder ran `--warm` (minutes on a cold volume) before binding,
+so Fly's `/healthz` check timed out, and `fly deploy` uploaded the whole repo (5.4 GB) because
+flyctl reads only `<context>/.dockerignore`. The builder now binds first and serves
+`warming_router` (`/healthz` → `warming <version>`, builds 503 + `Retry-After`) until the warm-up
+is done; `deploy.sh` passes `--ignorefile`; `smoke.sh` waits for `ok <version>`
+(`SMOKE_WARM_TIMEOUT`); README explains `fly proxy`'s "host was not found in DNS" (machine stopped).
+
 ## 2026-12-09 — mainfix: RustSec advisories (serde_json, serde, wasmtime)
 
 Main went red (#374) on new advisories: `serde_json` < 1.0.157 (RUSTSEC-2026-0649/0650/0659),
@@ -7,6 +16,13 @@ Main went red (#374) on new advisories: `serde_json` < 1.0.157 (RUSTSEC-2026-064
 `scripts/cargo-drift.mjs fix` on `Cargo.lock`, `apps/reebe/Cargo.lock` and `wasm/Cargo.lock`, and the same
 serde versions in the codegen lock template (`process_lock` test);
 `cargo audit` is clean on all three.
+
+## 2026-12-05 — Fly appliance smoke test and guide (M1/T4, T5)
+
+- `wasm/examples/fly/smoke.sh` + `smoke.bpmn`: builder healthz, reebe reachable, signed `check-stock` build via `order-fulfilment/submit.sh`, deploy, start instance, assert `COMPLETED`. README walkthrough; the live Fly run output is a placeholder until the owner runs `deploy.sh` and `smoke.sh`.
+- `start.sh`: found by running the stack locally: the host exits with an empty registry (a fresh volume), which took the whole machine down. A supervisor now starts the host after the first build and restarts it when a new worker name appears.
+- Guide section "Run it on Fly.io" in `guides/wasm-workers.md` (docspack rebuilt), `doc/features.md` entry.
+- #363 / #362 (main red at `14adf530`): `engine#test` ran before `reebe-wasm#build:wasm` because `test` only depended on `^build`. Fixed by #364 (`^build:wasm`) and caught statically by `scripts/check-test-deps.mjs`; no new gate needed.
 
 ## 2026-12-06 — #360 review round 6: timeouts, snapshot fsync, token scope
 

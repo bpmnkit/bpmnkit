@@ -38,8 +38,9 @@ fi
 
 # Context = repo root: the image builds the shared Rust crates, apps/reebe and wasm/.
 cd "$ROOT"
-# The first boot warms the dependency set before the builder listens; give it time.
-fly deploy --remote-only --wait-timeout 20m -a "$APP" --config "$CFG" \
-  --dockerfile wasm/examples/fly/Dockerfile
+# flyctl reads only <context>/.dockerignore, not Dockerfile.dockerignore: without --ignorefile it
+# uploads the whole repository (target/, node_modules/: gigabytes).
+fly deploy --remote-only --wait-timeout 10m -a "$APP" --config "$CFG" \
+  --dockerfile wasm/examples/fly/Dockerfile --ignorefile wasm/examples/fly/Dockerfile.dockerignore
 
 echo "healthz: curl https://$APP.fly.dev/healthz"

@@ -286,3 +286,18 @@ async fn full_queue_is_a_503_with_retry_after() {
     let (s, _, _) = call(&app, req("POST", "/builds", Some(TOKEN), REQ)).await;
     assert_eq!(s, StatusCode::ACCEPTED);
 }
+
+#[tokio::test]
+async fn warming_router_answers_healthz_and_refuses_builds() {
+    let get = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
+    let res = warming_router().oneshot(get("/healthz")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+    assert!(body.starts_with(b"warming "), "{body:?}");
+    let res = warming_router()
+        .oneshot(Request::post("/builds").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(res.headers()["retry-after"], "30");
+}
