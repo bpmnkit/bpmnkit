@@ -17,7 +17,7 @@ No code changed. `reebe-wasm`, `compile-wasm` and `wasm/` were not touched (anot
 | `packages/engine` build | **fails** without `@bpmnkit/reebe-wasm` (`src/wasm-init.ts:10`, `src/cpt/run.ts:361`): the local "run" path needs a Rust→wasm build first |
 | First CLI run after building only its declared deps | **crash** `ERR_MODULE_NOT_FOUND worker-client` from `packages/flow/dist/worker.js`, even for `--help`. Every command module is imported eagerly |
 | `bpmnkit-legacy --help` / `--version` / `deploy --help` | 247 / 247 / 255 ms (Node startup plus importing all commands) |
-| `bpmnkit-legacy incident list` with no profile | 327 ms, then the error `casen profile create …` (old brand name, `packages/profiles/src/client.ts:13`) |
+| `bpmnkit-legacy incident list` with no profile | 327 ms, then the error `<old-brand> profile create …` (old brand name, `packages/profiles/src/client.ts:13`) |
 | `npx bpmnkit-docs ask "how do I find incidents for a process instance"` | 4.3 s, top chunk correct (`packages.api.incident-resolution`) |
 
 ### CLI surface
@@ -73,7 +73,7 @@ No code changed. `reebe-wasm`, `compile-wasm` and `wasm/` were not touched (anot
 |---|---|---|---|---|---|---|
 | F1 | API README quickstart uses 4 methods that don't exist, so the first copy-paste fails | `packages/api/README.md:59,64,70,73` | Fix the entry in `scripts/generate-readmes.mjs` (READMEs are generated) and add a compile test of the snippet | 30 | low | `scripts/generate-readmes.mjs`, `packages/api/test/readme.test.ts` |
 | F2 | `bpmnkit deploy <file>` fails; users must type `deploy deploy` | `apps/cli/src/commands/deploy.ts:106,150`; measured error | Make the single-command group default to its only command when the first arg is a path; apply the same rule generically in the arg router | 25 | low | `apps/cli/src/args.ts`, `commands/deploy.ts` |
-| F3 | No-profile error names the dead `casen` brand and hides the local path | `packages/profiles/src/client.ts:13` | Rewrite: "No active profile. Local: `bpmnkit reebe` then `bpmnkit deploy <file>`; Cloud: `bpmnkit profile create …`". Grep for other user-facing `casen` strings | 10 | low | `packages/profiles/src/client.ts` |
+| F3 | No-profile error names the dead `old-brand` brand and hides the local path | `packages/profiles/src/client.ts:13` | Rewrite: "No active profile. Local: `bpmnkit reebe` then `bpmnkit deploy <file>`; Cloud: `bpmnkit profile create …`". Grep for other user-facing `old-brand` strings | 10 | low | `packages/profiles/src/client.ts` |
 | F4 | POST retried on timeout, network error or 5xx, which can double-start instances or double-publish messages | `packages/api/src/runtime/http.ts:69-80,243-257` | Retry non-idempotent methods only on 429/503 before the body is sent; opt-in `retry.unsafe` | 15 | med (behaviour change; needs a test) | `api/src/runtime/http.ts`, `retry.ts` |
 | F5 | API error messages drop status and title, and `Retry-After` is read from the body | `api/src/runtime/errors.ts:112-120`, `~58` | `.message = "<status> <title>: <detail> (<METHOD> <path>)"`; read the `Retry-After` header | 20 | low | `api/src/runtime/errors.ts`, `http.ts` |
 | F6 | Studio lists silently capped at 50 rows; search covers only those rows | `studio/src/api/queries.ts:34-206`, `Instances.tsx:81` | Server-side filter (state, processDefinitionId, date range, text→key), `page.from`, Prev/Next with `totalItems`, "showing 50 of N" | 130 | low | `queries.ts`, `Instances.tsx`, `Incidents.tsx`, shared table |
@@ -93,7 +93,7 @@ No code changed. `reebe-wasm`, `compile-wasm` and `wasm/` were not touched (anot
 ## 3. Top 5 recommendations
 
 1. **F1 + F3 + F2: fix the first-five-minutes failures** (about 65 LOC, a single PR). The README quickstart, the
-   `casen` hint and `deploy deploy` are what a newcomer hits first. Cheapest fix with the largest effect on time-to-first-success.
+   `old-brand` hint and `deploy deploy` are what a newcomer hits first. Cheapest fix with the largest effect on time-to-first-success.
 2. **F4 + F5: API safety and error clarity** (about 35 LOC). Stops POSTs from executing twice and puts status, title and path
    into every error. That improves both the CLI and studio messages, because both wrap `@bpmnkit/api`.
 3. **F8: `bpmnkit pi inspect <key> [--watch]`** (about 150 LOC). Gives a terminal overview of one instance and closes the
@@ -113,7 +113,7 @@ Follow-ups for round 2: F14/F15 (CLI speed and help grouping), F16 (API convenie
 - **The local run leg (Reebe / engine) was not executed.** The engine needs `@bpmnkit/reebe-wasm`, which is off-limits
   this round. I measured run→inspect statically from code and against a CLI with no profile.
 - **Agent findings checked before inclusion:** README method names (`grep`), retry not gated on method
-  (`http.ts:69-80`), `extractMessage` order (`errors.ts:112-120`), the 50-row cap (`queries.ts`), and the `casen` hint
+  (`http.ts:69-80`), `extractMessage` order (`errors.ts:112-120`), the 50-row cap (`queries.ts`), and the `old-brand` hint
   (`profiles/src/client.ts:13`) were all confirmed directly. The jobs page and dashboard counts come from a subagent read and were not re-verified.
 - **Duplicates with the roadmap/progress:** checked `doc/roadmap.md` open items (`[ ]`). None covers pagination,
   `pi inspect`, the retry safety fix or README accuracy. "Trace capture → regression scenarios" (roadmap:242) is adjacent to F8 but separate.

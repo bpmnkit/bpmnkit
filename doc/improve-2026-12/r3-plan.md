@@ -7,7 +7,7 @@ All merge into `claude/affectionate-wright-dms4wm` → one PR. Merge order: B, C
 |---|---|---|---|---|
 | A | `-wpa` | sonnet | 1, 4, 8, 9 | studio: flush autosave on leave (G1); one-click scratch → editor + New Model autofocus/`Untitled N`; import validation + guarded load with ErrorState; minimap toggle `M` |
 | B | `-wpb` | opus | 2, 7 | engine: iterative (trampoline) token run, 5 000-task chain test, event order kept; editor: bind V/H, drop dead Ctrl+E row, test every SHORTCUTS row has a handler |
-| C | `-wpc` | sonnet | 3, 6, 11 | api: no retry of non-idempotent POST after send (5xx/timeout), error message `"<status> <title>: <detail> (<METHOD> <path>)"`, Retry-After header; cli: `deploy <file>` default, lazy command imports; profiles: hint names `bpmnkit reebe` not casen |
+| C | `-wpc` | sonnet | 3, 6, 11 | api: no retry of non-idempotent POST after send (5xx/timeout), error message `"<status> <title>: <detail> (<METHOD> <path>)"`, Retry-After header; cli: `deploy <file>` default, lazy command imports; profiles: hint names `bpmnkit reebe` not old-brand |
 | D | `-wpd` | sonnet | 5, 10 | studio speed: lazy routes, fix manualChunk, entry < 350 KB gzip; polling pauses when hidden / stops on terminal state; bulk cancel via `allSettled` |
 
 Rules for every WP: ≤ 300 changed lines; no `scripts/**`, `.github/**`, wasm dirs; `doc/progress.md` one dated line at top;

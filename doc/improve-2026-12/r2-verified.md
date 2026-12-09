@@ -46,7 +46,7 @@
 |---|---|---|---|
 | dx-F1 | API README quickstart does not compile | **C** | `tsc --strict` gives TS2339 on all 4 calls (README `:59,64,70,73`). The source is `scripts/generate-readmes.mjs:1331,1342`. |
 | dx-F2 | `deploy x.bpmn` fails | **C** | `Unknown command: "deploy x.bpmn"`. `deploy deploy` works. |
-| dx-F3 | `casen` in the no-profile hint | **C** | Hint text at `profiles/src/client.ts:9,13`. More user-facing strings: `profiles/src/profile.ts:120,125`, worker names `cli-sdk/src/index.ts:369` and `engine/src/cpt/run.ts:46`, `plugins/src/command-palette/index.ts:234-260`, and the `create-casen-plugin` package. |
+| dx-F3 | `old-brand` in the no-profile hint | **C** | Hint text at `profiles/src/client.ts:9,13`. More user-facing strings: `profiles/src/profile.ts:120,125`, worker names `cli-sdk/src/index.ts:369` and `engine/src/cpt/run.ts:46`, `plugins/src/command-palette/index.ts:234-260`, and the `create-casen-plugin` package. |
 | dx-F4 | POST is retried on 5xx or timeout | **C** | A local server received 3 POSTs to `/v2/process-instances` for a 500, and 3 for a hang (300 ms timeout); a 400 got 1. `#shouldRetry` has no method check (`http.ts` around `:247`). |
 | dx-F5 | Error messages drop status and title | **C** | A 500 ProblemDetail gives `err.message === "boom happened"`. `retryAfter` is read from the body only (`errors.ts` around `:82-88`). |
 | dx-F6 | Studio lists are capped at 50 rows | **C** (read from code) | `queries.ts:34,72,126,154,180,206`: `limit: 50`, no paging. |
@@ -97,7 +97,7 @@ The probe measured studio with 300 seeded models:
 | 3 | dx-F4 no retry of POST on 5xx or timeout (only 429/503 before send) + dx-F5 message `"<status> <title>: <detail> (<METHOD> <path>)"`, Retry-After header | 5 | 40 | med | – | `packages/api/src/runtime/{http,errors,retry}.ts`, `packages/api/test/` |
 | 4 | ux-F1 + ux-F3: one-click scratch → editor; autofocus name, prefilled `Untitled N` | 4 | 45 | low | – | `studio/src/components/WelcomeModal.tsx`, `studio/src/pages/Models.tsx` |
 | 5 | perf-F2: lazy routes + fix or drop the manualChunk rule | 4 | 100 | low | – | `studio/src/app.tsx` (router), `studio/vite.config.ts` |
-| 6 | dx-F2 `deploy <file>` default + dx-F3 rewrite the casen hint to mention `bpmnkit reebe` (profiles strings only; worker names and the plugin package left as they are) | 4 | 35 | low | – | `apps/cli/src/{args,commands/deploy}.ts`, `packages/profiles/src/{client,profile}.ts` |
+| 6 | dx-F2 `deploy <file>` default + dx-F3 rewrite the old-brand hint to mention `bpmnkit reebe` (profiles strings only; worker names and the plugin package left as they are) | 4 | 35 | low | – | `apps/cli/src/{args,commands/deploy}.ts`, `packages/profiles/src/{client,profile}.ts` |
 | 7 | ux-F4: bind V/H (tool switch) and drop the Ctrl+E row until quick-open exists; test that every SHORTCUTS row has a handler | 3 | 50 | low | – | `packages/editor/src/{hud,editor}.ts`, editor tests |
 | 8 | G2 import validation + G7 guarded load with ErrorState | 4 | 65 | low | – | `Models.tsx` (import), `ModelDetail.tsx` (load) |
 | 9 | ux-F6a: mount the minimap (toggle `M`) | 3 | 30 | low | – | `ModelDetail.tsx` |
