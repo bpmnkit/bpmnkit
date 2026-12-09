@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-09 — studio WP-A: autosave flush, scratch→editor, import validation, minimap
+
+Autosave flushes on unmount/`pagehide`/hidden tab and `beforeunload` prompts while pending (`lib/model-io.ts`). Welcome "Start from scratch" creates `Untitled N` and opens it; New Model modal focuses the name, prefilled. Import parses first, toasts `file: msg` per bad file, rejects unknown extensions. `editor.load` is guarded (ErrorState + Download raw). Minimap mounted, `M` toggles.
+
 ## 2026-12-06 — #360 review round 6: timeouts, snapshot fsync, token scope
 
 `bpmnkit-process-rt` clamps client-given durations (job timeout, `requestTimeout`, message `timeToLive`) to 30 days; `i64::MAX` overflowed the job deadline (debug panic after the job left the queue). Snapshots are fsynced before the rename (and the directory after it, on unix; Windows cannot open a directory as a file). `bpmnkit-runner` drops `ARTIFACT_TOKEN` from the process app's environment. Studio cloud types: `startedAt`/`nextTimerAt` are epoch ms. reebe-api DTO converters lose leftover nested blocks.
