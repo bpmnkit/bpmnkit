@@ -61,6 +61,11 @@ export interface LintPluginOptions extends LintOptions {
 	 * a CI annotation, a panel of its own.
 	 */
 	onReport?: (report: LintReport) => void
+	/**
+	 * Called when a problem is picked from the list or stepped to with F8. The
+	 * canvas has no selection of its own, so an editor host selects the element here.
+	 */
+	onSelect?: (elementId: string) => void
 }
 
 export interface LintApi {
@@ -72,6 +77,10 @@ export interface LintApi {
 	 * step to.
 	 */
 	next(): string | null
+	/** Like {@link LintApi.next}, but backwards. */
+	previous(): string | null
+	/** Opens or closes the problems list. */
+	togglePopover(open?: boolean): void
 	/** Turns markers and the control off, or back on. */
 	setEnabled(enabled: boolean): void
 }
@@ -82,12 +91,19 @@ export interface LintApi {
  * @param options - Lint options, plus the control, debounce and report hook.
  */
 export function createLintPlugin(options: LintPluginOptions = {}): CanvasPlugin & { api: LintApi } {
-	const { control: showControl = true, debounceMs = 300, onReport, ...lintOptions } = options
+	const {
+		control: showControl = true,
+		debounceMs = 300,
+		onReport,
+		onSelect,
+		...lintOptions
+	} = options
 
 	let canvasApi: CanvasApi | null = null
 	let definitions: BpmnDefinitions | null = null
 	let report: LintReport | null = null
 	let controlEl: HTMLButtonElement | null = null
+	let popoverEl: HTMLDivElement | null = null
 	let plane: string | null = null
 	let enabled = true
 	let cursor = -1
@@ -191,7 +207,52 @@ export function createLintPlugin(options: LintPluginOptions = {}): CanvasPlugin 
 		el.title =
 			report.total === 0
 				? "No findings"
-				: `${report.total} finding${report.total === 1 ? "" : "s"} — click to step through them`
+				: `${report.total} finding${report.total === 1 ? "" : "s"} — click for the list, F8 to step`
+	}
+
+	function elementName(id: string): string {
+		const shape = canvasApi?.getShapes().find((x) => x.id === id)
+		const name = (shape?.flowElement as { name?: string } | undefined)?.name
+		return name !== undefined && name !== "" ? name : id
+	}
+
+	function renderPopover(): void {
+		const el = popoverEl
+		if (el === null || el.hidden) return
+		el.textContent = ""
+		const rendered = renderedElements()
+		for (const severity of SEVERITIES) {
+			for (const d of report?.diagnostics ?? []) {
+				if (d.severity !== severity) continue
+				const row = document.createElement("button")
+				row.type = "button"
+				row.className = "bpmnkit-lint-problem"
+				row.dataset.severity = severity
+				const target = d.elementIds.find((id) => rendered.has(id))
+				const label = d.elementIds[0] === undefined ? "" : ` — ${elementName(d.elementIds[0])}`
+				row.textContent = `${SEVERITY_SYMBOL[severity]} ${d.message}${label}`
+				row.disabled = target === undefined
+				row.addEventListener("click", () => {
+					if (target !== undefined) step(1, target)
+				})
+				el.appendChild(row)
+			}
+		}
+	}
+
+	function togglePopover(open?: boolean): void {
+		const el = popoverEl
+		if (el === null) return
+		el.hidden = !(open ?? el.hidden)
+		renderPopover()
+	}
+
+	function onKeyDown(e: KeyboardEvent): void {
+		if (e.key !== "F8" || !enabled) return
+		const t = e.target as HTMLElement | null
+		if (t?.matches?.("input, textarea, select, [contenteditable]")) return
+		e.preventDefault()
+		step(e.shiftKey ? -1 : 1)
 	}
 
 	function offPlaneCount(): number {
@@ -220,16 +281,18 @@ export function createLintPlugin(options: LintPluginOptions = {}): CanvasPlugin 
 		return ids
 	}
 
-	function step(): string | null {
+	function step(dir: 1 | -1 = 1, target?: string): string | null {
 		const api = canvasApi
 		const ids = steppableIds()
 		if (api === null || ids.length === 0) return null
 
-		cursor = (cursor + 1) % ids.length
+		const at = target === undefined ? -1 : ids.indexOf(target)
+		cursor = at >= 0 ? at : (cursor + dir + ids.length) % ids.length
 		const id = ids[cursor]
 		if (id === undefined) return null
 
 		api.scrollToElement(id)
+		onSelect?.(id)
 
 		const element = renderedElements().get(id)
 		if (element !== undefined) {
@@ -257,6 +320,7 @@ export function createLintPlugin(options: LintPluginOptions = {}): CanvasPlugin 
 		}
 		paint()
 		renderControl()
+		renderPopover()
 		if (report !== null) onReport?.(report)
 	}
 
@@ -282,8 +346,12 @@ export function createLintPlugin(options: LintPluginOptions = {}): CanvasPlugin 
 			return report
 		},
 		next() {
-			return enabled ? step() : null
+			return enabled ? step(1) : null
 		},
+		previous() {
+			return enabled ? step(-1) : null
+		},
+		togglePopover,
 		setEnabled(value: boolean) {
 			enabled = value
 			paint()
@@ -304,13 +372,19 @@ export function createLintPlugin(options: LintPluginOptions = {}): CanvasPlugin 
 				button.type = "button"
 				button.className = "bpmnkit-lint-summary"
 				button.hidden = true
-				button.setAttribute("aria-label", "Lint findings — step to the next one")
-				button.addEventListener("click", () => {
-					step()
-				})
+				button.setAttribute("aria-label", "Lint findings — show the problems list")
+				button.addEventListener("click", () => togglePopover())
 				canvas.container.appendChild(button)
 				controlEl = button
+				const pop = document.createElement("div")
+				pop.className = "bpmnkit-lint-popover"
+				pop.hidden = true
+				canvas.container.appendChild(pop)
+				popoverEl = pop
 			}
+
+			document.addEventListener("keydown", onKeyDown)
+			unsubs.push(() => document.removeEventListener("keydown", onKeyDown))
 
 			type AnyOn = (event: string, handler: (arg: unknown) => void) => () => void
 			const onAny = canvas.on as unknown as AnyOn
@@ -350,7 +424,9 @@ export function createLintPlugin(options: LintPluginOptions = {}): CanvasPlugin 
 			focusTimer = null
 			stripMarkers()
 			controlEl?.remove()
+			popoverEl?.remove()
 			controlEl = null
+			popoverEl = null
 			canvasApi = null
 			definitions = null
 			report = null

@@ -1,5 +1,33 @@
 # Progress
 
+## 2026-12-09 — lint chip opens a problems popover
+
+lint chip opens a problems popover (severity, message, element name); click selects/scrolls; F8 / Shift+F8 step (ux-F7). `onSelect` hook for hosts.
+
+## 2026-12-09 — runtime lists
+
+runtime lists (instances, incidents, tasks, decisions): "Load more" server-side paging (`page.limit` grows by 50); search, state filter and limit kept in URL query (dx-F6, dx-F7).
+
+## 2026-12-09 — improvement study (3 rounds) and plan
+
+`doc/improve-2026-12/`: R1 studies (UX, perf, DX), R2 verified + ranked backlog, R3 plan. WP-A..D below implement rows 1–11; rows 12–18 deferred.
+
+## 2026-12-09 — engine long paths, editor V/H shortcuts (WP-B)
+
+Engine: activation resumes from a microtask after 200 synchronously nested elements, so a 5 000-task sequential chain completes (it overflowed the stack past ~700); shorter paths keep their event order. Editor: `V`/`H` switch to the select/hand tool, Ctrl+Shift+Z redoes (browsers report `Z`), the dead Ctrl+E row is gone, and a test checks every shortcut-help row has a handler.
+
+## 2026-12-09 — WP-C: API retries, `deploy <file>`, lazier CLI
+
+API client never replays a POST/PATCH after it was sent (5xx, timeout); still retries 429, 503 with Retry-After (header honoured) and connection-refused. Error message is `<status> <title>: <detail> (<METHOD> <path>)`. `bpmnkit deploy <file>` routes to deploy. `@bpmnkit/proxy`/`engine` and the TUIs load on demand; `--help` median of 9: ~300 ms → ~270 ms. No-profile hint says `bpmnkit reebe`.
+
+## 2026-12-09 — studio WP-D: lazy routes, polling, bulk cancel
+
+Routes lazy-load (entry chunk 957 KB → 162 KB gzip; dead `manualChunks` rule dropped). Polling pauses while the tab is hidden and stops on terminal instances (`useInstance` polls 5 s while active). Bulk cancel uses `Promise.allSettled`, one toast with per-row failures, failed rows stay selected.
+
+## 2026-12-09 — studio WP-A: autosave flush, scratch→editor, import validation, minimap
+
+Autosave flushes on unmount/`pagehide`/hidden tab and `beforeunload` prompts while pending (`lib/model-io.ts`). Welcome "Start from scratch" creates `Untitled N` and opens it; New Model modal focuses the name, prefilled. Import parses first, toasts `file: msg` per bad file, rejects unknown extensions. `editor.load` is guarded (ErrorState + Download raw). Minimap mounted, `M` toggles.
+
 ## 2026-12-09 — Fly appliance: health check during warm-up, build context
 
 First live `deploy.sh` failed: the builder ran `--warm` (minutes on a cold volume) before binding,

@@ -22,6 +22,12 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { useLocation } from "wouter"
 import { StatusPill } from "../components/StatusPill.js"
 import { Button } from "../components/ui/button.js"
+import {
+	importErrorMessage,
+	nextUntitledName,
+	typeFromFileName,
+	validateContent,
+} from "../lib/model-io.js"
 import { getFsAdapter, isFsMode, storage } from "../storage/index.js"
 import type { FsEntry, ModelFile } from "../storage/types.js"
 import { useModelsStore } from "../stores/models.js"
@@ -396,6 +402,22 @@ export function Models() {
 		return true
 	})
 
+	function openCreate() {
+		setNewName(nextUntitledName(models.map((m) => m.name)))
+		setCreating(true)
+	}
+
+	// The modal focuses its close button on open; move focus to the name field.
+	useEffect(() => {
+		if (!creating) return
+		const t = setTimeout(() => {
+			const el = document.getElementById("model-name") as HTMLInputElement | null
+			el?.focus()
+			el?.select()
+		}, 0)
+		return () => clearTimeout(t)
+	}, [creating])
+
 	async function handleCreate() {
 		if (!newName.trim()) return
 		const content = makeEmptyContent(newType, newName.trim())
@@ -492,10 +514,17 @@ export function Models() {
 	async function handleImport(files: FileList | null) {
 		if (!files) return
 		for (const file of Array.from(files)) {
-			const ext = file.name.split(".").pop()?.toLowerCase()
-			const type: ModelType =
-				ext === "bpmn" ? "bpmn" : ext === "dmn" ? "dmn" : ext === "md" ? "md" : "form"
+			const type = typeFromFileName(file.name)
+			if (!type) {
+				toast.error(importErrorMessage(file.name, "unsupported file type"))
+				continue
+			}
 			const content = await file.text()
+			const invalid = validateContent(type, content)
+			if (invalid) {
+				toast.error(importErrorMessage(file.name, invalid))
+				continue
+			}
 			const name = file.name.replace(/\.[^.]+$/, "")
 			const modelData: Parameters<typeof saveModel>[0] = fsMode
 				? {
@@ -653,7 +682,7 @@ export function Models() {
 									<BookOpen size={14} />
 									Templates
 								</Button>
-								<Button size="sm" onClick={() => setCreating(true)}>
+								<Button size="sm" onClick={() => openCreate()}>
 									<Plus size={14} />
 									New Model
 								</Button>
@@ -725,7 +754,7 @@ export function Models() {
 											: "Create your first model or import an existing file."}
 									</p>
 								</div>
-								<Button onClick={() => setCreating(true)}>
+								<Button onClick={() => openCreate()}>
 									<Plus size={14} />
 									Create model
 								</Button>

@@ -1,5 +1,9 @@
 # Features
 
+## Studio productivity and speed (2026-12-09)
+
+Studio: autosave flushes on leave (no lost edits), "Start from scratch" opens the editor in one action, import validates XML, bad XML shows an error state with "Download raw", minimap toggle `M`, lint chip opens a problems list (click or F8 / Shift+F8 to jump), runtime lists page server-side ("Load more") with filters in the URL, routes lazy-load (entry 957 → 162 KB gzip), polling pauses in hidden tabs. Engine runs 5 000-element sequential paths. Editor `V`/`H` tool keys work. API client never replays a sent POST/PATCH; errors read `<status> <title>: <detail> (<METHOD> <path>)`. CLI: `bpmnkit deploy <file>`.
+
 ## Cloud flow emulated locally (2026-12-03)
 
 `tools/cloud/e2e.sh` runs the browser→build→deploy→operate flow on one machine (~30 s warm): the real `apps/cloud` Worker under `wrangler dev --local`, the real build agent, runner and gateway as local processes, and only Fly replaced by `tools/cloud/fake-fly.mjs`. It covers build dedupe, deploy, C8 calls through `/c8/<env>/v2` and `/api`, in-place swap, new partition with draining, rollback, stop/start and delete. CI: `.github/workflows/cloud-e2e.yml`. Commands for the real Cloudflare/Fly setup (not executed): `doc/bpmn-to-rust/cloud-runbook.md`; integration bugs it found: `doc/bpmn-to-rust/phase16-bugs.md`.

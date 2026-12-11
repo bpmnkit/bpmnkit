@@ -168,23 +168,35 @@ const GATEWAY_TYPES = new Set([
 /** What `getElementType` calls a pool and a lane. */
 const SWIMLANE_TYPES: ReadonlySet<string> = new Set(["participant", "lane"])
 
-const SHORTCUTS: ReadonlyArray<[string, string]> = [
-	["Ctrl+Z", "Undo"],
-	["Ctrl+Y / Ctrl+Shift+Z", "Redo"],
-	["Ctrl+D", "Duplicate"],
-	["Delete / Backspace", "Delete selected"],
-	["Ctrl+A", "Select all"],
-	["Ctrl+C", "Copy"],
-	["Ctrl+X", "Cut"],
-	["Ctrl+V", "Paste"],
-	["Ctrl+F", "Find element"],
-	["Ctrl+K", "Command palette"],
-	["Ctrl+E", "File switcher"],
-	["Ctrl+\\", "Toggle sidebar"],
-	["H", "Hand tool"],
-	["V", "Select tool"],
-	["Escape", "Deselect / cancel"],
-	["Double-click", "Edit label"],
+/**
+ * How a test triggers a row: keyboard events that some handler must consume
+ * (`preventDefault`), a pointer event the editor listens for, or a plugin that owns it.
+ */
+export type ShortcutProbe = KeyboardEventInit[] | { pointer: "dblclick" } | { plugin: string }
+
+export const SHORTCUTS: ReadonlyArray<[string, string, ShortcutProbe]> = [
+	["Ctrl+Z", "Undo", [{ key: "z", ctrlKey: true }]],
+	[
+		"Ctrl+Y / Ctrl+Shift+Z",
+		"Redo",
+		[
+			{ key: "y", ctrlKey: true },
+			{ key: "Z", ctrlKey: true, shiftKey: true },
+		],
+	],
+	["Ctrl+D", "Duplicate", [{ key: "d", ctrlKey: true }]],
+	["Delete / Backspace", "Delete selected", [{ key: "Delete" }, { key: "Backspace" }]],
+	["Ctrl+A", "Select all", [{ key: "a", ctrlKey: true }]],
+	["Ctrl+C", "Copy", [{ key: "c", ctrlKey: true }]],
+	["Ctrl+X", "Cut", [{ key: "x", ctrlKey: true }]],
+	["Ctrl+V", "Paste", [{ key: "v", ctrlKey: true }]],
+	["Ctrl+F", "Find element", [{ key: "f", ctrlKey: true }]],
+	["Ctrl+K", "Command palette", { plugin: "command-palette" }],
+	["Ctrl+\\", "Toggle sidebar", [{ key: "\\", ctrlKey: true }]],
+	["H", "Hand tool", [{ key: "h" }]],
+	["V", "Select tool", [{ key: "v" }]],
+	["Escape", "Deselect / cancel", [{ key: "Escape" }]],
+	["Double-click", "Edit label", { pointer: "dblclick" }],
 ]
 
 export function initEditorHud(

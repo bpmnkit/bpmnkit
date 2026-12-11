@@ -10,6 +10,7 @@ import { createConnectorCatalogPlugin } from "@bpmnkit/plugins/connector-catalog
 import { DmnEditor } from "@bpmnkit/plugins/dmn-editor"
 import { createFlowNavigationPlugin } from "@bpmnkit/plugins/flow-navigation"
 import { createLintPlugin } from "@bpmnkit/plugins/lint"
+import { createMinimapPlugin } from "@bpmnkit/plugins/minimap"
 import { createModelNavigationPlugin } from "@bpmnkit/plugins/model-navigation"
 import { type PresentationApi, createPresentationPlugin } from "@bpmnkit/plugins/presentation"
 import { createProcessRunnerPlugin } from "@bpmnkit/plugins/process-runner"
@@ -41,6 +42,7 @@ import { Link, useLocation, useParams } from "wouter"
 import { useCreateProcessInstance, useDefinitions, useDeployProcess } from "../api/queries.js"
 import { queryClient } from "../api/queryClient.js"
 import { runScenarioWasm } from "../api/run-scenario-wasm.js"
+import { ErrorState } from "../components/ErrorState.js"
 import { CloudDeploy } from "../components/cloud/CloudDeploy.js"
 import { Button } from "../components/ui/button.js"
 import {
@@ -49,6 +51,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.js"
+import { createAutosave } from "../lib/model-io.js"
 import { getFsAdapter } from "../storage/index.js"
 import type { ModelFile } from "../storage/types.js"
 import { useClusterStore } from "../stores/cluster.js"
@@ -738,7 +741,11 @@ export function ModelDetail() {
 	const dmnEditorRef = useRef<DmnEditor | null>(null)
 	const dockRef = useRef<SideDock | null>(null)
 	const presentationApiRef = useRef<PresentationApi | null>(null)
-	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	// Always calls the latest doSave; the debounce outlives any single render.
+	const doSaveRef = useRef<() => Promise<void>>(async () => {})
+	const mdRef = useRef(model?.type === "md" ? (model.content ?? "") : "")
+	const autosaveRef = useRef(createAutosave(() => doSaveRef.current()))
+	const [loadError, setLoadError] = useState<string | null>(null)
 	const runVarsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "unsaved">("saved")
 	const [runMode, setRunMode] = useState(false)
@@ -775,18 +782,17 @@ export function ModelDetail() {
 			const editor = new DmnEditor({ container, theme: rawTheme === "light" ? "light" : "dark" })
 			dmnEditorRef.current = editor
 			if (model.content) {
-				void editor.loadXML(model.content)
+				Promise.resolve(editor.loadXML(model.content)).catch((err: unknown) =>
+					setLoadError(err instanceof Error ? err.message : String(err)),
+				)
 			}
 			const off = editor.onChange(() => {
 				setSaveStatus("unsaved")
-				if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-				saveTimerRef.current = setTimeout(() => {
-					void doSave()
-				}, 2000)
+				autosaveRef.current.schedule()
 			})
 			return () => {
 				off()
-				if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+				autosaveRef.current.flush()
 				editor.destroy()
 				dmnEditorRef.current = null
 			}
@@ -901,7 +907,9 @@ export function ModelDetail() {
 		const tokenHighlight = createTokenHighlightPlugin()
 		// Static analysis on the canvas: a marker per offending element and a
 		// control that counts them and steps through them.
-		const lint = createLintPlugin()
+		const lint = createLintPlugin({
+			onSelect: (id) => editorRef.current?.setSelection([id]),
+		})
 		// Keyboard traversal along sequence flows.
 		const flowNavigation = createFlowNavigationPlugin()
 		// Go-to-reference. The plugin reads what an element points at; this port
@@ -1136,6 +1144,7 @@ export function ModelDetail() {
 				lint,
 				flowNavigation,
 				modelNavigation,
+				createMinimapPlugin(),
 			],
 		})
 		// XML view button — placed in bottom-left HUD panel
@@ -1184,16 +1193,28 @@ export function ModelDetail() {
 		})
 
 		if (model.content) {
-			editor.load(model.content)
+			try {
+				editor.load(model.content)
+			} catch (err) {
+				setLoadError(err instanceof Error ? err.message : String(err))
+			}
 		}
 
 		const off = editor.on("diagram:change", () => {
 			setSaveStatus("unsaved")
-			if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-			saveTimerRef.current = setTimeout(() => {
-				void doSave()
-			}, 2000)
+			autosaveRef.current.schedule()
 		})
+
+		// Minimap is a plain overlay; `M` toggles it (ignored while typing).
+		const minimapEl = () => container.querySelector<HTMLElement>(".bpmnkit-minimap")
+		const onMinimapKey = (e: KeyboardEvent) => {
+			if (e.key.toLowerCase() !== "m" || e.metaKey || e.ctrlKey || e.altKey) return
+			const t = e.target as HTMLElement | null
+			if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+			const el = minimapEl()
+			if (el) el.style.display = el.style.display === "none" ? "" : "none"
+		}
+		window.addEventListener("keydown", onMinimapKey)
 
 		// Register editor AI context for the Studio AI drawer
 		const { saveModel: saveModelFn, upsertModel: upsertModelFn } = useModelsStore.getState()
@@ -1216,7 +1237,8 @@ export function ModelDetail() {
 		return () => {
 			off()
 			offSelect()
-			if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+			window.removeEventListener("keydown", onMinimapKey)
+			autosaveRef.current.flush()
 			processRunner.toolbar.remove()
 			render(null, dock.deployPane)
 			render(null, dock.docsPane)
@@ -1351,6 +1373,16 @@ export function ModelDetail() {
 		URL.revokeObjectURL(url)
 	}
 
+	function handleDownloadRaw() {
+		const blob = new Blob([model?.content ?? ""], { type: "application/octet-stream" })
+		const url = URL.createObjectURL(blob)
+		const link = document.createElement("a")
+		link.href = url
+		link.download = `${model?.name ?? "model"}.${model?.type ?? "txt"}`
+		link.click()
+		URL.revokeObjectURL(url)
+	}
+
 	function handleExportSvg() {
 		const container = editorRef.current?.container
 		const svg = container?.querySelector("svg")
@@ -1388,15 +1420,40 @@ export function ModelDetail() {
 		return () => window.removeEventListener("keydown", handleKeyDown)
 	}, [id, model])
 
+	// Leaving the page must not drop edits made inside the 2 s debounce window.
+	useEffect(() => {
+		const a = autosaveRef.current
+		const onHide = () => a.flush()
+		const onVisibility = () => {
+			if (document.visibilityState === "hidden") a.flush()
+		}
+		const onBeforeUnload = (e: BeforeUnloadEvent) => {
+			if (!a.pending) return
+			a.flush()
+			e.preventDefault()
+		}
+		window.addEventListener("pagehide", onHide)
+		document.addEventListener("visibilitychange", onVisibility)
+		window.addEventListener("beforeunload", onBeforeUnload)
+		return () => {
+			window.removeEventListener("pagehide", onHide)
+			document.removeEventListener("visibilitychange", onVisibility)
+			window.removeEventListener("beforeunload", onBeforeUnload)
+			a.flush()
+		}
+	}, [])
+
 	async function doSave() {
 		if (!model) return
 		let xml: string | null = null
-		if (dmnEditorRef.current) {
+		if (model.type === "md") {
+			xml = mdRef.current
+		} else if (dmnEditorRef.current) {
 			xml = await dmnEditorRef.current.getXML()
 		} else if (editorRef.current) {
 			xml = editorRef.current.exportXml()
 		}
-		if (!xml) return
+		if (xml === null) return
 		setSaveStatus("saving")
 		try {
 			const updated = await saveModel({ ...model, content: xml })
@@ -1407,6 +1464,8 @@ export function ModelDetail() {
 			toast.error("Failed to save model")
 		}
 	}
+
+	doSaveRef.current = doSave
 
 	if (!model) {
 		return (
@@ -1527,14 +1586,9 @@ export function ModelDetail() {
 					onInput={(e) => {
 						const v = (e.target as HTMLTextAreaElement).value
 						setMdContent(v)
+						mdRef.current = v
 						setSaveStatus("unsaved")
-						if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-						saveTimerRef.current = setTimeout(() => {
-							if (!model) return
-							void saveModel({ ...model, content: v })
-								.then(upsertModel)
-								.then(() => setSaveStatus("saved"))
-						}, 1500)
+						autosaveRef.current.schedule()
 					}}
 					aria-label="Markdown editor"
 				/>
@@ -1543,8 +1597,17 @@ export function ModelDetail() {
 			{/* BPMN/DMN/Form editor — hidden in run mode but kept mounted */}
 			<div
 				ref={editorContainerRef}
-				className={`flex-1 overflow-hidden relative min-h-0 ${model.type === "md" || runMode ? "hidden" : ""}`}
+				className={`flex-1 overflow-hidden relative min-h-0 ${model.type === "md" || runMode || loadError ? "hidden" : ""}`}
 			/>
+
+			{loadError && (
+				<div className="flex min-h-0 flex-1 flex-col items-center">
+					<ErrorState title="Could not open this model" description={loadError} />
+					<Button variant="outline" size="sm" className="mb-6" onClick={handleDownloadRaw}>
+						Download raw
+					</Button>
+				</div>
+			)}
 
 			{/* Run mode — live instance view */}
 			{runMode && activeInstanceKey && (

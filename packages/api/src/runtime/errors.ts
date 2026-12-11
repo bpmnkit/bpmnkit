@@ -78,8 +78,16 @@ export class CamundaTimeoutError extends CamundaNetworkError {
 	override readonly name: string = "CamundaTimeoutError"
 }
 
-export function buildHttpError(status: number, body: unknown, url: string): CamundaHttpError {
-	const message = extractMessage(body, status)
+export function buildHttpError(
+	status: number,
+	body: unknown,
+	url: string,
+	method?: string,
+): CamundaHttpError {
+	const message =
+		method !== undefined
+			? describeRequestError(status, body, url, method)
+			: extractMessage(body, status)
 	switch (status) {
 		case 400:
 			return new CamundaValidationError(message, status, body, url)
@@ -107,6 +115,22 @@ export function buildHttpError(status: number, body: unknown, url: string): Camu
 			}
 			return new CamundaHttpError(message, status, body, url)
 	}
+}
+
+/** `<status> <title>: <detail> (<METHOD> <path>)` — says what was called, not just what failed. */
+function describeRequestError(status: number, body: unknown, url: string, method: string): string {
+	const b = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {}
+	const title = typeof b.title === "string" ? b.title : undefined
+	const detail =
+		typeof b.detail === "string" ? b.detail : typeof b.message === "string" ? b.message : undefined
+	let path = url
+	try {
+		path = new URL(url).pathname
+	} catch {
+		// relative or malformed URL: show it as given
+	}
+	const head = [String(status), title].filter(Boolean).join(" ")
+	return `${detail !== undefined ? `${head}: ${detail}` : head} (${method} ${path})`
 }
 
 function extractMessage(body: unknown, status: number): string {
