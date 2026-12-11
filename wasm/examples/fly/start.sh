@@ -37,11 +37,28 @@ bpmnkit-wasm-builder serve \
 pids+=($!)
 
 # host: hot-loads signed workers from the registry; talks to the local reebe over REST.
+# The host serves the workers present at start and exits when there are none, so a supervisor
+# starts it once the first build lands and restarts it when a new worker name appears (a new
+# version of a known worker is hot-swapped by the host itself).
 export CAMUNDA_REST_ADDRESS=http://127.0.0.1:8080
 export CAMUNDA_AUTH_STRATEGY=NONE
-bpmnkit-wasm-host run \
-  --registry "$DATA/registry" \
-  --trusted-key "$KEYS/trusted.hex" &
+workers() { ls "$DATA"/registry/*/CURRENT 2>/dev/null | sort || true; }
+host_supervisor() {
+  local hp="" have="" now
+  trap '[ -n "$hp" ] && kill "$hp" 2>/dev/null; exit 0' TERM INT
+  while :; do
+    now=$(workers)
+    if [ -n "$now" ] && { [ -z "$hp" ] || ! kill -0 "$hp" 2>/dev/null || [ "$now" != "$have" ]; }; then
+      [ -n "$hp" ] && { kill "$hp" 2>/dev/null || true; wait "$hp" 2>/dev/null || true; }
+      bpmnkit-wasm-host run --registry "$DATA/registry" --trusted-key "$KEYS/trusted.hex" \
+        --poll-ms 2000 &
+      hp=$!
+      have=$now
+    fi
+    sleep 2
+  done
+}
+host_supervisor &
 pids+=($!)
 
 trap 'kill "${pids[@]}" 2>/dev/null || true' TERM INT

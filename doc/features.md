@@ -22,6 +22,10 @@ Studio: autosave flushes on leave (no lost edits), "Start from scratch" opens th
 
 `@bpmnkit/feel` computes FEEL numbers as DMN Decimal128 (`FeelNumber`, 34 digits, HALF_EVEN), like Camunda 8, so `0.1 + 0.2 = 0.3` and gateway conditions such as `amount * 1.1 <= 110` take the branch Camunda takes. `toJs` / `fromJs` convert to and from plain JS data; `formatFeelValue` prints a result with every nested number exact.
 
+## Wasm workers on Fly.io (2026-12-05)
+
+`wasm/examples/fly` deploys reebe, `bpmnkit-wasm-builder` and `bpmnkit-wasm-host` as one Fly app (one machine, one `/data` volume, builder API public behind a bearer token, `GET /healthz` unauthenticated). `deploy.sh` creates the app, volume and secrets and runs `fly deploy --remote-only`. `smoke.sh` submits the `check-stock` worker to the builder, waits for the signed build, deploys `smoke.bpmn` to reebe, starts an instance and asserts it completes, so the host's hot-load is exercised end to end. See [the guide](https://bpmnkit.com/docs/guides/wasm-workers).
+
 ## Wasm workers M3-lite: builder, signed registry, hot-load (2026-11-26)
 
 `bpmnkit-wasm-builder` (`serve` / `keygen`) takes a worker's manifest, source and samples over an authenticated HTTP API, builds it in a sandbox (`bwrap` without network, else `prlimit`), signs the component digest and manifest with ed25519 and publishes it to a directory registry. `bpmnkit-wasm-host run --registry <dir> --trusted-key <hex>` verifies each `CURRENT` version and hot-swaps it on the next poll; a bad version keeps the previous one serving. `samples.json` takes canned `http` answers, so `bpmnkit-wasm test` runs HTTP paths offline. The order-fulfilment blueprint (`wasm/examples/order-fulfilment`) runs end to end: builder, registry, host, reebe.
