@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-11 — mainfix #379: wasm builds race on the wasm32 target
+
+bosun's test gate ran the `compile-wasm` and `reebe-wasm` wasm-pack builds in parallel; each runs `rustup target add wasm32-unknown-unknown` when its toolchain lacks the target, and two installs of one component at once fail ("detected conflict"). `scripts/bosun-test-gate.sh` now builds `build:wasm` with `--concurrency=1` before the tests, so the second build finds the first's install. Reproduced locally (target removed, parallel build fails; serial build passes).
+
 ## 2026-12-09 — Fly appliance: health check during warm-up, build context
 
 First live `deploy.sh` failed: the builder ran `--warm` (minutes on a cold volume) before binding,
