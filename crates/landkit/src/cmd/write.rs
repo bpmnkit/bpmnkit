@@ -64,6 +64,9 @@ fn counts(c: &landkit_core::Counts) -> Value {
 }
 
 fn run(ctx: &Ctx, ops: Vec<EditOp>, w: &WriteFlags) -> Res {
+    if let Some(f) = &w.file {
+        crate::load::confine(&ctx.root, f, true).map_err(|m| fail(2, "path", m))?;
+    }
     let ws = ctx.workspace()?;
     let opts = ApplyOptions {
         dry_run: w.dry_run,
@@ -74,7 +77,8 @@ fn run(ctx: &Ctx, ops: Vec<EditOp>, w: &WriteFlags) -> Res {
         Ok(r) => {
             if !w.dry_run {
                 for f in &r.files {
-                    let p = ctx.root.join(&f.path);
+                    let p = crate::load::confine(&ctx.root, &f.path, true)
+                        .map_err(|m| fail(2, "path", m))?;
                     if let Some(dir) = p.parent() {
                         fs::create_dir_all(dir)
                             .map_err(|e| fail(2, "io", format!("{}: {e}", f.path)))?;

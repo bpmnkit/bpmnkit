@@ -17,7 +17,7 @@ use landkit_core::views::view_graph;
 use landkit_core::{EditOp, SourceFile, Workspace};
 use serde_json::{json, Map, Value};
 
-use crate::load::{analysis, load, LoadError};
+use crate::load::{analysis, confine, load, LoadError};
 
 const PROTOCOL: &str = "2025-06-18";
 const GUIDE: &str = include_str!("../assets/guide.md");
@@ -413,16 +413,29 @@ fn edit(root: &Path, args: &Value) -> Result<Out, Rpc> {
         Ok(ws) => ws,
         Err(e) => return no_land(root, e),
     };
+    let file = opt_s(args, "file").map(str::to_string);
+    if let Some(f) = &file {
+        if let Err(m) = confine(root, f, true) {
+            return err_json(json!({ "ok": false, "error": {
+                "kind": "path", "file": f, "message": m } }));
+        }
+    }
     let opts = ApplyOptions {
         dry_run,
         force,
-        file: opt_s(args, "file").map(str::to_string),
+        file,
     };
     match apply(&ws, &ops, &opts) {
         Ok(r) => {
             if !dry_run {
                 for f in &r.files {
-                    let p = root.join(&f.path);
+                    let p = match confine(root, &f.path, true) {
+                        Ok(p) => p,
+                        Err(m) => {
+                            return err_json(json!({ "ok": false, "error": {
+                                "kind": "path", "file": f.path, "message": m } }))
+                        }
+                    };
                     let w = p
                         .parent()
                         .map_or(Ok(()), fs::create_dir_all)

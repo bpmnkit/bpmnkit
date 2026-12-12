@@ -1,5 +1,13 @@
 # Progress
 
+## 2026-12-12 — landkit: path confinement and Host check (PR #383 review)
+
+`land_edit`/CLI write `file`, every written path and BPMN link reads now go through
+`load::confine`: relative only, `..` may not climb out, symlinks must resolve under the root,
+writes must be `.land`. MCP returns `{"ok":false,"error":{"kind":"path",…}}`, the CLI exits 2.
+`landkit serve` answers 403 unless `Host` is localhost / 127.0.0.1 / [::1] with the bound port
+(DNS rebinding). Regression tests in cli, mcp, serve and `load`.
+
 ## 2026-12-12 — landkit: renderer and viewer polish
 
 Cards are C4-style: kind, title, tech and description centred, the middle block centred

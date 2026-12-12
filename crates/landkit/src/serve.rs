@@ -56,7 +56,7 @@ pub fn start(root: PathBuf, port: u16) -> io::Result<u16> {
         for conn in listener.incoming().flatten() {
             let (root, version) = (root.clone(), version.clone());
             thread::spawn(move || {
-                let _ = handle(conn, &root, &version);
+                let _ = handle(conn, &root, &version, port);
             });
         }
     });
@@ -81,21 +81,37 @@ fn respond(s: &mut TcpStream, status: &str, ctype: &str, body: &str) -> io::Resu
     s.flush()
 }
 
-fn handle(mut s: TcpStream, root: &Path, version: &AtomicU64) -> io::Result<()> {
+/// Only loopback names with our own port: a rebinding page reaches 127.0.0.1 under its own host.
+fn host_ok(host: &str, port: u16) -> bool {
+    let Some((name, p)) = host.trim().rsplit_once(':') else {
+        return false;
+    };
+    p == port.to_string() && matches!(name, "localhost" | "127.0.0.1" | "[::1]")
+}
+
+fn handle(mut s: TcpStream, root: &Path, version: &AtomicU64, port: u16) -> io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut r = BufReader::new(s.try_clone()?);
     let mut line = String::new();
     r.read_line(&mut line)?;
-    // Drain the headers; nothing in them matters here.
+    let mut host_good = false;
     loop {
         let mut h = String::new();
         if r.read_line(&mut h)? == 0 || h == "\r\n" || h == "\n" {
             break;
         }
+        if let Some((k, v)) = h.split_once(':') {
+            if k.eq_ignore_ascii_case("host") {
+                host_good = host_ok(v, port);
+            }
+        }
     }
     let mut parts = line.split_whitespace();
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let path = target.split(['?', '#']).next().unwrap_or("");
+    if !host_good {
+        return respond(&mut s, "403 Forbidden", "text/plain", "bad Host header\n");
+    }
     if method != "GET" {
         return respond(&mut s, "405 Method Not Allowed", "text/plain", "GET only\n");
     }

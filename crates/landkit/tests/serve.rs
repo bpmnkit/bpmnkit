@@ -10,7 +10,7 @@ use serde_json::Value;
 
 fn get(port: u16, path: &str) -> (String, String) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
     let mut out = String::new();
     s.read_to_string(&mut out).unwrap();
     let (h, b) = out.split_once("\r\n\r\n").unwrap();
@@ -34,7 +34,7 @@ fn page_and_data_are_live() {
     assert!(v["views"]["index"]["svg"].is_string());
     assert!(get(port, "/nope").0.starts_with("HTTP/1.1 404"));
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    write!(s, "POST / HTTP/1.1\r\n\r\n").unwrap();
+    write!(s, "POST / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
     let mut out = String::new();
     s.read_to_string(&mut out).unwrap();
     assert!(out.starts_with("HTTP/1.1 405"));
@@ -47,7 +47,7 @@ fn reload_event_after_a_file_change() {
     let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let mut w = s.try_clone().unwrap();
-    write!(w, "GET /events HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+    write!(w, "GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
     let mut r = BufReader::new(s);
     let mut line = String::new();
     r.read_line(&mut line).unwrap();
@@ -82,4 +82,32 @@ fn binds_loopback_only() {
     let Some(ip) = ip else { return };
     let r = TcpStream::connect_timeout(&(ip, port).into(), Duration::from_millis(500));
     assert!(r.is_err(), "reachable on {ip}: server is not loopback-only");
+}
+
+#[test]
+fn foreign_host_header_is_forbidden() {
+    let d = detailed();
+    let port = landkit::serve::start(d.path().to_path_buf(), 0).unwrap();
+    let req = |host: &str| {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(s, "GET /data.json HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    };
+    for h in [
+        "evil.example",
+        "evil.example:1",
+        "localhost.evil.com",
+        "127.0.0.1:1",
+    ] {
+        assert!(req(h).starts_with("HTTP/1.1 403"), "{h}");
+    }
+    for h in [
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("[::1]:{port}"),
+    ] {
+        assert!(req(&h).starts_with("HTTP/1.1 200"), "{h}");
+    }
 }

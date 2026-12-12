@@ -282,3 +282,33 @@ fn stdio_round_trip() {
     assert_eq!(lines.len(), 2, "{out}");
     assert_eq!(serde_json::from_str::<Value>(lines[1]).unwrap()["id"], 2);
 }
+
+#[test]
+fn edit_file_outside_root_is_a_path_error() {
+    let d = detailed();
+    let outer = tempfile::TempDir::new().unwrap();
+    let abs = outer.path().join("evil.land");
+    let ops = json!([{ "op": "add", "kind": "system", "id": "evil", "title": "Evil", "props": { "owner": "logistics" } }]);
+    for file in [
+        abs.to_str().unwrap(),
+        "../evil.land",
+        "a/../../evil.land",
+        "notes.txt",
+    ] {
+        let (e, t) = call(d.path(), "land_edit", json!({ "ops": ops, "file": file }));
+        let v: Value = serde_json::from_str(&t).unwrap();
+        assert!(e, "{file}: {t}");
+        assert_eq!(v["ok"], false);
+        assert_eq!(v["error"]["kind"], "path", "{file}: {t}");
+        assert_eq!(v["error"]["file"], file);
+    }
+    assert!(!abs.exists());
+    // Inside the root a new relative file still works.
+    let (e, t) = call(
+        d.path(),
+        "land_edit",
+        json!({ "ops": ops, "file": "sub/new.land" }),
+    );
+    assert!(!e, "{t}");
+    assert!(d.path().join("sub/new.land").exists());
+}

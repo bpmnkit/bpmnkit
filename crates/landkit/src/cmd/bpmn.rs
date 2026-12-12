@@ -27,7 +27,12 @@ pub fn run(ctx: &Ctx, what: Bpmn) -> Res {
             let paths = find_files(&ctx.root, ".bpmn").map_err(|e| fail(2, "io", e.to_string()))?;
             let files: Vec<(String, String)> = paths
                 .into_iter()
-                .filter_map(|p| fs::read_to_string(ctx.root.join(&p)).ok().map(|t| (p, t)))
+                .filter_map(|p| {
+                    crate::load::confine(&ctx.root, &p, false)
+                        .ok()
+                        .and_then(|f| fs::read_to_string(f).ok())
+                        .map(|t| (p, t))
+                })
                 .collect();
             let text = landkit_bpmn::scan::scan(&a.model, &files);
             ctx.out(&text, &json!({ "text": text }));

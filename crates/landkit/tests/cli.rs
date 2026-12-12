@@ -531,3 +531,49 @@ fn every_subcommand_has_help_text() {
     walk(&landkit::cli::Cli::command(), "landkit", &mut bad);
     assert!(bad.is_empty(), "no help: {bad:?}");
 }
+
+#[test]
+fn write_file_outside_root_is_rejected() {
+    let d = detailed();
+    let outer = TempDir::new().unwrap();
+    let target = outer.path().join("evil.land");
+    for file in [
+        target.to_str().unwrap().to_string(),
+        "../evil.land".to_string(),
+        "a/../../evil.land".to_string(),
+        "ok.txt".to_string(),
+    ] {
+        let (c, _, err) = run(
+            d.path(),
+            &[
+                "add", "system", "evil", "Evil", "owner=x", "--file", &file, "--json",
+            ],
+        );
+        assert_eq!(c, 2, "{file}: {err}");
+        assert!(err.contains("must be"), "{file}: {err}");
+    }
+    assert!(!target.exists());
+    assert!(!d.path().parent().unwrap().join("evil.land").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn write_through_symlink_out_of_root_is_rejected() {
+    let d = detailed();
+    let outer = TempDir::new().unwrap();
+    std::os::unix::fs::symlink(outer.path(), d.path().join("link")).unwrap();
+    let (c, _, _) = run(
+        d.path(),
+        &[
+            "add",
+            "system",
+            "evil",
+            "Evil",
+            "owner=x",
+            "--file",
+            "link/x.land",
+        ],
+    );
+    assert_eq!(c, 2);
+    assert!(!outer.path().join("x.land").exists());
+}
