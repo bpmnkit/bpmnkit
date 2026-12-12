@@ -601,15 +601,21 @@ pub fn find(m: &Model, q: &str) -> Answer {
 
 // ---- deps ---------------------------------------------------------------------------------
 
+/// Largest `deps` depth; deeper requests (MCP arguments are unbounded) are clamped.
+pub const DEPS_MAX_DEPTH: u32 = 32;
+
 pub fn deps(m: &Model, id: &str, dir: Dir, depth: u32) -> Result<Answer, QueryError> {
     let root = resolve_id(m, id)?.node();
     let all = edges(m);
-    let depth = depth.max(1);
+    let depth = depth.clamp(1, DEPS_MAX_DEPTH);
     let mut b = Build::default();
     let mut used: HashSet<usize> = HashSet::new();
     let mut seen: Vec<String> = vec![root.clone()];
     let mut frontier = vec![root.clone()];
     for level in 1..=depth {
+        if frontier.is_empty() {
+            break;
+        }
         let mut next: Vec<String> = vec![];
         for s in &frontier {
             for (i, e) in all.iter().enumerate() {

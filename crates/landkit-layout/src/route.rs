@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::compound::{Boxed, Class, Ctx};
+use crate::compound::{Boxed, Class, Ctx, LABEL_CLEAR};
 use crate::geometry::{EdgePath, LabelBox, NodeBox};
 use crate::text::edge_label_size;
 
@@ -121,9 +121,9 @@ fn layered(
             pts.push(abs((ch.at[k + 1], b.rank_start(j))));
             if let (Some(size), Some(&g)) = (label, b.label_gap.get(&e)) {
                 if c == lca && b.items[i].layer == g && r.1 > q.1 {
-                    let m = (q.1 + r.1) / 2;
-                    let at = q.0 + (r.0 - q.0) * (m - q.1) / (r.1 - q.1);
                     let (lc, lr) = axes.swap(size);
+                    let m = label_row(ctx, b, e, g, (q.1, r.1), lr);
+                    let at = q.0 + (r.0 - q.0) * (m - q.1) / (r.1 - q.1);
                     let start = (at - lc / 2).min(b.size.0 - lc).max(0);
                     let (x, y) = abs((start, m - lr / 2));
                     label_box = Some(LabelBox {
@@ -140,6 +140,32 @@ fn layered(
         pts.reverse();
     }
     (pts, label_box)
+}
+
+/// Centre row (layer axis) of edge `e`'s label inside gap `g` spanning `span`. Alone it sits in
+/// the middle; with others in the same gap they stack in edge order, so no two labels overlap.
+fn label_row(ctx: &Ctx, b: &Boxed, e: usize, g: usize, span: (i32, i32), own: i32) -> i32 {
+    let mates: Vec<(usize, i32)> = b
+        .label_gap
+        .iter()
+        .filter(|&(_, &l)| l == g)
+        .filter_map(|(&o, _)| {
+            let text = ctx.g.edges[o].label.as_deref()?;
+            Some((o, ctx.axes.swap(edge_label_size(text, ctx.g.edges[o].count)).1))
+        })
+        .collect();
+    if mates.len() < 2 {
+        return (span.0 + span.1) / 2;
+    }
+    let total: i32 = mates.iter().map(|m| m.1).sum::<i32>() + (mates.len() as i32 - 1) * LABEL_CLEAR;
+    let mut top = span.0 + (span.1 - span.0 - total) / 2;
+    for (o, h) in mates {
+        if o == e {
+            return top + own / 2;
+        }
+        top += h + LABEL_CLEAR;
+    }
+    (span.0 + span.1) / 2
 }
 
 /// An edge between a container and one of its descendants: from the container's start border

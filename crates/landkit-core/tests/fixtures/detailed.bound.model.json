@@ -570,6 +570,7 @@
       "elements": [
         "commerce.shop",
         "commerce.shop.api",
+        "commerce.billing",
         "wms",
         "backoffice"
       ]

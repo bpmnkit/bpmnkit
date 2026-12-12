@@ -114,20 +114,13 @@ fn detailed_binds_five_steps_in_flow_order() {
 #[test]
 fn bound_model_matches_the_fixture() {
     let got = detailed().model;
-    let want = fs::read_to_string(fixtures().join("detailed.bound.model.json")).unwrap();
-    let mut got = got;
-    // Auto views belong to S3; blanked as in the S2 test.
-    for (id, v) in got.views.iter_mut() {
-        if id != "index" {
-            v.elements.clear();
-        }
+    let path = fixtures().join("detailed.bound.model.json");
+    if std::env::var("UPDATE_SNAPSHOTS").is_ok() {
+        fs::write(&path, got.to_json()).unwrap();
     }
-    let mut want: Model = serde_json::from_str(&want).unwrap();
-    for (id, v) in want.views.iter_mut() {
-        if id != "index" {
-            v.elements.clear();
-        }
-    }
+    let want = fs::read_to_string(&path).unwrap();
+    // Views included: they are recomputed from the bound steps, so a stale list shows up here.
+    let want: Model = serde_json::from_str(&want).unwrap();
     assert_eq!(got.to_json(), want.to_json());
 }
 

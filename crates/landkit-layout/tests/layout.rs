@@ -364,6 +364,18 @@ fn check_invariants(g: &ViewGraph, l: &Layout, what: &str) {
             }
         }
     }
+    // Labels must not collide with each other either.
+    let labels: Vec<(&str, (i32, i32, i32, i32))> = l
+        .edges
+        .iter()
+        .filter_map(|p| p.label.map(|lb| (p.id.as_str(), (lb.x, lb.y, lb.w, lb.h))))
+        .collect();
+    for (i, (ia, a)) in labels.iter().enumerate() {
+        for (ib, b) in &labels[i + 1..] {
+            let overlap = a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3;
+            assert!(!overlap, "{what}: labels of {ia} and {ib} overlap");
+        }
+    }
 }
 
 // ---------------------------------------------------------------- behaviour

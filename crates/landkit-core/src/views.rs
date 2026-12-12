@@ -141,7 +141,8 @@ fn explicit(model: &Model, view: &ViewDef) -> Vec<String> {
             _ => {}
         }
         let level = if view.of.is_some() {
-            depth - base
+            // Saturating: an orphaned flat-dotted id can sit under `of` by name with a shorter chain.
+            depth.saturating_sub(base)
         } else {
             depth
         };

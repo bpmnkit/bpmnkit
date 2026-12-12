@@ -40,16 +40,30 @@ fn full(a: &Answer) -> String {
 fn assert_valid(text: &str) {
     let a = analyze(&Workspace::new(vec![SourceFile::new(
         "out.land",
-        text.to_string(),
+        // `process:` is the query layer's id prefix for processes, not landkit syntax.
+        text.replace("process:", ""),
     )]));
     let bad: Vec<_> = a
         .model
         .diagnostics
         .iter()
-        .filter(|d| d.code.name().starts_with("L0"))
+        .filter(|d| is_syntax_error(&d.code))
         .collect();
     assert!(bad.is_empty(), "{bad:?} in\n{text}");
-    let _ = Code::L001;
+}
+
+/// `Code::name()` is the kebab name, so match on the L0xx variant itself.
+fn is_syntax_error(c: &Code) -> bool {
+    matches!(
+        c,
+        Code::L001 | Code::L002 | Code::L003 | Code::L004 | Code::L005
+    )
+}
+
+#[test]
+fn assert_valid_rejects_bad_landkit() {
+    let r = std::panic::catch_unwind(|| assert_valid("system a {\n"));
+    assert!(r.is_err(), "unclosed block must fail assert_valid");
 }
 
 fn check(name: &str, a: &Answer) {
@@ -367,4 +381,17 @@ fn labels_with_braces_or_a_leading_quote_are_quoted() {
     let t = full(&deps(&m, "a", Dir::Out, 1).unwrap());
     assert!(t.contains("a -> b: \"x } y\""), "{t}");
     assert!(t.contains("a -> c: \"'z\""), "{t}");
+}
+
+#[test]
+fn deps_depth_is_clamped_and_stops_on_empty_frontier() {
+    let m = detailed();
+    let t = std::time::Instant::now();
+    let a = deps(&m, "commerce.shop.api", Dir::Out, u32::MAX).unwrap();
+    assert!(t.elapsed().as_secs() < 5, "depth must not spin");
+    assert!(
+        full(&a).contains(&format!("depth {DEPS_MAX_DEPTH}")),
+        "{}",
+        full(&a)
+    );
 }

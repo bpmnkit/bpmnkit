@@ -227,3 +227,15 @@ fn element_named_index_does_not_replace_the_index_view() {
         .iter()
         .any(|d| d.code == landkit_core::Code::L503 && d.message.contains("element id `index`")));
 }
+
+/// An element declared flat-dotted whose middle parent does not exist is reset to the root, so its
+/// chain is shorter than the scope's even though the id lies under the scope; the explicit view
+/// must not underflow on that.
+#[test]
+fn explicit_view_of_nested_scope_survives_orphaned_descendant() {
+    let m = model_of(
+        "system a { component b }\ncomponent a.b.x.y\nview v { of: a.b\n depth: 3 }\n",
+    );
+    let v = &m.views["v"];
+    assert!(v.elements.contains(&"a.b".to_string()));
+}

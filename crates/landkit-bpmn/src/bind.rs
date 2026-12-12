@@ -308,6 +308,12 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
         m.processes.get_mut(&pid).unwrap().steps = steps;
     }
     derive(m);
+    // Process views list what their steps touch, and the steps just changed.
+    let views: Vec<String> = m.views.keys().cloned().collect();
+    for id in views {
+        let els = landkit_core::views::visible(m, &id);
+        m.views[&id].elements = els;
+    }
     m.diagnostics.extend(diags);
     sort_diagnostics(&mut m.diagnostics);
 }

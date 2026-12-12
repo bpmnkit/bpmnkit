@@ -13,7 +13,7 @@ use crate::route;
 use crate::text::edge_label_size;
 
 /// Clearance between an edge label and the rows above and below it.
-const LABEL_CLEAR: i32 = 16;
+pub(crate) const LABEL_CLEAR: i32 = 16;
 
 /// Lays out one view: integer boxes and polylines in `ViewGraph` order (design §8).
 pub fn layout(g: &ViewGraph) -> Layout {
@@ -447,11 +447,20 @@ fn build(ctx: &Ctx, c: usize, size: &[(i32, i32)], boxed: &[Option<Boxed>]) -> B
         ext[it.layer] = ext[it.layer].max(it.size.1);
     }
     let mut gap = vec![RANK_GAP; ranks + 1];
+    // Labels sharing a gap stack one above the other (see `route::layered`), so the gap must hold
+    // all of them.
+    let mut stacked: BTreeMap<usize, (i32, i32)> = BTreeMap::new();
     for (&e, &l) in &label_gap {
         if let Some(text) = &g.edges[e].label {
-            let need = axes.swap(edge_label_size(text, g.edges[e].count)).1 + 2 * LABEL_CLEAR;
-            gap[l] = gap[l].max(need);
+            let h = axes.swap(edge_label_size(text, g.edges[e].count)).1;
+            let s = stacked.entry(l).or_insert((0, 0));
+            s.0 += h;
+            s.1 += 1;
         }
+    }
+    for (l, (heights, n)) in stacked {
+        let need = heights + (n - 1) * LABEL_CLEAR + 2 * LABEL_CLEAR;
+        gap[l] = gap[l].max(need);
     }
     let mut rows = vec![(0, 0); ranks + 2];
     let mut r = rs;

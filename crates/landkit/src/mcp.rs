@@ -21,7 +21,7 @@ use crate::load::{analysis, confine, load, LoadError};
 const PROTOCOL: &str = "2025-06-18";
 const GUIDE: &str = include_str!("../assets/guide.md");
 const SCHEMA: &str = include_str!("../../landkit-core/schema/landkit.schema.json");
-const DEFAULT_TOKENS: u64 = 2000;
+const DEFAULT_TOKENS: u32 = 2000;
 const MAX_DIAGNOSTICS: usize = 50;
 
 /// A JSON-RPC error: code and message.
@@ -50,8 +50,15 @@ fn err_json(v: Value) -> Result<Out, Rpc> {
 
 pub fn run(root: &Path) -> io::Result<()> {
     let stdout = io::stdout();
-    for line in io::stdin().lock().lines() {
-        let line = line?;
+    let mut stdin = io::stdin().lock();
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        if stdin.read_until(b'\n', &mut buf)? == 0 {
+            break;
+        }
+        // Lossy: one bad byte becomes a JSON parse error for that request, not a dead server.
+        let line = String::from_utf8_lossy(&buf);
         if line.trim().is_empty() {
             continue;
         }
@@ -204,8 +211,11 @@ fn opt_s<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
     args.get(k).and_then(Value::as_str)
 }
 
-fn opt_u(args: &Value, k: &str) -> Option<u64> {
-    args.get(k).and_then(Value::as_u64)
+/// Unsigned argument, saturated to `u32` (never truncated: 2^32 would wrap to 0).
+fn opt_u(args: &Value, k: &str) -> Option<u32> {
+    args.get(k)
+        .and_then(Value::as_u64)
+        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
 fn no_land(root: &Path, e: LoadError) -> Result<Out, Rpc> {
@@ -225,8 +235,19 @@ fn query_err(e: QueryError) -> Result<Out, Rpc> {
 
 /// Budgeted text; the CLI trailer `--after K` becomes the tool argument `after=K`.
 fn budgeted(a: &Answer, args: &Value, next: &str) -> Result<Out, Rpc> {
-    let max = opt_u(args, "max_tokens").unwrap_or(DEFAULT_TOKENS) as u32;
-    let text = render(a, max, opt_s(args, "after"), next).replace(" --after ", " after=");
+    let max = opt_u(args, "max_tokens").unwrap_or(DEFAULT_TOKENS);
+    let text = render(a, max, opt_s(args, "after"), next);
+    // Only the trailer's hint is rewritten; a global replace would also edit element text.
+    let text = text
+        .split_inclusive('\n')
+        .map(|l| {
+            if l.starts_with("# truncated:") {
+                l.replace(" --after ", " after=")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<String>();
     ok(text)
 }
 
@@ -244,7 +265,7 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Out, Rpc> {
     let m = &a.model;
     match name {
         "land_summary" => {
-            let depth = opt_u(args, "depth").unwrap_or(1) as u32;
+            let depth = opt_u(args, "depth").unwrap_or(1);
             budgeted(
                 &query::summary(m, depth),
                 args,
@@ -270,7 +291,7 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Out, Rpc> {
                 Some("both") | None => (Dir::Both, "both"),
                 Some(o) => return Err(invalid(format!("bad direction `{o}`: in, out or both"))),
             };
-            let depth = opt_u(args, "depth").unwrap_or(1) as u32;
+            let depth = opt_u(args, "depth").unwrap_or(1);
             match query::deps(m, id, dir, depth) {
                 Ok(r) => budgeted(
                     &r,
