@@ -1,4 +1,4 @@
-//! `guide`, `schema`, `init`, and the S11 stubs `serve` and `mcp` (S10).
+//! `guide`, `schema`, `init`, `serve` and `mcp` (S10, S11).
 
 use std::fs;
 
@@ -90,18 +90,15 @@ pub fn init(ctx: &Ctx, ai: bool) -> Res {
     Ok(0)
 }
 
-pub fn serve(_: &Ctx, _port: u16) -> Res {
-    Err(fail(
-        2,
-        "unsupported",
-        "serve is not available yet (landkit S11)",
-    ))
+pub fn serve(ctx: &Ctx, port: u16) -> Res {
+    // Fail early with the usual hint when there is nothing to show.
+    ctx.workspace()?;
+    crate::serve::serve(ctx.root.clone(), port)
+        .map_err(|e| fail(2, "io", format!("serve: {e}")))?;
+    Ok(0)
 }
 
-pub fn mcp(_: &Ctx) -> Res {
-    Err(fail(
-        2,
-        "unsupported",
-        "mcp is not available yet (landkit S11)",
-    ))
+pub fn mcp(ctx: &Ctx) -> Res {
+    crate::mcp::run(&ctx.root).map_err(|e| fail(2, "io", format!("mcp: {e}")))?;
+    Ok(0)
 }

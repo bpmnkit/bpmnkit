@@ -49,6 +49,7 @@ fn key_value_items() {
     assert_eq!(sel(&m, &["owner=logistics"]), ["wms", "wms.ship"]);
     assert_eq!(sel(&m, &["status=planned"]), ["commerce.shop.api.refund"]);
     assert_eq!(sel(&m, &["external=true"]), ["psp"]);
+    assert_eq!(sel(&m, &["tech=Kafka"]), ["commerce.shop.events"]);
     assert_eq!(
         sel(&m, &["process=order-to-cash"]),
         ["commerce.shop.api.place-order", "wms.ship", "backoffice"]

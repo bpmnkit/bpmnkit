@@ -15,7 +15,8 @@
 		"build": "tsc && node scripts/build.mjs",
 		"typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
 		"check": "biome check .",
-		"test": "vitest run"
+		"test": "vitest run",
+		"smoke": "node scripts/smoke.mjs"
 	},
 	"dependencies": {
 		"@bpmnkit/canvas": "workspace:^",
