@@ -45,14 +45,7 @@ fn detailed_binds_five_steps_in_flow_order() {
     let m = detailed().model;
     let p = &m.processes["order-to-cash"];
     assert!(p.bpmn.as_ref().unwrap().found);
-    let got: Vec<(
-        &str,
-        Option<&str>,
-        Option<&str>,
-        Option<u32>,
-        Vec<&str>,
-        &str,
-    )> = p
+    let got: Vec<_> = p
         .steps
         .iter()
         .map(|s| {
