@@ -1,5 +1,15 @@
 # Progress
 
+## 2026-12-12 — landkit S0: contracts
+
+Four new workspace crates (`landkit-core`, `landkit-layout`, `landkit-bpmn`, `landkit`; `publish =
+false`) with every module file of the plan, so later streams never edit a `lib.rs`. Shared types:
+source/span, diagnostic codes (32) and report, resolved model with deterministic JSON, view graph,
+edit ops, layout geometry and text metrics; `landkit --version` (also as `bpmnkit-land`). JSON
+schema, fixtures (§2.1 examples, three expected models, 25 error cases, four writer variants, BPMN
+file, lens cases, sample SVG and payload) and `@bpmnkit/landkit-viewer` (private) with the TS
+contract. Decisions in `doc/landkit/03-plan.md` §2.9.
+
 ## 2026-12-12 — landkit: plan (round 3)
 
 `doc/landkit/03-plan.md`: v1 in 13 streams (S0 contracts first, then parallel waves), each with

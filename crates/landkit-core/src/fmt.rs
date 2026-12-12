@@ -1,0 +1,1 @@
+//! Formatter, idempotent (S1).

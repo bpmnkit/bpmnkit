@@ -1,0 +1,6 @@
+system b "B"
+system a "A" {
+  tech: Rust
+  tech: Go
+}
+a -> b

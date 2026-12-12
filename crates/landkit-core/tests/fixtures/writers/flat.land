@@ -1,0 +1,35 @@
+# writer variant: flat dotted declarations at top level, one-line blocks with commas
+landscape "Acme retail" { strict: true, require: [owner] }
+team payments "Payments" { contact: "#payments" }
+team logistics "Logistics"
+
+group commerce "Commerce"
+system commerce.shop "Web shop" { owner: payments, tags: [pci], repo: https://github.com/acme/shop }
+component commerce.shop.api "Shop API" { tech: Rust }
+feature commerce.shop.api.place-order "Place order"
+feature commerce.shop.api.refund "Refund order" { status: planned }
+store commerce.shop.db "Orders DB" { tech: Postgres }
+queue commerce.shop.events "Order events" { tech: Kafka }
+commerce.shop.api -> commerce.shop.db
+commerce.shop.api -> commerce.shop.events: OrderPlaced { async: true }
+
+system commerce.billing "Billing" { owner: payments }
+feature commerce.billing.charge "Charge card" { job: charge-card }
+feature commerce.billing.invoice "Create invoice" { job: [create-invoice, send-invoice] }
+commerce.billing -> psp: charge { tech: REST }
+
+system wms "Warehouse" { owner: logistics, status: deprecated, meta { replaced-by: wms2, sunset: 2027-06 } }
+feature wms.ship "Create shipment"
+wms -> commerce.shop.events: consumes { async: true }
+
+system psp "Payment provider" { external: true, owner: payments }
+actor backoffice "Back office"
+
+process order-to-cash "Order to cash" {
+  bpmn: processes/order-to-cash.bpmn#Process_OrderToCash, owner: payments
+  step Task_PlaceOrder -> commerce.shop.api.place-order
+  step Task_Review -> backoffice: manual check above 1000 EUR
+  step Task_Ship -> wms.ship
+}
+
+view payments-scope "What payments owns" { include: [owner=payments, psp], exclude: [status=retired], depth: 2, direction: right }
