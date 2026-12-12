@@ -1,32 +1,67 @@
 //! Mermaid flowchart export.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use crate::graph::{VNode, ViewGraph};
 use crate::model::{Direction, Kind};
 
-/// Mermaid-safe, unique ids: non-alphanumerics become `_`; a clash gets a numeric suffix.
+/// Words Mermaid parses as syntax when they stand alone as an id.
+const RESERVED: &[&str] = &[
+    "end",
+    "graph",
+    "flowchart",
+    "subgraph",
+    "class",
+    "classDef",
+    "click",
+    "style",
+    "linkStyle",
+    "default",
+    "direction",
+];
+
+/// Mermaid-safe, unique ids: non-alphanumerics become `_`; a clash (with an earlier node or with
+/// a node whose own id already looks like the suffixed form) gets a numeric suffix.
 fn ids(g: &ViewGraph) -> HashMap<&str, String> {
-    let mut used: HashMap<String, u32> = HashMap::new();
+    let mut used: HashSet<String> = HashSet::new();
     let mut out = HashMap::new();
     for n in &g.nodes {
-        let base: String =
+        let mut base: String =
             n.id.chars()
                 .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
                 .collect();
-        let c = used.entry(base.clone()).or_insert(0);
-        *c += 1;
-        out.insert(
-            n.id.as_str(),
-            if *c == 1 { base } else { format!("{base}_{c}") },
-        );
+        if RESERVED.contains(&base.as_str()) {
+            base.push('_');
+        }
+        let mut id = base.clone();
+        let mut k = 1;
+        while !used.insert(id.clone()) {
+            k += 1;
+            id = format!("{base}_{k}");
+        }
+        out.insert(n.id.as_str(), id);
     }
     out
 }
 
+/// Escapes what would end a quoted label or edge text early or read as markup, via Mermaid's
+/// `#code;` entities.
 fn text(s: &str) -> String {
-    s.replace('"', "#quot;")
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '#' => o.push_str("#35;"),
+            '"' => o.push_str("#quot;"),
+            '<' => o.push_str("#lt;"),
+            '>' => o.push_str("#gt;"),
+            '&' => o.push_str("#amp;"),
+            '|' => o.push_str("#124;"),
+            '\n' | '\r' => o.push(' '),
+            c => o.push(c),
+        }
+    }
+    o
 }
 
 fn caption(n: &VNode) -> String {
@@ -107,4 +142,51 @@ pub fn to_mermaid(g: &ViewGraph) -> String {
         let _ = writeln!(out, "  class {} external", external.join(","));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn graph(nodes: &[(&str, &str)], edge_label: &str) -> ViewGraph {
+        let n = |(id, title): &(&str, &str)| {
+            serde_json::json!({
+                "id": id, "kind": "system", "title": title, "status": "live",
+                "external": false, "implicit": false, "compound": false,
+                "features": 0, "processes": 0
+            })
+        };
+        serde_json::from_value(serde_json::json!({
+            "id": "t", "title": "t", "direction": "down",
+            "nodes": nodes.iter().map(n).collect::<Vec<_>>(),
+            "edges": [{ "id": "e", "from": nodes[0].0, "to": nodes[1].0, "async": false,
+                        "count": 1, "label": edge_label, "rels": [] }]
+        }))
+        .expect("graph json")
+    }
+
+    #[test]
+    fn labels_are_escaped_and_ids_never_clash() {
+        // `a.b` sanitises to `a_b`, which is also a real id; `end` is a Mermaid keyword.
+        let g = graph(
+            &[
+                ("a.b", "A \"x\" <b> #1 | y"),
+                ("a_b", "plain"),
+                ("a-b", "c"),
+                ("end", "e"),
+            ],
+            "say \"hi\" | now",
+        );
+        let m = to_mermaid(&g);
+        assert!(
+            m.contains("a_b[\"A #quot;x#quot; #lt;b#gt; #35;1 #124; y\"]"),
+            "{m}"
+        );
+        assert!(
+            m.contains("a_b_2[\"plain\"]") && m.contains("a_b_3[\"c\"]"),
+            "{m}"
+        );
+        assert!(m.contains("end_[\"e\"]"), "{m}");
+        assert!(m.contains("-->|say #quot;hi#quot; #124; now|"), "{m}");
+    }
 }

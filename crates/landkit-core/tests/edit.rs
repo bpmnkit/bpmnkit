@@ -546,3 +546,55 @@ fn move_updates_view_selectors_and_other_files() {
         "commerce.shop.api -> commerce.psp: refund\n"
     );
 }
+
+#[test]
+fn move_on_crlf_files_keeps_line_endings_and_bytes() {
+    let crlf = mid().replace('\n', "\r\n");
+    let r = run(&crlf, r#"{"op":"move","id":"psp","parent":"shop"}"#).unwrap();
+    let out = text_of(&r, "main.land");
+    assert!(out.contains("system psp \"Payment provider\" { external: true }\r\n"));
+    assert!(
+        !out.replace("\r\n", "").contains('\n'),
+        "mixed line endings"
+    );
+    assert!(out.contains("shop.api -> shop.psp: charge card"));
+    let r = run(&crlf, r#"{"op":"move","id":"shop","parent":"psp"}"#).unwrap();
+    let out = text_of(&r, "main.land");
+    assert!(
+        !out.replace("\r\n", "").contains('\n'),
+        "mixed line endings"
+    );
+    assert!(out.contains("  system shop \"Web shop\" {\r\n"), "{out:?}");
+    assert!(out.contains("    web -> api: place order\r\n"), "{out:?}");
+    let r = run(&crlf, r#"{"op":"move","id":"shop.db"}"#).unwrap();
+    let out = text_of(&r, "main.land");
+    assert!(
+        !out.replace("\r\n", "").contains('\n'),
+        "mixed line endings"
+    );
+    assert!(out.contains("  api -> db\r\n"));
+}
+
+#[test]
+fn set_quotes_values_that_would_read_as_a_comment() {
+    let out = edit(
+        &mid(),
+        r##"{"op":"set","id":"shop","props":{"contact":"#payments"}}"##,
+    );
+    assert!(out.contains("\"#payments\""), "{out}");
+}
+
+#[test]
+fn move_rewrites_inner_paths_on_crlf_files() {
+    let src = "system p {\n  component a\n  system s {\n    component c\n    component d\n    c -> a\n    c -> d\n  }\n}\n";
+    let lf = edit(src, r#"{"op":"move","id":"p.s"}"#);
+    assert!(lf.contains("c -> p.a"), "{lf}");
+    let crlf = src.replace('\n', "\r\n");
+    let r = run(&crlf, r#"{"op":"move","id":"p.s"}"#).unwrap();
+    let out = text_of(&r, "main.land");
+    assert_eq!(out.replace("\r\n", "\n"), lf);
+    assert!(
+        !out.replace("\r\n", "").contains('\n'),
+        "mixed line endings"
+    );
+}

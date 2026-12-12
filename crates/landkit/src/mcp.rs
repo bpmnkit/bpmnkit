@@ -4,7 +4,6 @@
 //! `land_edit` return compact JSON diagnostics, and `land_edit` is the only write tool
 //! (every op is an "ensure", so repeating a call is safe).
 
-use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
@@ -428,22 +427,14 @@ fn edit(root: &Path, args: &Value) -> Result<Out, Rpc> {
     match apply(&ws, &ops, &opts) {
         Ok(r) => {
             if !dry_run {
-                for f in &r.files {
-                    let p = match confine(root, &f.path, true) {
-                        Ok(p) => p,
-                        Err(m) => {
-                            return err_json(json!({ "ok": false, "error": {
-                                "kind": "path", "file": f.path, "message": m } }))
-                        }
-                    };
-                    let w = p
-                        .parent()
-                        .map_or(Ok(()), fs::create_dir_all)
-                        .and_then(|()| fs::write(&p, &f.text));
-                    if let Err(e) = w {
-                        return err_json(json!({ "ok": false, "error": {
-                            "kind": "io", "message": format!("{}: {e}", f.path) } }));
-                    }
+                let files: Vec<(String, String)> = r
+                    .files
+                    .iter()
+                    .map(|f| (f.path.clone(), f.text.clone()))
+                    .collect();
+                if let Err((kind, message)) = crate::load::write_all(root, &files) {
+                    return err_json(json!({ "ok": false, "error": {
+                        "kind": kind, "message": message } }));
                 }
             }
             ok(json!({

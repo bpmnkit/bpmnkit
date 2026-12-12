@@ -1,4 +1,5 @@
-// One plain store for the whole viewer: no framework, so no Zustand.
+// One Zustand vanilla store for the whole viewer (no framework, so no React binding).
+import { createStore as createZustand } from "zustand/vanilla"
 import type { Lens } from "./contract.js"
 
 export interface State {
@@ -19,21 +20,16 @@ export interface Store {
 }
 
 export function createStore(init: State): Store {
-	let state = init
-	const subs = new Set<() => void>()
+	const api = createZustand<State>(() => init)
 	return {
-		get: () => state,
+		get: () => api.getState(),
 		set(patch) {
-			const next = { ...state, ...patch }
+			const next = { ...api.getState(), ...patch }
 			// `exactOptionalPropertyTypes`-safe clear: undefined deletes the key.
 			for (const k of Object.keys(next) as (keyof State)[])
 				if (next[k] === undefined) delete next[k]
-			state = next
-			for (const fn of [...subs]) fn()
+			api.setState(next, true)
 		},
-		subscribe(fn) {
-			subs.add(fn)
-			return () => subs.delete(fn)
-		},
+		subscribe: (fn) => api.subscribe(() => fn()),
 	}
 }

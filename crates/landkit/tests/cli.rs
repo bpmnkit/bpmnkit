@@ -407,6 +407,18 @@ fn export_mermaid() {
 }
 
 #[test]
+fn bpmn_links_refuses_files_outside_the_root() {
+    let d = detailed();
+    let outside = tempfile::TempDir::new().unwrap();
+    let f = outside.path().join("x.bpmn");
+    fs::write(&f, "<definitions/>").unwrap();
+    let (c, _, err) = run(d.path(), &["bpmn", "links", f.to_str().unwrap()]);
+    assert_ne!(c, 0, "{err}");
+    let (c, _, _) = run(d.path(), &["bpmn", "links", "../x.bpmn"]);
+    assert_ne!(c, 0);
+}
+
+#[test]
 fn bpmn_links_and_scan() {
     let d = detailed();
     let (c, out, _) = run(d.path(), &["bpmn", "links", "processes/order-to-cash.bpmn"]);

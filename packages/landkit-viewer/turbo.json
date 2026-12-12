@@ -1,0 +1,15 @@
+{
+	"extends": ["//"],
+	"tasks": {
+		"build": {
+			"dependsOn": ["^build", "@bpmnkit/ui#build"],
+			"outputs": ["dist/**"]
+		},
+		"test": {
+			"dependsOn": ["^build", "^build:wasm", "@bpmnkit/ui#build"]
+		},
+		"typecheck": {
+			"dependsOn": ["^build", "^build:wasm", "@bpmnkit/ui#build"]
+		}
+	}
+}

@@ -76,16 +76,12 @@ fn run(ctx: &Ctx, ops: Vec<EditOp>, w: &WriteFlags) -> Res {
     match apply(&ws, &ops, &opts) {
         Ok(r) => {
             if !w.dry_run {
-                for f in &r.files {
-                    let p = crate::load::confine(&ctx.root, &f.path, true)
-                        .map_err(|m| fail(2, "path", m))?;
-                    if let Some(dir) = p.parent() {
-                        fs::create_dir_all(dir)
-                            .map_err(|e| fail(2, "io", format!("{}: {e}", f.path)))?;
-                    }
-                    fs::write(&p, &f.text)
-                        .map_err(|e| fail(2, "io", format!("{}: {e}", f.path)))?;
-                }
+                let files: Vec<(String, String)> = r
+                    .files
+                    .iter()
+                    .map(|f| (f.path.clone(), f.text.clone()))
+                    .collect();
+                crate::load::write_all(&ctx.root, &files).map_err(|(k, m)| fail(2, k, m))?;
             }
             for d in &r.diagnostics {
                 eprintln!("{}", super::read::human(d));

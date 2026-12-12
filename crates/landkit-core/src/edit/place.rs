@@ -136,7 +136,7 @@ pub(crate) fn quote(s: &str) -> String {
 fn bare_ok(s: &str, extra: &[char]) -> bool {
     !s.is_empty()
         && s.trim() == s
-        && !s.starts_with(['"', '\'', '['])
+        && !s.starts_with(['"', '\'', '[', '#'])
         && !s.contains(" #")
         && !s
             .chars()

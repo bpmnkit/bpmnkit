@@ -19,4 +19,7 @@ pub use geometry::{
     TITLE_BAND,
 };
 pub use svg::{layout_json, render_svg, SvgOptions};
-pub use text::{chars_fit, clamp_label, label_size, mono_width, wrap, LABEL_MAX_CHARS};
+pub use text::{
+    chars_fit, clamp_label, edge_label_size, edge_label_text, label_size, mono_width, wrap,
+    LABEL_MAX_CHARS,
+};

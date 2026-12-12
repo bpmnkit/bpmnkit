@@ -17,9 +17,10 @@ pub fn run(ctx: &Ctx, what: Bpmn) -> Res {
                 .unwrap_or(&file)
                 .trim_start_matches("./")
                 .to_string();
-            let xml = fs::read_to_string(ctx.root.join(&rel))
-                .or_else(|_| fs::read_to_string(&file))
-                .map_err(|e| fail(2, "io", format!("{file}: {e}")))?;
+            let path =
+                crate::load::confine(&ctx.root, &rel, false).map_err(|m| fail(2, "path", m))?;
+            let xml =
+                fs::read_to_string(path).map_err(|e| fail(2, "io", format!("{file}: {e}")))?;
             let v = landkit_bpmn::links::links(&a.model, &rel, &xml);
             println!("{}", serde_json::to_string_pretty(&v).expect("json"));
         }

@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-12 — landkit: PR #383 review fixes (round 2)
+
+- `move` on CRLF files spliced offsets from the original into LF-normalised text (corruption);
+  now splices first, then normalises. Bare `#value` is quoted so `set contact "#payments"` is not
+  read back as a comment.
+- `confine` rejects dangling symlinks; `bpmn links` goes through it; multi-file edits are staged to
+  temp files and renamed (rolled back on failure) via `load::write_all` (CLI and MCP).
+- Edge pills are sized from label + `×N`; `path` enumerates at most the limit (forward DFS, same
+  order) so dense graphs no longer blow up; Mermaid export escapes labels and dedupes/reserves ids.
+- landkit-viewer: store on `zustand/vanilla`; `@bpmnkit/ui` (build-time only, already a root dev
+  dependency) dropped from its dependencies, build order kept by a package `turbo.json`;
+  landkit guide sidebar order 26 (was a duplicate 16).
+
 ## 2026-12-12 — landkit: path confinement and Host check (PR #383 review)
 
 `land_edit`/CLI write `file`, every written path and BPMN link reads now go through

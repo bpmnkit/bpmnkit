@@ -317,3 +317,30 @@ fn tiny_and_mid_answer() {
         }
     }
 }
+
+#[test]
+fn path_caps_enumeration_on_dense_graphs() {
+    // 40 layers of two nodes, fully connected layer to layer: 2^40 shortest paths.
+    let mut t = String::from("system s0 \"S\"\nsystem t \"T\"\n");
+    let layers = 40;
+    for l in 0..layers {
+        for k in 0..2 {
+            t.push_str(&format!("system n{l}x{k} \"N\"\n"));
+        }
+    }
+    for k in 0..2 {
+        t.push_str(&format!("s0 -> n0x{k}\nn{}x{k} -> t\n", layers - 1));
+    }
+    for l in 1..layers {
+        for a in 0..2 {
+            for b in 0..2 {
+                t.push_str(&format!("n{}x{a} -> n{l}x{b}\n", l - 1));
+            }
+        }
+    }
+    let m = analyze(&Workspace::new(vec![SourceFile::new("main.land", t)])).model;
+    let start = std::time::Instant::now();
+    let a = path(&m, "s0", "t").unwrap();
+    assert!(start.elapsed().as_secs() < 5, "enumeration is not capped");
+    assert!(a.head.contains("5 paths"), "{}", a.head);
+}

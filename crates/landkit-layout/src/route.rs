@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::compound::{Boxed, Class, Ctx};
 use crate::geometry::{EdgePath, LabelBox, NodeBox};
-use crate::text::label_size;
+use crate::text::edge_label_size;
 
 /// Size of a self loop beside its node.
 const LOOP: i32 = 24;
@@ -51,7 +51,10 @@ pub(crate) fn paths(
         .iter()
         .enumerate()
         .map(|(e, edge)| {
-            let label = edge.label.as_deref().map(label_size);
+            let label = edge
+                .label
+                .as_deref()
+                .map(|l| edge_label_size(l, edge.count));
             let (points, label) = match ctx.classes[e] {
                 Class::Invalid => (Vec::new(), None),
                 Class::Loop(v) => self_loop(&nodes[v], label),

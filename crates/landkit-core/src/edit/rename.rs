@@ -258,10 +258,12 @@ impl Doc<'_> {
             "\u{0}".into(),
         ));
         inner.sort_by_key(|e| std::cmp::Reverse(e.0));
-        let mut body = t[a..b].replace("\r\n", "\n");
+        // Offsets were measured on the original text, so splice first and normalise after.
+        let mut body = t[a..b].to_string();
         for (x, y, txt) in inner {
             body.replace_range(x..y, &txt);
         }
+        let body = body.replace("\r\n", "\n");
         let ind = indent_at(t, start);
         let body: Vec<&str> = body
             .trim_end_matches('\n')

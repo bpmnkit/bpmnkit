@@ -2,7 +2,7 @@
 title: System landscapes with landkit
 description: Describe teams, systems and processes in .land files, query them with token-budgeted commands, link BPMN tasks to the systems they use and view the result in a live viewer or from an agent over MCP.
 sidebar:
-  order: 16
+  order: 26
 ---
 
 `landkit` keeps a system landscape in plain `.land` files. Every `*.land` under the workspace root is

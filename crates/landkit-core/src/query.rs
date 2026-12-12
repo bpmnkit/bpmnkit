@@ -844,22 +844,43 @@ pub fn path(m: &Model, a: &str, b: &str) -> Result<Answer, QueryError> {
     }
     let mut paths: Vec<Vec<usize>> = vec![];
     if let Some(g) = goal {
-        let mut stack: Vec<(usize, Vec<usize>)> = vec![(g, vec![])];
-        while let Some((n, acc)) = stack.pop() {
-            if n == 0 {
-                let mut p = acc.clone();
-                p.reverse();
-                paths.push(p);
-                continue;
-            }
-            for &(pn, e) in preds[n].iter().rev() {
-                let mut a = acc.clone();
-                a.push(e);
-                stack.push((pn, a));
+        // Walk back from the goal to keep only nodes on a shortest path, then enumerate forward
+        // in edge order and stop at the limit: lexicographic order is the sorted order, and a
+        // dense graph (exponentially many paths) is never fully expanded.
+        let mut succ: Vec<Vec<(usize, usize)>> = vec![vec![]; preds.len()];
+        let mut seen = vec![false; preds.len()];
+        let mut todo = vec![g];
+        seen[g] = true;
+        while let Some(n) = todo.pop() {
+            for &(pn, e) in &preds[n] {
+                succ[pn].push((n, e));
+                if !seen[pn] {
+                    seen[pn] = true;
+                    todo.push(pn);
+                }
             }
         }
-        paths.sort();
-        paths.truncate(MAX_PATHS);
+        for s in &mut succ {
+            s.sort_by_key(|x| x.1);
+        }
+        let mut stack: Vec<(usize, usize, Vec<usize>)> = vec![(0, 0, vec![])];
+        // Each frame is (node, next successor to try, edges so far).
+        while let Some((n, k, acc)) = stack.pop() {
+            if paths.len() >= MAX_PATHS {
+                break;
+            }
+            if n == g {
+                paths.push(acc);
+                continue;
+            }
+            let Some(&(next, e)) = succ[n].get(k) else {
+                continue;
+            };
+            stack.push((n, k + 1, acc.clone()));
+            let mut a = acc;
+            a.push(e);
+            stack.push((next, 0, a));
+        }
     }
     let mut bd = Build::default();
     let mut tags: Vec<(usize, Vec<usize>)> = vec![];

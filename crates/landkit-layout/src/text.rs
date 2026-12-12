@@ -1,5 +1,7 @@
 //! Text metrics for the mono label font: a fixed 0.6 em advance, so no font file is needed.
 
+use std::fmt::Write;
+
 /// Edge labels show at most this many chars; longer ones end in `…` within the limit.
 pub const LABEL_MAX_CHARS: usize = 28;
 const LABEL_PX: i32 = 12;
@@ -20,6 +22,22 @@ pub fn clamp_label(text: &str) -> String {
     let mut s: String = text.chars().take(LABEL_MAX_CHARS - 1).collect();
     s.push('…');
     s
+}
+
+/// The label as drawn on an edge: clamped, then ` ×N` for a merged edge. Layout sizes the pill
+/// from this same text so the count cannot overflow it.
+pub fn edge_label_text(label: &str, count: u32) -> String {
+    let mut t = clamp_label(label);
+    if count > 1 {
+        let _ = write!(t, "{}×{count}", if t.is_empty() { "" } else { " " });
+    }
+    t
+}
+
+/// Pill size for [`edge_label_text`].
+pub fn edge_label_size(label: &str, count: u32) -> (i32, i32) {
+    let chars = edge_label_text(label, count).chars().count();
+    (mono_width(chars, LABEL_PX) + 2 * LABEL_PAD_X, LABEL_H)
 }
 
 /// Box of an edge label: 12 px mono, 8 px padding each side, 20 px high.

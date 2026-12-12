@@ -86,15 +86,66 @@ pub fn confine(root: &Path, rel: &str, land_only: bool) -> Result<PathBuf, Strin
     }
     // The deepest existing ancestor decides: a symlinked directory must stay under the root.
     let real_root = root.canonicalize().map_err(|e| format!("root: {e}"))?;
+    // `symlink_metadata` sees a dangling symlink that `exists()` would skip past; canonicalising
+    // it then fails, so a link cannot be used to create files outside the root.
     let mut probe = out.as_path();
-    while !probe.exists() {
+    while probe.symlink_metadata().is_err() {
         probe = probe.parent().unwrap_or(root);
     }
-    let real = probe.canonicalize().map_err(|e| format!("{rel}: {e}"))?;
+    let real = probe
+        .canonicalize()
+        .map_err(|_| format!("`{rel}` is a symlink that does not resolve inside the root"))?;
     if !real.starts_with(&real_root) {
         return Err(format!("`{rel}` resolves outside the root"));
     }
     Ok(out)
+}
+
+/// Writes every file or none that it can help: all are confined and staged to temp files first,
+/// then renamed into place, so a failing path or full disk leaves the workspace untouched.
+/// Errors are `(kind, message)`.
+pub fn write_all(root: &Path, files: &[(String, String)]) -> Result<(), (&'static str, String)> {
+    let mut staged: Vec<(PathBuf, PathBuf)> = vec![];
+    let cleanup = |s: &[(PathBuf, PathBuf)]| {
+        for (t, _) in s {
+            let _ = fs::remove_file(t);
+        }
+    };
+    let mut targets = vec![];
+    for (rel, _) in files {
+        targets.push(confine(root, rel, true).map_err(|m| ("path", m))?);
+    }
+    for (i, ((rel, text), p)) in files.iter().zip(&targets).enumerate() {
+        let io = |e: std::io::Error| ("io", format!("{rel}: {e}"));
+        let tmp = p.with_extension(format!("land.tmp{}-{i}", std::process::id()));
+        let r = p
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::write(&tmp, text));
+        if let Err(e) = r {
+            cleanup(&staged);
+            let _ = fs::remove_file(&tmp);
+            return Err(io(e));
+        }
+        staged.push((tmp, p.clone()));
+    }
+    // Renames can still fail (e.g. the target is a directory): undo the ones already done.
+    let mut done: Vec<(&PathBuf, Option<Vec<u8>>)> = vec![];
+    for (n, (tmp, to)) in staged.iter().enumerate() {
+        let old = fs::read(to).ok();
+        if let Err(e) = fs::rename(tmp, to) {
+            cleanup(&staged[n..]);
+            for (p, old) in done {
+                let _ = match old {
+                    Some(b) => fs::write(p, b),
+                    None => fs::remove_file(p),
+                };
+            }
+            return Err(("io", format!("{}: {e}", to.display())));
+        }
+        done.push((to, old));
+    }
+    Ok(())
 }
 
 /// Model with BPMN binding (steps, derived relations, L4xx).
@@ -122,6 +173,37 @@ mod tests {
         for bad in ["../x.bpmn", "a/../../x.bpmn", "/etc/passwd", ""] {
             assert!(confine(&d, bad, false).is_err(), "{bad}");
         }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn confine_rejects_dangling_symlinks() {
+        let d = std::env::temp_dir().join(format!("lk-dangle-{}", std::process::id()));
+        let out = std::env::temp_dir().join(format!("lk-dangle-out-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::os::unix::fs::symlink(out.join("x.land"), d.join("link.land")).unwrap();
+        std::os::unix::fs::symlink(&out, d.join("dir")).unwrap();
+        assert!(confine(&d, "link.land", true).is_err());
+        assert!(confine(&d, "dir/x.land", true).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn write_all_is_all_or_nothing() {
+        let d = std::env::temp_dir().join(format!("lk-wall-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("blocked")).unwrap();
+        std::fs::write(d.join("a.land"), "old").unwrap();
+        // The second target is a directory, so its rename fails after the first was staged.
+        let files = [
+            ("a.land".to_string(), "new".to_string()),
+            ("blocked".to_string() + ".land", "x".to_string()),
+        ];
+        std::fs::create_dir_all(d.join("blocked.land")).unwrap();
+        assert!(super::write_all(&d, &files).is_err());
+        assert_eq!(std::fs::read_to_string(d.join("a.land")).unwrap(), "old");
+        let left: Vec<_> = std::fs::read_dir(&d).unwrap().collect();
+        assert_eq!(left.len(), 3, "temp files left behind: {left:?}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

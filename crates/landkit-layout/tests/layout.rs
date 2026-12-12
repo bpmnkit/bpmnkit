@@ -658,3 +658,22 @@ fn snapshots() {
         "snapshots differ (LANDKIT_BLESS=1 to accept): {failed:?}"
     );
 }
+
+#[test]
+fn merged_edge_pill_fits_label_and_count() {
+    let mut e = edge("a", "b", Some("a fairly long label"));
+    e.count = 12;
+    let g = graph(
+        Direction::Down,
+        vec![node("a", Kind::System, None), node("b", Kind::System, None)],
+        vec![e],
+    );
+    let l = layout(&g);
+    let b = l.edges[0].label.expect("label box");
+    let text = landkit_layout::edge_label_text("a fairly long label", 12);
+    assert_eq!(text, "a fairly long label ×12");
+    assert!(
+        b.w >= landkit_layout::mono_width(text.chars().count(), 12) + 16,
+        "{b:?}"
+    );
+}

@@ -10,7 +10,7 @@ use landkit_core::{Direction, ViewGraph};
 use crate::geometry::{leaf_size, Layout, NodeBox, MARGIN, PAD, RANK_GAP, TITLE_BAND};
 use crate::layered::{self, Link};
 use crate::route;
-use crate::text::label_size;
+use crate::text::edge_label_size;
 
 /// Clearance between an edge label and the rows above and below it.
 const LABEL_CLEAR: i32 = 16;
@@ -449,7 +449,7 @@ fn build(ctx: &Ctx, c: usize, size: &[(i32, i32)], boxed: &[Option<Boxed>]) -> B
     let mut gap = vec![RANK_GAP; ranks + 1];
     for (&e, &l) in &label_gap {
         if let Some(text) = &g.edges[e].label {
-            let need = axes.swap(label_size(text)).1 + 2 * LABEL_CLEAR;
+            let need = axes.swap(edge_label_size(text, g.edges[e].count)).1 + 2 * LABEL_CLEAR;
             gap[l] = gap[l].max(need);
         }
     }

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use crate::css::VIEW_CSS;
 use crate::geometry::{EdgePath, Layout, NodeBox};
 use crate::shapes;
-use crate::text::{chars_fit, clamp_label, wrap};
+use crate::text::{chars_fit, edge_label_text, wrap};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SvgOptions {
@@ -249,11 +249,7 @@ fn leaf_svg(n: &VNode, b: &NodeBox) -> String {
 }
 
 fn label_text(e: &VEdge, label: &str) -> String {
-    let mut t = clamp_label(label);
-    if e.count > 1 {
-        let _ = write!(t, "{}×{}", if t.is_empty() { "" } else { " " }, e.count);
-    }
-    t
+    edge_label_text(label, e.count)
 }
 
 fn edge_svg(e: &VEdge, p: Option<&EdgePath>, marker: &str) -> String {
