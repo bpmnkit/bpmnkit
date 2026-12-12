@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-12 — landkit S2: model
+
+`landkit-core`: `resolve::analyze` (all files → §4 model in three passes: literal FQNs, declarations,
+then references, so order never matters; lexical names, flat = nested, merge across files, implicit
+elements, owner inheritance, relations with chains/lists/`<->`, steps, views), `check::report` and
+`select::select`. Diagnostics L1xx, L2xx, L3xx, L5xx; parse diagnostics get their file path. Choices:
+implicit only for one-segment names (`shop.apo` is L201); a one-segment name matching one nested
+element is L201 with a fix, several L202; near-miss = ≤ 2 edits (transpositions count 1) and ≤ half
+the longer word; L210 ignores async and process edges; L303 skips features; L501 from the selectors,
+not `elements`; `views::visible` stub also returns roots for process views (a `ViewDef` cannot tell
+them from `index`; S3). Report snapshot is a checked-in file (`tests/snapshots/report.txt`,
+`UPDATE_SNAPSHOTS=1`), since landkit-core has no `insta`. About 1800 source lines, over the plan's
+1500 estimate.
+
 ## 2026-12-12 — landkit S1: syntax
 
 `landkit-core` lexer, lossless syntax tree, parser and formatter. `parse(file, text)` gives a tree
