@@ -1,0 +1,5 @@
+{ "direction": "down",
+  "nodes": [["left", "system"], ["left.a", "component", "left"], ["left.b", "component", "left"], ["left.c", "queue", "left"],
+            ["right", "system"], ["right.d", "component", "right"], ["right.e", "store", "right"]],
+  "edges": [["left.a", "left.b"], ["left.b", "left.c"], ["left.a", "right.d", "sync"], ["right.d", "right.e"],
+            ["right.e", "left.c", "events"], ["left.c", "right.d"]] }

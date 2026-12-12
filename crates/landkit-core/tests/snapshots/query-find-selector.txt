@@ -1,0 +1,12 @@
+# find owner=payments: 10 matches
+system commerce.shop "Web shop"
+component commerce.shop.api "Shop API"
+feature commerce.shop.api.place-order "Place order"
+feature commerce.shop.api.refund "Refund order"
+store commerce.shop.db "Orders DB"
+queue commerce.shop.events "Order events"
+system commerce.billing "Billing"
+feature commerce.billing.charge "Charge card"
+feature commerce.billing.invoice "Create invoice"
+system psp "Payment provider"
+# truncated: 0 more

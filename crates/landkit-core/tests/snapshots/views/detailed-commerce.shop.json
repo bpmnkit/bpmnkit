@@ -1,0 +1,107 @@
+{
+  "id": "commerce.shop",
+  "title": "Web shop",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "commerce.shop",
+      "kind": "system",
+      "title": "Web shop",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": true,
+      "features": 0,
+      "processes": 1
+    },
+    {
+      "id": "commerce.shop.api",
+      "parent": "commerce.shop",
+      "kind": "component",
+      "title": "Shop API",
+      "tech": "Rust",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 2,
+      "processes": 1
+    },
+    {
+      "id": "commerce.shop.db",
+      "parent": "commerce.shop",
+      "kind": "store",
+      "title": "Orders DB",
+      "tech": "Postgres",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "commerce.shop.events",
+      "parent": "commerce.shop",
+      "kind": "queue",
+      "title": "Order events",
+      "tech": "Kafka",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "wms",
+      "kind": "system",
+      "title": "Warehouse",
+      "owner": "logistics",
+      "status": "deprecated",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 1,
+      "processes": 1
+    }
+  ],
+  "edges": [
+    {
+      "id": "commerce.shop.api->commerce.shop.db",
+      "from": "commerce.shop.api",
+      "to": "commerce.shop.db",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "commerce.shop.api->commerce.shop.db"
+      ]
+    },
+    {
+      "id": "commerce.shop.api->commerce.shop.events#orderplaced",
+      "from": "commerce.shop.api",
+      "to": "commerce.shop.events",
+      "label": "OrderPlaced",
+      "async": true,
+      "count": 1,
+      "rels": [
+        "commerce.shop.api->commerce.shop.events#orderplaced"
+      ]
+    },
+    {
+      "id": "wms->commerce.shop.events#consumes",
+      "from": "wms",
+      "to": "commerce.shop.events",
+      "label": "consumes",
+      "async": true,
+      "count": 1,
+      "rels": [
+        "wms->commerce.shop.events#consumes"
+      ]
+    }
+  ]
+}

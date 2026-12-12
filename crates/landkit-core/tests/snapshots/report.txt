@@ -1,0 +1,1394 @@
+== tiny
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 2
+  },
+  "diagnostics": [
+    {
+      "code": "L101",
+      "name": "implicit-element",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 1,
+      "endLine": 1,
+      "endCol": 2,
+      "message": "implicit system `A`",
+      "hint": "declare it: `system A \"…\"`"
+    },
+    {
+      "code": "L101",
+      "name": "implicit-element",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 6,
+      "endLine": 1,
+      "endCol": 7,
+      "message": "implicit system `B`",
+      "hint": "declare it: `system B \"…\"`"
+    }
+  ]
+}
+== mid
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": []
+}
+== detailed
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": []
+}
+== L001-unexpected-token.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L001",
+      "name": "unexpected-token",
+      "severity": "error",
+      "file": "main.land",
+      "line": 4,
+      "col": 1,
+      "endLine": 4,
+      "endCol": 2,
+      "message": "unexpected character: `@`"
+    }
+  ]
+}
+== L002-unclosed-block.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L002",
+      "name": "unclosed-block",
+      "severity": "error",
+      "file": "main.land",
+      "line": 2,
+      "col": 1,
+      "endLine": 2,
+      "endCol": 15,
+      "message": "block is never closed, expected `}`"
+    }
+  ]
+}
+== L003-bad-string.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L003",
+      "name": "bad-string",
+      "severity": "error",
+      "file": "main.land",
+      "line": 1,
+      "col": 10,
+      "endLine": 1,
+      "endCol": 16,
+      "message": "strings use double quotes",
+      "fix": {
+        "file": "main.land",
+        "range": [
+          1,
+          10,
+          1,
+          16
+        ],
+        "text": "\"Shop\""
+      }
+    }
+  ]
+}
+== L004-unquoted-value.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L004",
+      "name": "unquoted-value",
+      "severity": "error",
+      "file": "main.land",
+      "line": 3,
+      "col": 9,
+      "endLine": 3,
+      "endCol": 17,
+      "message": "value `Rust, Go` needs quotes",
+      "hint": "a value with a comma must be quoted, or written as a list `[a, b]`",
+      "fix": {
+        "file": "main.land",
+        "range": [
+          3,
+          9,
+          3,
+          17
+        ],
+        "text": "\"Rust, Go\""
+      }
+    }
+  ]
+}
+== L005-nesting-too-deep.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 65
+  },
+  "diagnostics": [
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 1,
+      "endLine": 1,
+      "endCol": 6,
+      "message": "`g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 2,
+      "col": 1,
+      "endLine": 2,
+      "endCol": 6,
+      "message": "`g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 3,
+      "col": 1,
+      "endLine": 3,
+      "endCol": 6,
+      "message": "`g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 4,
+      "col": 1,
+      "endLine": 4,
+      "endCol": 6,
+      "message": "`g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 5,
+      "col": 1,
+      "endLine": 5,
+      "endCol": 6,
+      "message": "`g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 6,
+      "col": 1,
+      "endLine": 6,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 7,
+      "col": 1,
+      "endLine": 7,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 8,
+      "col": 1,
+      "endLine": 8,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 9,
+      "col": 1,
+      "endLine": 9,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 10,
+      "col": 1,
+      "endLine": 10,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 11,
+      "col": 1,
+      "endLine": 11,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 12,
+      "col": 1,
+      "endLine": 12,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 13,
+      "col": 1,
+      "endLine": 13,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 14,
+      "col": 1,
+      "endLine": 14,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 15,
+      "col": 1,
+      "endLine": 15,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 16,
+      "col": 1,
+      "endLine": 16,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 17,
+      "col": 1,
+      "endLine": 17,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 18,
+      "col": 1,
+      "endLine": 18,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 19,
+      "col": 1,
+      "endLine": 19,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 20,
+      "col": 1,
+      "endLine": 20,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 21,
+      "col": 1,
+      "endLine": 21,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 22,
+      "col": 1,
+      "endLine": 22,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 23,
+      "col": 1,
+      "endLine": 23,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 24,
+      "col": 1,
+      "endLine": 24,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 25,
+      "col": 1,
+      "endLine": 25,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 26,
+      "col": 1,
+      "endLine": 26,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 27,
+      "col": 1,
+      "endLine": 27,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 28,
+      "col": 1,
+      "endLine": 28,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 29,
+      "col": 1,
+      "endLine": 29,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 30,
+      "col": 1,
+      "endLine": 30,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 31,
+      "col": 1,
+      "endLine": 31,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 32,
+      "col": 1,
+      "endLine": 32,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 33,
+      "col": 1,
+      "endLine": 33,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 34,
+      "col": 1,
+      "endLine": 34,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 35,
+      "col": 1,
+      "endLine": 35,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 36,
+      "col": 1,
+      "endLine": 36,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 37,
+      "col": 1,
+      "endLine": 37,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 38,
+      "col": 1,
+      "endLine": 38,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 39,
+      "col": 1,
+      "endLine": 39,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 40,
+      "col": 1,
+      "endLine": 40,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 41,
+      "col": 1,
+      "endLine": 41,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 42,
+      "col": 1,
+      "endLine": 42,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 43,
+      "col": 1,
+      "endLine": 43,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 44,
+      "col": 1,
+      "endLine": 44,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 45,
+      "col": 1,
+      "endLine": 45,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 46,
+      "col": 1,
+      "endLine": 46,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 47,
+      "col": 1,
+      "endLine": 47,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 48,
+      "col": 1,
+      "endLine": 48,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 49,
+      "col": 1,
+      "endLine": 49,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 50,
+      "col": 1,
+      "endLine": 50,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 51,
+      "col": 1,
+      "endLine": 51,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 52,
+      "col": 1,
+      "endLine": 52,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 53,
+      "col": 1,
+      "endLine": 53,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 54,
+      "col": 1,
+      "endLine": 54,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 55,
+      "col": 1,
+      "endLine": 55,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 56,
+      "col": 1,
+      "endLine": 56,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 57,
+      "col": 1,
+      "endLine": 57,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 58,
+      "col": 1,
+      "endLine": 58,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 59,
+      "col": 1,
+      "endLine": 59,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 60,
+      "col": 1,
+      "endLine": 60,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 61,
+      "col": 1,
+      "endLine": 61,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 62,
+      "col": 1,
+      "endLine": 62,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 63,
+      "col": 1,
+      "endLine": 63,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 64,
+      "col": 1,
+      "endLine": 64,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 65,
+      "col": 1,
+      "endLine": 65,
+      "endCol": 6,
+      "message": "`g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g.g` has no relations"
+    },
+    {
+      "code": "L005",
+      "name": "nesting-too-deep",
+      "severity": "error",
+      "file": "main.land",
+      "line": 65,
+      "col": 9,
+      "endLine": 65,
+      "endCol": 10,
+      "message": "blocks nest deeper than 64 levels"
+    }
+  ]
+}
+== L101-implicit-element.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 1
+  },
+  "diagnostics": [
+    {
+      "code": "L101",
+      "name": "implicit-element",
+      "severity": "info",
+      "file": "main.land",
+      "line": 2,
+      "col": 6,
+      "endLine": 2,
+      "endCol": 7,
+      "message": "implicit system `b`",
+      "hint": "declare it: `system b \"…\"`"
+    }
+  ]
+}
+== L102-implicit-near-declared.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L102",
+      "name": "implicit-near-declared",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 9,
+      "endLine": 4,
+      "endCol": 13,
+      "message": "implicit system `pspp` is close to `psp`",
+      "hint": "did you mean `psp`?",
+      "fix": {
+        "file": "main.land",
+        "range": [
+          4,
+          9,
+          4,
+          13
+        ],
+        "text": "psp"
+      }
+    }
+  ]
+}
+== L103-conflicting-redeclaration.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L103",
+      "name": "conflicting-redeclaration",
+      "severity": "error",
+      "file": "main.land",
+      "line": 2,
+      "col": 1,
+      "endLine": 2,
+      "endCol": 6,
+      "message": "`a` is already declared as system at line 1"
+    }
+  ]
+}
+== L104-kind-not-allowed.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L104",
+      "name": "kind-not-allowed",
+      "severity": "error",
+      "file": "main.land",
+      "line": 3,
+      "col": 3,
+      "endLine": 3,
+      "endCol": 8,
+      "message": "system cannot hold group"
+    }
+  ]
+}
+== L110-unknown-property.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L110",
+      "name": "unknown-property",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 2,
+      "col": 16,
+      "endLine": 2,
+      "endCol": 22,
+      "message": "unknown property `colour` on system",
+      "hint": "free keys go into `meta { … }`"
+    }
+  ]
+}
+== L111-bad-value.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L111",
+      "name": "bad-value",
+      "severity": "error",
+      "file": "main.land",
+      "line": 2,
+      "col": 24,
+      "endLine": 2,
+      "endCol": 30,
+      "message": "status is `planned`, `live`, `deprecated` or `retired`, not `sleepy`"
+    }
+  ]
+}
+== L112-duplicate-property.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L112",
+      "name": "duplicate-property",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 3,
+      "endLine": 4,
+      "endCol": 7,
+      "message": "`tech` is set twice; the first wins"
+    }
+  ]
+}
+== L201-unknown-ref.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L201",
+      "name": "unknown-ref",
+      "severity": "error",
+      "file": "main.land",
+      "line": 5,
+      "col": 6,
+      "endLine": 5,
+      "endCol": 14,
+      "message": "unknown element `shop.apo`",
+      "hint": "did you mean `shop.api`?",
+      "fix": {
+        "file": "main.land",
+        "range": [
+          5,
+          6,
+          5,
+          14
+        ],
+        "text": "shop.api"
+      }
+    }
+  ]
+}
+== L202-ambiguous-ref.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L202",
+      "name": "ambiguous-ref",
+      "severity": "error",
+      "file": "main.land",
+      "line": 5,
+      "col": 1,
+      "endLine": 5,
+      "endCol": 4,
+      "message": "`api` is ambiguous",
+      "hint": "write the full name: `shop.api`, `billing.api`"
+    }
+  ]
+}
+== L203-duplicate-relation.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L203",
+      "name": "duplicate-relation",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 1,
+      "endLine": 4,
+      "endCol": 2,
+      "message": "duplicate relation `a -> b`"
+    }
+  ]
+}
+== L204-self-relation.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L204",
+      "name": "self-relation",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 1,
+      "endLine": 4,
+      "endCol": 2,
+      "message": "`a` depends on itself"
+    }
+  ]
+}
+== L205-endpoint-kind.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L205",
+      "name": "endpoint-kind",
+      "severity": "error",
+      "file": "main.land",
+      "line": 5,
+      "col": 6,
+      "endLine": 5,
+      "endCol": 7,
+      "message": "`t` is a team, not an element",
+      "hint": "teams own elements through `owner:`"
+    }
+  ]
+}
+== L210-dependency-cycle.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 1
+  },
+  "diagnostics": [
+    {
+      "code": "L210",
+      "name": "dependency-cycle",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 1,
+      "endLine": 1,
+      "endCol": 7,
+      "message": "dependency cycle: a, b",
+      "hint": "mark one relation `async: true` if it is an event"
+    }
+  ]
+}
+== L301-required-missing.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L301",
+      "name": "required-missing",
+      "severity": "error",
+      "file": "main.land",
+      "line": 3,
+      "col": 1,
+      "endLine": 3,
+      "endCol": 7,
+      "message": "`a` has no `owner`",
+      "hint": "the landscape requires `owner`"
+    }
+  ]
+}
+== L302-unknown-team.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L302",
+      "name": "unknown-team",
+      "severity": "error",
+      "file": "main.land",
+      "line": 2,
+      "col": 23,
+      "endLine": 2,
+      "endCol": 28,
+      "message": "unknown team `ghost`"
+    }
+  ]
+}
+== L303-no-relations.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 1
+  },
+  "diagnostics": [
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 3,
+      "col": 1,
+      "endLine": 3,
+      "endCol": 7,
+      "message": "`c` has no relations"
+    }
+  ]
+}
+== L304-depends-on-retired.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L304",
+      "name": "depends-on-retired",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 3,
+      "col": 1,
+      "endLine": 3,
+      "endCol": 2,
+      "message": "`a` depends on retired `b`"
+    }
+  ]
+}
+== L305-team-owns-nothing.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 1
+  },
+  "diagnostics": [
+    {
+      "code": "L305",
+      "name": "team-owns-nothing",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 1,
+      "endLine": 1,
+      "endCol": 5,
+      "message": "team `t` owns nothing"
+    }
+  ]
+}
+== L501-empty-view.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L501",
+      "name": "empty-view",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 1,
+      "endLine": 4,
+      "endCol": 5,
+      "message": "view `v` selects no element",
+      "hint": "check `include` and `exclude`"
+    }
+  ]
+}
+== L502-unknown-selector-key.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L502",
+      "name": "unknown-selector-key",
+      "severity": "error",
+      "file": "main.land",
+      "line": 4,
+      "col": 27,
+      "endLine": 4,
+      "endCol": 37,
+      "message": "unknown selector key `colour`",
+      "hint": "keys: kind, tag, owner, status, process, external, tech"
+    }
+  ]
+}
+== L503-view-id-clash.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L503",
+      "name": "view-id-clash",
+      "severity": "error",
+      "file": "main.land",
+      "line": 4,
+      "col": 6,
+      "endLine": 4,
+      "endCol": 11,
+      "message": "view id `index` clashes with an automatic view",
+      "hint": "choose another id"
+    }
+  ]
+}

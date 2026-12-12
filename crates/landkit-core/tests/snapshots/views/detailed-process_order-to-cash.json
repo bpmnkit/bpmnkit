@@ -1,0 +1,81 @@
+{
+  "id": "process:order-to-cash",
+  "title": "Order to cash",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "commerce.shop",
+      "kind": "system",
+      "title": "Web shop",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": true,
+      "drill": "commerce.shop",
+      "features": 0,
+      "processes": 1
+    },
+    {
+      "id": "commerce.shop.api",
+      "parent": "commerce.shop",
+      "kind": "component",
+      "title": "Shop API",
+      "tech": "Rust",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 2,
+      "processes": 1
+    },
+    {
+      "id": "wms",
+      "kind": "system",
+      "title": "Warehouse",
+      "owner": "logistics",
+      "status": "deprecated",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 1,
+      "processes": 1
+    },
+    {
+      "id": "backoffice",
+      "kind": "actor",
+      "title": "Back office",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 1
+    }
+  ],
+  "edges": [
+    {
+      "id": "commerce.shop.api=>commerce.shop",
+      "from": "commerce.shop.api",
+      "to": "commerce.shop",
+      "async": false,
+      "count": 2,
+      "rels": [
+        "commerce.shop.api->commerce.shop.db",
+        "commerce.shop.api->commerce.shop.events#orderplaced"
+      ]
+    },
+    {
+      "id": "wms=>commerce.shop",
+      "from": "wms",
+      "to": "commerce.shop",
+      "label": "consumes",
+      "async": true,
+      "count": 1,
+      "rels": [
+        "wms->commerce.shop.events#consumes"
+      ]
+    }
+  ]
+}

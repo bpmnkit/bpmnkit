@@ -1,0 +1,59 @@
+# writer variant: relations written with a feature as source, statements reordered
+actor backoffice "Back office"
+system psp "Payment provider" { external: true, owner: payments }
+
+team logistics "Logistics"
+team payments "Payments" { contact: "#payments" }
+
+landscape "Acme retail" {
+  strict: true
+  require: [owner]
+}
+
+system wms "Warehouse" {
+  owner: logistics
+  status: deprecated
+  meta { replaced-by: wms2, sunset: 2027-06 }
+  feature ship "Create shipment"
+}
+
+group commerce "Commerce" {
+  system billing "Billing" {
+    owner: payments
+    feature charge "Charge card" { job: charge-card }
+    feature invoice "Create invoice" { job: [create-invoice, send-invoice] }
+  }
+  system shop "Web shop" {
+    owner: payments
+    tags: [pci]
+    repo: https://github.com/acme/shop
+    component api "Shop API" {
+      tech: Rust
+      feature place-order "Place order"
+      feature refund "Refund order" { status: planned }
+    }
+    store db "Orders DB" { tech: Postgres }
+    queue events "Order events" { tech: Kafka }
+    api -> db
+    api -> events: OrderPlaced { async: true }
+  }
+  billing.charge -> psp: charge { tech: REST }
+}
+
+wms.ship -> commerce.shop.events: consumes { async: true }
+
+view payments-scope "What payments owns" {
+  include: [owner=payments, psp]
+  exclude: [status=retired]
+  depth: 2
+  direction: right
+}
+
+process order-to-cash "Order to cash" {
+  bpmn: processes/order-to-cash.bpmn#Process_OrderToCash
+  owner: payments
+  step Task_Ship -> wms.ship
+  step Task_Review -> backoffice: manual check above 1000 EUR
+  step Task_PlaceOrder -> commerce.shop.api.place-order
+  # Task_Charge and Task_Invoice bind through their job types (billing.charge, billing.invoice)
+}

@@ -1,0 +1,50 @@
+{
+  "process": "order-to-cash",
+  "tasks": [
+    {
+      "id": "Task_PlaceOrder",
+      "name": "Place order",
+      "type": "task",
+      "uses": [
+        "commerce.shop.api.place-order"
+      ],
+      "origin": "land"
+    },
+    {
+      "id": "Task_Review",
+      "name": "Review order",
+      "type": "userTask",
+      "uses": [
+        "backoffice"
+      ],
+      "origin": "land"
+    },
+    {
+      "id": "Task_Charge",
+      "name": "Charge card",
+      "type": "serviceTask",
+      "uses": [
+        "commerce.billing.charge"
+      ],
+      "origin": "job"
+    },
+    {
+      "id": "Task_Invoice",
+      "name": "Create invoice",
+      "type": "serviceTask",
+      "uses": [
+        "commerce.billing.invoice"
+      ],
+      "origin": "job"
+    },
+    {
+      "id": "Task_Ship",
+      "name": "Ship order",
+      "type": "serviceTask",
+      "uses": [
+        "wms.ship"
+      ],
+      "origin": "land"
+    }
+  ]
+}

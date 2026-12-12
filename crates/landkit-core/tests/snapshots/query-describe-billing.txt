@@ -1,0 +1,8 @@
+# describe commerce.billing: system, 2 children, 1 relation, 0 processes
+system commerce.billing "Billing" {
+  owner: payments
+}
+feature commerce.billing.charge "Charge card"
+feature commerce.billing.invoice "Create invoice"
+commerce.billing -> psp: charge  # tech REST
+# truncated: 0 more

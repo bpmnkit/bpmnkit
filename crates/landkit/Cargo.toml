@@ -1,0 +1,23 @@
+[package]
+name = "landkit"
+description = "landkit CLI: check, query, edit and export `.land` system landscapes; MCP server and live viewer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+# Format not stable yet: stays off crates.io until the `.land` language is declared stable.
+publish = false
+
+[dependencies]
+landkit-core = { workspace = true }
+landkit-layout = { workspace = true }
+landkit-bpmn = { workspace = true }
+clap = { version = "4.5", features = ["derive"] }
+serde_json = { workspace = true, features = ["preserve_order"] }
+
+[dev-dependencies]
+assert_cmd = "2"
+insta = "1"
+tempfile = "3"

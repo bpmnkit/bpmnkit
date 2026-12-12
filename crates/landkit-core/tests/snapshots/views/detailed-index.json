@@ -1,0 +1,78 @@
+{
+  "id": "index",
+  "title": "Acme retail",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "commerce",
+      "kind": "group",
+      "title": "Commerce",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "drill": "commerce",
+      "features": 0,
+      "processes": 1
+    },
+    {
+      "id": "wms",
+      "kind": "system",
+      "title": "Warehouse",
+      "owner": "logistics",
+      "status": "deprecated",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 1,
+      "processes": 1
+    },
+    {
+      "id": "psp",
+      "kind": "system",
+      "title": "Payment provider",
+      "owner": "payments",
+      "status": "live",
+      "external": true,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "backoffice",
+      "kind": "actor",
+      "title": "Back office",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 1
+    }
+  ],
+  "edges": [
+    {
+      "id": "commerce=>psp",
+      "from": "commerce",
+      "to": "psp",
+      "label": "charge",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "commerce.billing->psp#charge"
+      ]
+    },
+    {
+      "id": "wms=>commerce",
+      "from": "wms",
+      "to": "commerce",
+      "label": "consumes",
+      "async": true,
+      "count": 1,
+      "rels": [
+        "wms->commerce.shop.events#consumes"
+      ]
+    }
+  ]
+}

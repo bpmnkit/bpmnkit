@@ -1,0 +1,7 @@
+# impact commerce.shop.events: 2 elements, 1 process, 2 teams
+commerce.shop.api -> commerce.shop.events: OrderPlaced  # soft, owner payments
+wms -> commerce.shop.events: consumes                   # soft, owner logistics
+process order-to-cash "Order to cash" {}                # step Task_PlaceOrder via commerce.shop.ap…
+team logistics
+team payments
+# truncated: 0 more

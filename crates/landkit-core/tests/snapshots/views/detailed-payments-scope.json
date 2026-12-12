@@ -1,0 +1,57 @@
+{
+  "id": "payments-scope",
+  "title": "What payments owns",
+  "direction": "right",
+  "nodes": [
+    {
+      "id": "commerce.shop",
+      "kind": "system",
+      "title": "Web shop",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "drill": "commerce.shop",
+      "features": 0,
+      "processes": 1
+    },
+    {
+      "id": "commerce.billing",
+      "kind": "system",
+      "title": "Billing",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 2,
+      "processes": 0
+    },
+    {
+      "id": "psp",
+      "kind": "system",
+      "title": "Payment provider",
+      "owner": "payments",
+      "status": "live",
+      "external": true,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "commerce.billing->psp#charge",
+      "from": "commerce.billing",
+      "to": "psp",
+      "label": "charge",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "commerce.billing->psp#charge"
+      ]
+    }
+  ]
+}

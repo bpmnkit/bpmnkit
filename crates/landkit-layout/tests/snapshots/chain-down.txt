@@ -1,0 +1,8 @@
+crossings 0
+size 360 576
+node web 96 24 240 112
+node api 24 232 240 112
+node db 96 440 240 112
+edge web->api 176,136 144,232 label 134 174 52 20
+edge api->db 144,344 176,440 label 94 382 132 20
+edge web->db 256,136 288,232 288,344 256,440

@@ -3885,6 +3885,58 @@
 			"entities": []
 		},
 		{
+			"id": "guides.landkit",
+			"file": "chunks/guides.landkit.md",
+			"tokens": 264,
+			"tags": [
+				"guides",
+				"landkit",
+				"language"
+			],
+			"entities": [
+				"meta.k",
+				"shop.api"
+			]
+		},
+		{
+			"id": "guides.landkit.the-cli",
+			"file": "chunks/guides.landkit.the-cli.md",
+			"tokens": 205,
+			"tags": [
+				"guides",
+				"landkit",
+				"cli"
+			],
+			"entities": []
+		},
+		{
+			"id": "guides.landkit.mcp",
+			"file": "chunks/guides.landkit.mcp.md",
+			"tokens": 242,
+			"tags": [
+				"guides",
+				"landkit",
+				"mcp",
+				"bpmn",
+				"links"
+			],
+			"entities": []
+		},
+		{
+			"id": "guides.landkit.viewer-and-export",
+			"file": "chunks/guides.landkit.viewer-and-export.md",
+			"tokens": 133,
+			"tags": [
+				"guides",
+				"landkit",
+				"viewer",
+				"export"
+			],
+			"entities": [
+				"@bpmnkit/landkit-viewer"
+			]
+		},
+		{
 			"id": "guides.migrate-from-camunda-7",
 			"file": "chunks/guides.migrate-from-camunda-7.md",
 			"tokens": 224,

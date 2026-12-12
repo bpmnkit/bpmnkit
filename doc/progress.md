@@ -1,5 +1,264 @@
 # Progress
 
+## 2026-12-12 — landkit: PR #383 review fixes (round 8)
+
+- Round-8 minors: viewer `details.ts` unused `pid`; `serve` slot is a drop guard (a panicking handler no longer leaks it) and sockets get read/write timeouts; `fmt` errors on a file argument matching no `.land` file; `init` template is clean under `check`; L004 for 3+ unquoted values; `process()` prefers a process over a same-FQN element and `quoted()` escapes `\r`; viewer parent-chain walks are cycle-safe; e2e hostile-title escape test for the SVG sink; injective marker-id slug; unified diff shows final-newline and CRLF changes; unit tests for `place.rs`/`rename.rs`.
+- Leftovers: `explicit()` evaluates include/exclude per item (one bad selector drops only itself) and `a.*.*` is L201; L003 single-quote autofix keeps `\"`; element declared in a process/team/view block is L104 instead of landing at the root; iterative Tarjan; LCS guard on the real table size (flat table); rebind recomputes `.land` steps (stale `landkit:uses` targets dropped, unbound L303s restored); `css.rs` stroke mixes with `--bpmnkit-fg` instead of `black`; `add` reads only `key=value`-shaped first args as props; export file names made unique; bundle records its esbuild version (`esbuild-version.txt`) and the drift test names a version mismatch first; weak tests strengthened (no wall-clock asserts in query tests, layout bound deterministic, `/` key and `bpmn links` confinement assert more). Bundle rebuilt.
+- Already fixed, skipped: `quote()` `\r`, `unset` shared-relation guard, `move_to` CRLF offsets, `init --ai` truncation, `deps --out` help, closed-pipe `print!`, `BpmnRef.found` reset, `scalar()` leading `'`. Not done: implicit element in a group becoming a group child (legal per `contains()`).
+- Tests seen failing first, except: slot guard, export names, `place.rs`/`rename.rs` unit tests (new helpers/coverage), hostile-title test (guard, passes by design), weak-test rewrites.
+
+## 2026-12-12 — landkit: PR #383 review fixes (round 7)
+
+- Majors: L501 uses the renderer's own `explicit()` (exclude-only/depth-only views no longer warn); MCP `land_edit` creates the first `.land` file in an empty workspace (default `main.land`, confined); `EditOp` has `deny_unknown_fields` (a typo like `target` errors instead of deleting a step); `02-design.md` impact example regenerated from the CLI and pinned by a test.
+- Minors: meta keys canonical in set/unset (idempotent `meta.description`); no false L303 after bind (`check::related` re-pruned); `bpmn links --process` and shared-file process choice; count-only pills stack in `label_row`; Mermaid edge labels quoted; `serve` head deadline (5 s total, not per read); `deps` help; closed stdout pipe exits 0; viewer: empty lens dims nothing, Escape in other fields ignored, `pointercancel`, opposite arrow returns to origin; e2e builds once and runs the binary (turbo `build:landkit`), 600 s budget; lockfile back to main plus `zustand` and the `landkit-viewer` importer. Bundle rebuilt.
+- Tests seen failing first, except `pointercancel` (no test) and the design-doc pin (the old text visibly differed). Not done: `explicit()` blanking a view on a bad include item (views.rs:335), bundle byte-drift across esbuild versions.
+
+## 2026-12-12 — landkit: PR #383 review fixes (round 6)
+
+- `rename` refuses names that would capture or be captured by an element of the same name in an enclosing or nested scope, and process/element id clashes (silent reference retargeting). `unset` refuses shared relation statements. `unlink` keeps unrelated target-less steps. `describe process:x` stays on the process when an element shares the id; `scalar` quotes leading `'`; typo search skips far-off/huge words.
+- `load` confines `.land` reads like writes; `serve` caps concurrent connections (64) and header lines; count-only merged edges get a pill; viewer: prototype-less `processes`/`teams`, search hits refreshed on live update, runtime deps moved to root devDependencies. Bundle rebuilt.
+- Tests seen failing first, except the `near` length guard (perf only, no behaviour change).
+
+## 2026-12-12 — landkit: PR #383 review fixes (round 5)
+
+- Duplicate-relation check (L203) keys on `relation_id`, so labels differing only in case/punctuation/spacing no longer share an id undetected.
+- Edit prop keys (CLI `apply`, MCP `land_edit`) must be an identifier or `meta.<identifier>`; others are refused instead of being written into `.land` text.
+- `Model::structural` bounded on a parent cycle; MCP stdin and serve request lines are size-capped; `@bpmnkit/ui` declared in `landkit-viewer`.
+- Not done: rebind stale `landkit:uses`, LCS n/m guard, query escaping of `\r`/leading `'`, L003 autofix escapes.
+
+## 2026-12-12 — landkit: PR #383 review fixes (round 4)
+
+- `deps` depth clamped to 32 (CLI and MCP; MCP numbers saturate instead of `as u32` truncating) and stops on an empty frontier; MCP `--after` rewrite only touches the trailer; non-UTF-8 stdin no longer kills the server.
+- Explicit view `of` a nested scope no longer underflows on an orphaned flat-dotted descendant.
+- `bind` recomputes view elements, so process views list the bound steps' targets (fixture regenerated, test compares views too).
+- Query test `assert_valid` matched nothing (`name()` is kebab); it now checks the `L00x` variants and a test shows it fails on bad input.
+- Layout: edge labels sharing a gap stack instead of overlapping; layout invariants check label-vs-label.
+- Parser: in a one-line block `a -> b, tech: REST` no longer reads `tech` as a target. `quote()` escapes `\r` (and `\r` reads back); relation slugs keep Unicode letters; Mermaid skips edges to unknown nodes; SVG depth is cycle-safe.
+- Viewer: `#select=constructor` / `#view=__proto__` no longer crash (prototype-less lookups); assets rebuilt.
+- Not done: recursive Tarjan depth, resolve scope guards, selector error handling, CLI help/`add` props, weak-test cleanups.
+
+## 2026-12-12 — landkit: PR #383 review fixes (round 3)
+
+- Parser: block nesting capped at 64 (new `L005` nesting-too-deep) so 20000 nested blocks no longer
+  overflow the stack via CLI/MCP/serve; fixture + design table.
+- `bpmn scan` quotes title and `bpmn:` ref through the core quoting helpers (output re-parses);
+  query labels use the same helper (`}` / leading `'`).
+- `path` keeps all goals at the shortest distance; `fmt` writes via `confine`/`write_all`;
+  `init --ai` refuses an unreadable AGENTS.md; element id `index` no longer replaces the index
+  view (`L503`); rebind resets `found`; `check --strict` makes `L405` a warning.
+- Viewer live reload: sequence number + abort so overlapping reloads cannot show stale data;
+  assets rebuilt.
+
+## 2026-12-12 — landkit: PR #383 review fixes (round 2)
+
+- `move` on CRLF files spliced offsets from the original into LF-normalised text (corruption);
+  now splices first, then normalises. Bare `#value` is quoted so `set contact "#payments"` is not
+  read back as a comment.
+- `confine` rejects dangling symlinks; `bpmn links` goes through it; multi-file edits are staged to
+  temp files and renamed (rolled back on failure) via `load::write_all` (CLI and MCP).
+- Edge pills are sized from label + `×N`; `path` enumerates at most the limit (forward DFS, same
+  order) so dense graphs no longer blow up; Mermaid export escapes labels and dedupes/reserves ids.
+- landkit-viewer e2e test: `cargo run` was `execFileSync`, blocking the vitest worker for minutes under
+  turbo load ("Timeout calling onTaskUpdate" in CI); now async.
+- landkit-viewer: store on `zustand/vanilla`; `@bpmnkit/ui` (build-time only, already a root dev
+  dependency) dropped from its dependencies, build order kept by a package `turbo.json`;
+  landkit guide sidebar order 26 (was a duplicate 16).
+
+## 2026-12-12 — landkit: path confinement and Host check (PR #383 review)
+
+`land_edit`/CLI write `file`, every written path and BPMN link reads now go through
+`load::confine`: relative only, `..` may not climb out, symlinks must resolve under the root,
+writes must be `.land`. MCP returns `{"ok":false,"error":{"kind":"path",…}}`, the CLI exits 2.
+`landkit serve` answers 403 unless `Host` is localhost / 127.0.0.1 / [::1] with the bound port
+(DNS rebinding). Regression tests in cli, mcp, serve and `load`.
+
+## 2026-12-12 — landkit: renderer and viewer polish
+
+Cards are C4-style: kind, title, tech and description centred, the middle block centred
+vertically; text is inset by shape (queue loses `h/3` per side, store its 20 px cap) and the
+footer is cut with `…`. Smaller fixed sizes (leaf 240×112, system 280×120). The kind label names
+non-live status, `external` and `implicit` (`SYSTEM · DEPRECATED`, `EXTERNAL SYSTEM`), so the
+deprecated border explains itself. Fixed: `.lk-view text` outranked `.lk-title` (every label was
+12 px); the store cap was a hole. Dark theme mixes cards 58 % toward the surface for contrast;
+external nodes under a lens hue get light text. Viewer: fit scales up to 1.25 with a 48 px
+margin, summary counts use singular/plural and wrap whole, process steps put the target on its own
+line, the command row wraps. Layout snapshots re-blessed. Screenshots: `doc/landkit/img/`.
+Not done: edge routing through compounds (layout rewrite).
+
+## 2026-12-12 — landkit v1: docs, agent-first help, cleanup (S12)
+
+User guide (`guides/landkit.md`: DSL, CLI, MCP setup, BPMN links, viewer), `doc/features.md`, `doc/roadmap.md` (v1 ticked, v1.x open), README paragraph, docspack rebuilt (`npx bpmnkit-docs ask "landkit impact"` hits it). Every `landkit` subcommand and argument now has help text (test `every_subcommand_has_help_text`). `views::visible` takes the view id instead of finding it by pointer. `@bpmnkit/landkit-viewer` lost its unused `@bpmnkit/canvas` dependency; it stays private, so no published-package steps.
+
+## 2026-12-12 — landkit S11: serve, MCP, HTML export
+
+`export html`: one self-contained page (viewer.css tokens+chrome, `VIEW_CSS`, viewer.js, payload in
+`#lk-data`, `<` written `\u003c`, no external URL, byte-stable). `serve`: std-only `TcpListener` on
+127.0.0.1 (`--port 0` = free port), `/`, `/data.json` (both `live: true`, rebuilt per request),
+`/events` SSE `reload` after a 300 ms mtime/size poll of `.land` + `.bpmn`. `mcp`: JSON-RPC over
+stdio, the ten §3 tools, `landkit://guide|schema`. Agent-first: query tools take `max_tokens` (2000)
+and a cursor (`; next: land_x … after=K`), `land_check`/`land_edit` return compact JSON diagnostics
+(check keeps ≤ 50, errors first), failures are `isError` JSON (`unknown` with `suggest`,
+`referenced`, `addsErrors`); `land_edit` is the single idempotent write tool (dry run, force, file).
+Also: selector key `tech` (`find tech=Kafka`; guide, L502 hint and snapshot updated). Tests: Rust
+`html`, `mcp`, `serve`; TS `e2e.test.ts` mounts the Rust-written payload and finds every view;
+`pnpm --filter @bpmnkit/landkit-viewer smoke` (Playwright, not in `test`) clicks, drills, switches
+lens, fails on console errors, writes light/dark screenshots. Choices: `land_view` format `land` =
+node comment lines + edge lines; unknown tool and bad params are JSON-RPC -32602, bad resource -32002.
+
+## 2026-12-12 — landkit S10: CLI
+
+`landkit` crate: every §3 command except `serve`, `mcp`, `export html` (S11 stubs exit 2 in
+`cmd/misc.rs` / `cmd/export.rs`). Global `--root --json --max-tokens`; stdout = result, stderr =
+human diagnostics; `--json` prints one document, errors as `{ "error": { kind, message, … } }`
+(`unknown` carries `suggest`). Write commands print `{ ok, changed, dryRun, files, diff, before,
+after, diagnostics }` (built here: `EditResult`/`EditError` are not `Serialize`); `Referenced` and
+`AddsErrors` exit 1, `Unknown`/`Invalid`/usage/IO exit 2. Reads and exports use the BPMN-bound model
+(`load::analysis`); `export svg -o dir` writes one file per view (`:` → `-`), `layout` always prints
+JSON. `guide` (≈ 3 KB, three `land` examples checked in a test), `schema`, `init [--ai]` idempotent.
+Deviation: `lib.rs` `run()` now delegates to `cmd::dispatch` (S0 file, one hunk).
+
+## 2026-12-12 — landkit S5: edit
+
+`landkit_core::edit::apply(ws, ops, opts)`: all ten ops on the lossless tree, each an "ensure"
+(second apply = `changed: false`), all or nothing, re-analysed per op. Placement by statement
+group (root: landscape, teams, elements, relations, processes, views; block: properties,
+elements, relations/steps), blank line between root groups; new elements go into the parent's
+block (one-line blocks are expanded), else flat dotted after the parent's declaration, else at a
+root with the full name; `--file` creates the file. Relations go into the block of the nearest
+common ancestor, after the last relation with the same source. `set` replaces values in place
+(quoted = bare, no rewrite), `meta.k`, `title`; `unset` drops lines, emptied blocks and `meta`.
+`rename` rewrites declarations, relative and dotted paths, steps, view selectors, `owner:`;
+`move` re-indents the declaration under the new parent and rewrites every path that no longer
+resolves. `remove` → `Referenced` unless `cascade`. Writes adding errors (by code + message) →
+`AddsErrors` unless `force`; `dry_run` returns the diff only. Own unified diff (LCS on the changed
+middle). New text follows `fmt`; CRLF kept. Choices: `disconnect` without a label removes every
+label; pairs inside a chain or `<->` are refused (`Invalid`), list items are dropped; `move` needs
+exactly one declaration; `remove` of an unknown id is a no-op. About 2350 source lines (fmt
+expanded), over the plan's 1500; rename/move were kept in this stream.
+
+## 2026-12-12 — landkit S6: BPMN bridge
+
+`landkit-bpmn`: `bind(&mut Analysis, ws, read)` reads each process's `.bpmn` (typed `bpmnkit-bpmn`
+model), fills steps (name, type, `order`, uses, origin `land` > `job` > `bpmn`), `BpmnRef::found`,
+one derived `process:<id>` relation per step target, and L401–L407; `links` (JSON for editors) and
+`scan` (suggested `process` blocks, tasks as comments). Choices: `order` counts activities only, BFS
+from start events (ties in document order, sub-process content follows its node, unreached last);
+declared steps missing in the file are kept and reported (L403 with a rename hint + fix by shared
+name tokens); a job type on two elements binds nothing (L406); `landkit:uses` resolves by FQN or a
+unique dotted suffix; L404 is the BPMN side only (the `.land` side is L201); L405 only for service
+tasks, warning in strict; rebinding recomputes (drops old L4xx, derived relations, job/bpmn steps).
+After bind, `impact psp` reaches `order-to-cash` through billing's job-bound steps (test). L4xx
+fixtures live in `errors/bpmn/` (the S1/S2 fixture tests scan `errors/*.land`).
+
+## 2026-12-12 — landkit S3: views and Mermaid
+
+`views::visible` / `view_graph` / `mermaid::to_mermaid` (design §2.3, S0 table §2.9). `visible` finds
+its own view id from the reference it is given (`ptr::eq` into `model.views`, equal-value fallback),
+so `index` and `process:<id>` no longer look alike and S2's stub and its blanked fixture comparison
+are gone; no shared file changed. Choices: process view = structural step targets (`uses`) plus
+their non-group ancestors, model order; explicit view with `of` shows the scope as frame, depth
+counts below it; a lifted or merged edge is `a=>b`, a single unlifted one keeps the relation id; a
+merged edge keeps a label only when all parts share it; `drill` is not set on a view's own scope;
+`processes` counts processes with a step target in the node or below. Mermaid: subgraphs for
+compound nodes, `-.->` for async, `×n` for merged. Snapshots are checked-in files
+(`tests/snapshots/views/`, `UPDATE_SNAPSHOTS=1`), as in S2.
+
+## 2026-12-12 — landkit S4: queries
+
+`landkit-core`: `query::{summary, describe, find, deps, impact, path, process, impact_set}` and
+`answer::{Answer, Line, render}`. Every line is valid `.land` (declarations, relations, comments;
+`process id {}` / `team id` stand in for blocks). `render` cuts to bytes/4, always prints one line,
+reserves the trailer, cursor = key of the last printed line. Choices: ids accept FQN, `process:<id>`,
+process id or a unique path suffix; declared steps count as `process:<id> -> target` edges when `bind`
+has not derived them; impact = reverse closure (hard over sync edges, soft = rest), edges into
+descendants count, teams = owners of target and dependents (not processes); `path` is forward only,
+up to 5 shortest. Snapshots are plain `tests/snapshots/query-*.txt` (`UPDATE_SNAPSHOTS=1`), not insta:
+no dev-dependency added to the shared `Cargo.toml`.
+
+## 2026-12-12 — landkit S2: model
+
+`landkit-core`: `resolve::analyze` (all files → §4 model in three passes: literal FQNs, declarations,
+then references, so order never matters; lexical names, flat = nested, merge across files, implicit
+elements, owner inheritance, relations with chains/lists/`<->`, steps, views), `check::report` and
+`select::select`. Diagnostics L1xx, L2xx, L3xx, L5xx; parse diagnostics get their file path. Choices:
+implicit only for one-segment names (`shop.apo` is L201); a one-segment name matching one nested
+element is L201 with a fix, several L202; near-miss = ≤ 2 edits (transpositions count 1) and ≤ half
+the longer word; L210 ignores async and process edges; L303 skips features; L501 from the selectors,
+not `elements`; `views::visible` stub also returns roots for process views (a `ViewDef` cannot tell
+them from `index`; S3). Report snapshot is a checked-in file (`tests/snapshots/report.txt`,
+`UPDATE_SNAPSHOTS=1`), since landkit-core has no `insta`. About 1800 source lines, over the plan's
+1500 estimate.
+
+## 2026-12-12 — landkit S7: layout engine
+
+`landkit_layout::compound::layout(&ViewGraph) -> Layout` (design §8): containers laid out bottom-up,
+each ranked by DFS cycle breaking (source order) and longest path, barycentre sweeps (best of 8,
+port-aware), median coordinates fitted by pool-adjacent-violators; integer only, no hash order.
+Edges crossing a container border get ports and dummy chains, so they enter through the border and
+never cross a sibling box; labels sit in their gap (gap widened to fit), end points spread along node
+sides; self loops and container→descendant edges handled. Tests: 8 fixture graphs with text
+snapshots incl. crossing counts (`LANDKIT_BLESS=1` rewrites), invariants on 30 generated graphs,
+determinism, stability, 200 nodes / 400 edges in release (`--ignored`). Builds for wasm32.
+
+## 2026-12-12 — landkit S9: viewer
+
+`@bpmnkit/landkit-viewer`: `mount(el, payload)` over the §2.7 payload, no framework, one plain store.
+Swaps view SVGs and toggles state classes only; click focus/dim, drill (dblclick/Enter, history),
+breadcrumb, Esc up, URL state, search (id > title > tag > tech), lenses (owner, status, tag, process
+step walk, impact = TS mirror of `impact_set`, equal to `lens-cases.json`), details panel with copyable
+`landkit describe`, arrow-key edge walk, live reload over SSE. Own pan/zoom (`pan.ts`): the canvas
+`ViewportController` needs an SVG-internal `<g>`. `scripts/build.mjs` writes `viewer.js` (24 KB) and
+`viewer.css` (tokens + chrome) to `crates/landkit/assets/`; a test fails on drift. Chrome CSS adds a
+dark scope for `--bpmnkit-ds-*` (the ui tokens define none).
+
+## 2026-12-12 — landkit S1: syntax
+
+`landkit-core` lexer, lossless syntax tree, parser and formatter. `parse(file, text)` gives a tree
+whose tokens tile the input plus L001–L004 (recovery per line, single-quote fix for L003, quote fix
+for L004, unclosed blocks reported at the statement keyword). `fmt::format` is idempotent, keeps
+comments, order and quotes, rewrites `description`/`technology`, indents with two spaces and leaves
+files with syntax errors unchanged. Parser diagnostics have an empty `file`; S2 fills the path.
+
+## 2026-12-12 — landkit S8: SVG renderer
+
+`landkit-layout`: `render_svg` (plan §2.7 DOM, byte-stable, integers only, `standalone` adds xmlns +
+`<style>`), `VIEW_CSS` (§9 aesthetics, every brand colour `var(--bpmnkit-*, #hex)`, all viewer state
+classes, reduced-motion), shapes per kind, `text::wrap`/`chars_fit`, `layout_json`. Tests build graphs
+by hand, compare the skeleton with `sample-view.svg`, parse output with `bpmnkit-xml` (new
+dev-dependency). Actor glyph elements carry `lk-glyph` (extra to the sample).
+
+## 2026-12-12 — landkit S0: contracts
+
+Four new workspace crates (`landkit-core`, `landkit-layout`, `landkit-bpmn`, `landkit`; `publish =
+false`) with every module file of the plan, so later streams never edit a `lib.rs`. Shared types:
+source/span, diagnostic codes (32) and report, resolved model with deterministic JSON, view graph,
+edit ops, layout geometry and text metrics; `landkit --version` (also as `bpmnkit-land`). JSON
+schema, fixtures (§2.1 examples, three expected models, 25 error cases, four writer variants, BPMN
+file, lens cases, sample SVG and payload) and `@bpmnkit/landkit-viewer` (private) with the TS
+contract. Decisions in `doc/landkit/03-plan.md` §2.9.
+
+## 2026-12-12 — landkit: plan (round 3)
+
+`doc/landkit/03-plan.md`: v1 in 13 streams (S0 contracts first, then parallel waves), each with
+files, shared interfaces (Rust types, JSON, CLI/MCP, SVG/DOM contract), TDD list, acceptance, model
+and dependencies; gates; one PR to main. `02-design.md`: section 12 resolved — writing experiment
+(haiku + sonnet, `.land` vs LikeC4: 0 syntax errors in `.land`, about half the tokens) and four repo
+assumptions verified; D15, D33, D34, D35 and grammar notes changed (npm `landkit` is taken →
+scoped name; `bpmnkit land` through a `bpmnkit-land` bin; `fmt` keeps quotes). Plan only, no code.
+
+## 2026-12-12 — landkit: design (round 2)
+
+`doc/landkit/02-design.md`: 35 decisions with rationale, `.land` grammar (EBNF) and three examples,
+diagnostics codes, JSON model, agent read/write commands, CLI + MCP surface, layout, viewer UX and
+aesthetics, repo layout, non-goals, risks, v1 cut. `01-research.md`: unverified facts re-checked
+and corrected (new section 11). Design only, no code.
+
+## 2026-12-12 — landkit: prior-art research (round 1)
+
+`doc/landkit/01-research.md`: analysis of LikeC4, Structurizr, D2, Mermaid, C4-PlantUML, Backstage,
+ArchiMate, Ilograph, IcePanel, CALM and agent/MCP tooling; Rust layout options; rules for
+LLM-friendly DSLs; takeaways (adopt / avoid / gaps). Research only, no code.
+
 ## 2026-12-09 — Fly appliance: health check during warm-up, build context
 
 First live `deploy.sh` failed: the builder ran `--warm` (minutes on a cold volume) before binding,

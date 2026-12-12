@@ -1,0 +1,15 @@
+team payments "Payments team"
+
+actor customer "Customer"
+system shop "Web shop" {
+  owner: payments
+  component web "Storefront" { tech: Next.js }
+  component api "Shop API" { tech: Rust }
+  store db "Orders DB" { tech: Postgres }
+  web -> api: place order
+  api -> db
+}
+system psp "Payment provider" { external: true }
+
+customer -> shop.web: browses
+shop.api -> psp: charge card { tech: REST }

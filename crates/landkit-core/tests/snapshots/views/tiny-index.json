@@ -1,0 +1,41 @@
+{
+  "id": "index",
+  "title": "index",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "A",
+      "kind": "system",
+      "title": "A",
+      "status": "live",
+      "external": false,
+      "implicit": true,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "B",
+      "kind": "system",
+      "title": "B",
+      "status": "live",
+      "external": false,
+      "implicit": true,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "A->B",
+      "from": "A",
+      "to": "B",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "A->B"
+      ]
+    }
+  ]
+}

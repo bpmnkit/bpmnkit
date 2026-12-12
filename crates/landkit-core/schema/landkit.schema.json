@@ -1,0 +1,479 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://bpmnkit.com/schema/landkit.schema.json",
+	"title": "landkit model",
+	"description": "Resolved landscape model: `landkit export json` (format 1). Maps are sorted by key; optional values are omitted when absent.",
+	"type": "object",
+	"properties": {
+		"landkit": {
+			"const": 1
+		},
+		"landscape": {
+			"$ref": "#/$defs/landscape"
+		},
+		"teams": {
+			"type": "object",
+			"additionalProperties": {
+				"$ref": "#/$defs/team"
+			}
+		},
+		"elements": {
+			"type": "object",
+			"additionalProperties": {
+				"$ref": "#/$defs/element"
+			}
+		},
+		"relations": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/relation"
+			}
+		},
+		"processes": {
+			"type": "object",
+			"additionalProperties": {
+				"$ref": "#/$defs/process"
+			}
+		},
+		"views": {
+			"type": "object",
+			"additionalProperties": {
+				"$ref": "#/$defs/view"
+			}
+		},
+		"diagnostics": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/diagnostic"
+			}
+		}
+	},
+	"required": [
+		"landkit",
+		"landscape",
+		"teams",
+		"elements",
+		"relations",
+		"processes",
+		"views",
+		"diagnostics"
+	],
+	"additionalProperties": false,
+	"$defs": {
+		"src": {
+			"type": "array",
+			"prefixItems": [
+				{
+					"type": "string"
+				},
+				{
+					"type": "integer",
+					"minimum": 0
+				}
+			],
+			"items": false,
+			"minItems": 2,
+			"maxItems": 2,
+			"description": "[file, line]"
+		},
+		"meta": {
+			"type": "object",
+			"additionalProperties": {
+				"type": ["string", "number", "boolean", "array"]
+			}
+		},
+		"kind": {
+			"enum": ["group", "actor", "system", "component", "store", "queue", "feature"]
+		},
+		"status": {
+			"enum": ["planned", "live", "deprecated", "retired"]
+		},
+		"origin": {
+			"enum": ["land", "job", "bpmn"]
+		},
+		"direction": {
+			"enum": ["down", "right"]
+		},
+		"severity": {
+			"enum": ["error", "warning", "info"]
+		},
+		"landscape": {
+			"type": "object",
+			"properties": {
+				"title": {
+					"type": "string"
+				},
+				"strict": {
+					"type": "boolean"
+				},
+				"require": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				}
+			},
+			"required": ["strict", "require"],
+			"additionalProperties": false
+		},
+		"team": {
+			"type": "object",
+			"properties": {
+				"title": {
+					"type": "string"
+				},
+				"contact": {
+					"type": "string"
+				},
+				"desc": {
+					"type": "string"
+				},
+				"tags": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"links": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"meta": {
+					"$ref": "#/$defs/meta"
+				},
+				"src": {
+					"$ref": "#/$defs/src"
+				}
+			},
+			"required": ["title", "tags", "links", "meta", "src"],
+			"additionalProperties": false
+		},
+		"element": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"$ref": "#/$defs/kind"
+				},
+				"title": {
+					"type": "string"
+				},
+				"parent": {
+					"type": "string"
+				},
+				"children": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"desc": {
+					"type": "string"
+				},
+				"tech": {
+					"type": "string"
+				},
+				"owner": {
+					"type": "string"
+				},
+				"ownerFrom": {
+					"type": "string"
+				},
+				"tags": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"status": {
+					"$ref": "#/$defs/status"
+				},
+				"external": {
+					"type": "boolean"
+				},
+				"implicit": {
+					"type": "boolean"
+				},
+				"job": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"links": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"repo": {
+					"type": "string"
+				},
+				"meta": {
+					"$ref": "#/$defs/meta"
+				},
+				"src": {
+					"$ref": "#/$defs/src"
+				}
+			},
+			"required": [
+				"kind",
+				"title",
+				"children",
+				"tags",
+				"status",
+				"external",
+				"implicit",
+				"job",
+				"links",
+				"meta",
+				"src"
+			],
+			"additionalProperties": false
+		},
+		"relation": {
+			"type": "object",
+			"properties": {
+				"id": {
+					"type": "string"
+				},
+				"from": {
+					"type": "string"
+				},
+				"to": {
+					"type": "string"
+				},
+				"label": {
+					"type": "string"
+				},
+				"async": {
+					"type": "boolean"
+				},
+				"tech": {
+					"type": "string"
+				},
+				"tags": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"desc": {
+					"type": "string"
+				},
+				"derived": {
+					"type": "string"
+				},
+				"src": {
+					"$ref": "#/$defs/src"
+				}
+			},
+			"required": ["id", "from", "to", "async", "tags", "src"],
+			"additionalProperties": false
+		},
+		"bpmnRef": {
+			"type": "object",
+			"properties": {
+				"file": {
+					"type": "string"
+				},
+				"processId": {
+					"type": "string"
+				},
+				"found": {
+					"type": "boolean"
+				}
+			},
+			"required": ["file", "processId", "found"],
+			"additionalProperties": false
+		},
+		"step": {
+			"type": "object",
+			"properties": {
+				"element": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				},
+				"type": {
+					"type": "string"
+				},
+				"order": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"uses": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"note": {
+					"type": "string"
+				},
+				"origin": {
+					"$ref": "#/$defs/origin"
+				}
+			},
+			"required": ["element", "uses", "origin"],
+			"additionalProperties": false
+		},
+		"process": {
+			"type": "object",
+			"properties": {
+				"title": {
+					"type": "string"
+				},
+				"owner": {
+					"type": "string"
+				},
+				"desc": {
+					"type": "string"
+				},
+				"tags": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"bpmn": {
+					"$ref": "#/$defs/bpmnRef"
+				},
+				"steps": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/step"
+					}
+				},
+				"meta": {
+					"$ref": "#/$defs/meta"
+				},
+				"src": {
+					"$ref": "#/$defs/src"
+				}
+			},
+			"required": ["title", "tags", "steps", "meta", "src"],
+			"additionalProperties": false
+		},
+		"view": {
+			"type": "object",
+			"properties": {
+				"auto": {
+					"type": "boolean"
+				},
+				"title": {
+					"type": "string"
+				},
+				"of": {
+					"type": "string"
+				},
+				"include": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"exclude": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"depth": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"direction": {
+					"$ref": "#/$defs/direction"
+				},
+				"elements": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				}
+			},
+			"required": ["auto", "title", "include", "exclude", "depth", "direction", "elements"],
+			"additionalProperties": false
+		},
+		"fix": {
+			"type": "object",
+			"properties": {
+				"file": {
+					"type": "string"
+				},
+				"range": {
+					"type": "array",
+					"items": {
+						"type": "integer",
+						"minimum": 0
+					},
+					"minItems": 4,
+					"maxItems": 4
+				},
+				"text": {
+					"type": "string"
+				}
+			},
+			"required": ["file", "range", "text"],
+			"additionalProperties": false
+		},
+		"diagnostic": {
+			"type": "object",
+			"properties": {
+				"code": {
+					"type": "string",
+					"pattern": "^L[0-9]{3}$"
+				},
+				"name": {
+					"type": "string"
+				},
+				"severity": {
+					"$ref": "#/$defs/severity"
+				},
+				"file": {
+					"type": "string"
+				},
+				"line": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"col": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"endLine": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"endCol": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"message": {
+					"type": "string"
+				},
+				"hint": {
+					"type": "string"
+				},
+				"fix": {
+					"$ref": "#/$defs/fix"
+				}
+			},
+			"required": [
+				"code",
+				"name",
+				"severity",
+				"file",
+				"line",
+				"col",
+				"endLine",
+				"endCol",
+				"message"
+			],
+			"additionalProperties": false
+		}
+	}
+}

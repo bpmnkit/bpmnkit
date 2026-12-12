@@ -1,0 +1,4 @@
+system pay "Pay" { job: pay }
+process p "P" {
+  bpmn: flow.bpmn#P1
+}

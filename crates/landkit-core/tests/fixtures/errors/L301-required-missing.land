@@ -1,0 +1,5 @@
+landscape { require: [owner] }
+team t "T"
+system a "A"
+system b "B" { owner: t }
+a -> b

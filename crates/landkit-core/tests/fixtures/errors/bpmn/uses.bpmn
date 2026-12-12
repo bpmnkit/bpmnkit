@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="P1" name="Uses">
+    <bpmn:serviceTask id="Task_Pay" name="Pay"><bpmn:extensionElements><zeebe:properties><zeebe:property name="landkit:uses" value="nowhere" /></zeebe:properties></bpmn:extensionElements></bpmn:serviceTask>
+  </bpmn:process>
+</bpmn:definitions>

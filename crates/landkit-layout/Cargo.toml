@@ -1,0 +1,19 @@
+[package]
+name = "landkit-layout"
+description = "landkit view layout (layered, compound, integer geometry) and SVG rendering"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+# Format not stable yet: stays off crates.io until the `.land` language is declared stable.
+publish = false
+
+[dependencies]
+landkit-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["preserve_order"] }
+
+[dev-dependencies]
+bpmnkit-xml = { workspace = true }

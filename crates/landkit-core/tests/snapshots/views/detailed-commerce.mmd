@@ -1,0 +1,11 @@
+flowchart TD
+  subgraph commerce["Commerce"]
+    commerce_shop["Web shop"]
+    commerce_billing["Billing"]
+  end
+  wms["Warehouse"]
+  psp["Payment provider"]
+  commerce_billing -->|"charge"| psp
+  wms -.->|"consumes"| commerce_shop
+  classDef external stroke-dasharray: 4 3
+  class psp external
