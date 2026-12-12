@@ -613,3 +613,17 @@ fn init_ai_does_not_truncate_an_unreadable_agents_file() {
     assert_eq!(run(d.path(), &["init", "--ai"]).0, 2);
     assert_eq!(fs::read(&p).unwrap(), [0xff, 0xfe, 0x00, 0x41]);
 }
+
+#[test]
+fn apply_refuses_injecting_prop_keys() {
+    let d = detailed();
+    let before = fs::read_to_string(d.path().join("main.land")).unwrap();
+    let ops = "{\"op\":\"set\",\"id\":\"psp\",\"props\":{\"a: b\":\"v\"}}\n";
+    let o = lk(d.path()).arg("apply").write_stdin(ops).output().unwrap();
+    assert_ne!(o.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("property key"));
+    assert_eq!(
+        fs::read_to_string(d.path().join("main.land")).unwrap(),
+        before
+    );
+}

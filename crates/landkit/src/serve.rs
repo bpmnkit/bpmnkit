@@ -3,7 +3,7 @@
 //! streams watch.
 
 use std::fs;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -89,15 +89,18 @@ fn host_ok(host: &str, port: u16) -> bool {
     p == port.to_string() && matches!(name, "localhost" | "127.0.0.1" | "[::1]")
 }
 
+/// Cap per request/header line; the read timeout alone does not bound memory.
+const MAX_HEAD: u64 = 16 << 10;
+
 fn handle(mut s: TcpStream, root: &Path, version: &AtomicU64, port: u16) -> io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut r = BufReader::new(s.try_clone()?);
     let mut line = String::new();
-    r.read_line(&mut line)?;
+    (&mut r).take(MAX_HEAD).read_line(&mut line)?;
     let mut host_good = false;
     loop {
         let mut h = String::new();
-        if r.read_line(&mut h)? == 0 || h == "\r\n" || h == "\n" {
+        if (&mut r).take(MAX_HEAD).read_line(&mut h)? == 0 || h == "\r\n" || h == "\n" {
             break;
         }
         if let Some((k, v)) = h.split_once(':') {

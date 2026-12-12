@@ -291,7 +291,7 @@ struct R<'a> {
     deferred: Vec<Deferred<'a>>,
     /// Explicit views in source order, inserted after the automatic ones.
     explicit: Vec<(String, ViewDef)>,
-    rel_keys: HashSet<(String, String, String)>,
+    rel_keys: HashSet<String>,
 }
 
 impl<'a> R<'a> {
@@ -1220,12 +1220,9 @@ impl<'a> R<'a> {
             self.diag(Code::L204, stmt, format!("`{from}` depends on itself"));
             return;
         }
-        let key = (
-            from.to_string(),
-            to.to_string(),
-            base.label.as_deref().unwrap_or("").to_lowercase(),
-        );
-        if !self.rel_keys.insert(key) {
+        // The id is what edits, lenses and SVG address, so identity is the id, not the raw label.
+        let id = relation_id(from, to, base.label.as_deref());
+        if !self.rel_keys.insert(id.clone()) {
             self.diag(
                 Code::L203,
                 stmt,
@@ -1234,7 +1231,7 @@ impl<'a> R<'a> {
             return;
         }
         let mut r = base.clone();
-        r.id = relation_id(from, to, r.label.as_deref());
+        r.id = id;
         r.from = from.to_string();
         r.to = to.to_string();
         self.model.relations.push(r);

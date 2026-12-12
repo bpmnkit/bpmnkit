@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-12 — landkit: PR #383 review fixes (round 5)
+
+- Duplicate-relation check (L203) keys on `relation_id`, so labels differing only in case/punctuation/spacing no longer share an id undetected.
+- Edit prop keys (CLI `apply`, MCP `land_edit`) must be an identifier or `meta.<identifier>`; others are refused instead of being written into `.land` text.
+- `Model::structural` bounded on a parent cycle; MCP stdin and serve request lines are size-capped; `@bpmnkit/ui` declared in `landkit-viewer`.
+- Not done: rebind stale `landkit:uses`, LCS n/m guard, query escaping of `\r`/leading `'`, L003 autofix escapes.
+
 ## 2026-12-12 — landkit: PR #383 review fixes (round 4)
 
 - `deps` depth clamped to 32 (CLI and MCP; MCP numbers saturate instead of `as u32` truncating) and stops on an empty frontier; MCP `--after` rewrite only touches the trailer; non-UTF-8 stdin no longer kills the server.

@@ -4,7 +4,7 @@
 //! `land_edit` return compact JSON diagnostics, and `land_edit` is the only write tool
 //! (every op is an "ensure", so repeating a call is safe).
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 
 use landkit_core::answer::{render, Answer, Line};
@@ -48,14 +48,23 @@ fn err_json(v: Value) -> Result<Out, Rpc> {
     })
 }
 
+const MAX_LINE: u64 = 16 << 20;
+
 pub fn run(root: &Path) -> io::Result<()> {
     let stdout = io::stdout();
     let mut stdin = io::stdin().lock();
     let mut buf = Vec::new();
     loop {
         buf.clear();
-        if stdin.read_until(b'\n', &mut buf)? == 0 {
+        // Capped so a newline-less stream cannot grow the buffer without bound.
+        if (&mut stdin).take(MAX_LINE).read_until(b'\n', &mut buf)? == 0 {
             break;
+        }
+        if buf.len() as u64 >= MAX_LINE && !buf.ends_with(b"\n") {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "request line too long",
+            ));
         }
         // Lossy: one bad byte becomes a JSON parse error for that request, not a dead server.
         let line = String::from_utf8_lossy(&buf);

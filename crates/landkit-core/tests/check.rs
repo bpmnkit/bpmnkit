@@ -229,3 +229,12 @@ fn strict_report_includes_l405_as_a_warning() {
     assert!(!strict.ok);
     assert_eq!(strict.counts.warning, 1);
 }
+
+#[test]
+fn l203_labels_that_slug_to_one_id_are_duplicates() {
+    let m = one(
+        "system a \"A\"\nsystem b \"B\"\na -> b: \"place order\"\na -> b: \"place-order\"\na -> b: \"Place  Order\"\n",
+    );
+    assert_eq!(codes(&m), [Code::L203, Code::L203]);
+    assert_eq!(m.relations.len(), 1);
+}

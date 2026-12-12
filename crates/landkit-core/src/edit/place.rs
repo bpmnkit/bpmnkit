@@ -43,7 +43,26 @@ fn json_scalar(v: &Value) -> Option<String> {
     }
 }
 
+/// A key is written verbatim into `.land` text, so anything but an identifier (optionally
+/// `meta.`-prefixed) could smuggle in statements.
+fn check_key(key: &str) -> Result<(), EditError> {
+    let ident = |s: &str| {
+        let mut c = s.chars();
+        c.next()
+            .is_some_and(|f| f.is_ascii_alphabetic() || f == '_')
+            && c.all(|x| x.is_ascii_alphanumeric() || x == '_' || x == '-')
+    };
+    if ident(key.strip_prefix("meta.").unwrap_or(key)) {
+        Ok(())
+    } else {
+        Err(invalid(format!(
+            "`{key}` is not a valid property key (an identifier, or `meta.<identifier>`)"
+        )))
+    }
+}
+
 pub(crate) fn want(key: &str, v: &Value) -> Result<Want, EditError> {
+    check_key(key)?;
     let bad = || {
         invalid(format!(
             "`{key}`: a value is a string, bool, number or list of them"

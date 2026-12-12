@@ -312,3 +312,11 @@ fn edit_file_outside_root_is_a_path_error() {
     assert!(!e, "{t}");
     assert!(d.path().join("sub/new.land").exists());
 }
+
+#[test]
+fn edit_refuses_injecting_prop_keys() {
+    let d = detailed();
+    let ops = json!([{ "op": "set", "id": "psp", "props": { "a: b": "v" } }]);
+    let (e, t) = call(d.path(), "land_edit", json!({ "ops": ops }));
+    assert!(e && t.contains("property key"), "{t}");
+}

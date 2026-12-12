@@ -617,3 +617,20 @@ fn carriage_return_in_a_title_is_escaped_and_reads_back() {
     );
     assert_eq!(m.elements["a"].title, "x\ry");
 }
+
+#[test]
+fn prop_keys_that_are_not_identifiers_are_refused() {
+    let base = "system a \"A\"\n";
+    for key in ["x\\ny: z", "a: b", "a{", "meta.x\\nq", "", "meta.", "a b"] {
+        for op in [
+            format!(r#"{{"op":"set","id":"a","props":{{"{key}":"v"}}}}"#),
+            format!(r#"{{"op":"add","kind":"system","id":"b","props":{{"{key}":"v"}}}}"#),
+        ] {
+            assert!(run(base, &op).is_err(), "{op} accepted");
+        }
+    }
+    edit(
+        base,
+        r#"{"op":"set","id":"a","props":{"tech":"x","meta.k-1":"v"}}"#,
+    );
+}

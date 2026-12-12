@@ -265,3 +265,17 @@ fn output_is_deterministic() {
     let text = read("detailed.land");
     assert_eq!(one(&text).to_json(), one(&text).to_json());
 }
+
+#[test]
+fn structural_stops_on_a_parent_cycle() {
+    let mut m = one(&read("writers/feature-source.land"));
+    let a = "commerce.billing.charge".to_string();
+    let b = "commerce.billing".to_string();
+    for (k, p) in [(&a, &b), (&b, &a)] {
+        let e = m.elements.get_mut(k).unwrap();
+        e.parent = Some(p.clone());
+        e.kind = landkit_core::model::Kind::Feature;
+    }
+    // terminates; the value is arbitrary on a corrupt model
+    let _ = m.structural(&a);
+}

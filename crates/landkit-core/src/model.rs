@@ -250,7 +250,11 @@ impl Model {
     /// any other id (structural element, `process:<id>`, unknown) is returned unchanged.
     pub fn structural<'a>(&'a self, fqn: &'a str) -> &'a str {
         let mut id = fqn;
-        while let Some(e) = self.elements.get(id) {
+        // A deserialized model may carry a parent cycle; bound the walk by the element count.
+        for _ in 0..=self.elements.len() {
+            let Some(e) = self.elements.get(id) else {
+                break;
+            };
             match (&e.kind, &e.parent) {
                 (Kind::Feature, Some(p)) => id = p,
                 _ => break,
