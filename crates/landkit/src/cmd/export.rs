@@ -54,7 +54,10 @@ pub fn layout(ctx: &Ctx, view: &str) -> Res {
     let (_, a) = ctx.model()?;
     let g = graph(&a, view)?;
     let value = layout_json(&g, &run_layout(&g));
-    println!("{}", serde_json::to_string_pretty(&value).expect("json"));
+    super::put(&format!(
+        "{}\n",
+        serde_json::to_string_pretty(&value).expect("json")
+    ));
     Ok(0)
 }
 
@@ -79,7 +82,7 @@ pub fn export(ctx: &Ctx, what: Export) -> Res {
             let text = a.model.to_json();
             match output {
                 Some(p) => write(&p, &text)?,
-                None => print!("{text}"),
+                None => super::put(&text),
             }
         }
         Export::Svg { view, output } => {
@@ -93,27 +96,27 @@ pub fn export(ctx: &Ctx, what: Export) -> Res {
             };
             match (view, output) {
                 (Some(v), Some(p)) => write(&p, &svg(&v)?)?,
-                (Some(v), None) => print!("{}", svg(&v)?),
+                (Some(v), None) => super::put(&svg(&v)?),
                 (None, Some(dir)) => {
                     for id in a.model.views.keys() {
                         write(&dir.join(file_name(id, "svg")), &svg(id)?)?;
                     }
                 }
-                (None, None) => print!("{}", svg("index")?),
+                (None, None) => super::put(&svg("index")?),
             }
         }
         Export::Mermaid { view, output } => {
             let text = landkit_core::mermaid::to_mermaid(&graph(&a, &view)?);
             match output {
                 Some(p) => write(&p, &text)?,
-                None => print!("{text}"),
+                None => super::put(&text),
             }
         }
         Export::Html { output } => {
             let page = crate::html::page(&crate::html::payload(&a, false));
             match output {
                 Some(p) => write(&p, &page)?,
-                None => print!("{page}"),
+                None => super::put(&page),
             }
         }
     }

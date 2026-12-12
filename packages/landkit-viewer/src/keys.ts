@@ -23,6 +23,8 @@ export function bindKeys(root: HTMLElement, a: KeyActions): () => void {
 		}
 		if (e.key === "Escape") {
 			if (a.searchOpen()) a.closeSearch()
+			// Escape in some other field belongs to that field, not to the view.
+			else if (typing) return
 			else if (a.hasSelect()) a.clearSelect()
 			else a.up()
 			return

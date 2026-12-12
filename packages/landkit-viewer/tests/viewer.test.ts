@@ -157,6 +157,14 @@ describe("lenses", () => {
 		expect([...(r.dim ?? [])].sort()).toEqual(["backoffice", "commerce", "psp"])
 	})
 
+	it("a lens that lights nothing dims nothing", () => {
+		const p = detailedPayload()
+		for (const e of Object.values(p.model.elements)) e.status = "live"
+		expect(applyLens(p, "index", "status", undefined, 0).dim).toBeNull()
+		expect(applyLens(p, "index", "tag:nope", undefined, 0).dim).toBeNull()
+		expect(applyLens(p, "index", "process:ghost", undefined, 0).dim).toBeNull()
+	})
+
 	it("tag lens lights the tag's nodes through collapsed ancestors", () => {
 		const r = applyLens(detailedPayload(), "index", "tag:pci", undefined, 0)
 		expect(r.classes.get("commerce")).toEqual(["lk-lens-hard"])
@@ -240,6 +248,27 @@ describe("details and keys", () => {
 		key(node("commerce"), "ArrowRight")
 		expect(viewer?.store.get().select).toBe("psp")
 		key(node("psp"), "ArrowLeft")
+		expect(viewer?.store.get().select).toBe("commerce")
+	})
+
+	it("the opposite arrow returns to where the last one came from", () => {
+		const p = detailedPayload()
+		// A second dependent of psp, listed first: plain "first neighbour" would pick it.
+		p.views.index?.edges.unshift({ id: "backoffice=>psp", from: "backoffice", to: "psp", rels: [] })
+		open(p)
+		click(node("commerce"))
+		key(node("commerce"), "ArrowRight")
+		expect(viewer?.store.get().select).toBe("psp")
+		key(node("psp"), "ArrowLeft")
+		expect(viewer?.store.get().select).toBe("commerce")
+	})
+
+	it("Esc in a field other than search leaves selection and view alone", () => {
+		open()
+		click(node("commerce"))
+		const f = document.createElement("input")
+		host.append(f)
+		key(f, "Escape")
 		expect(viewer?.store.get().select).toBe("commerce")
 	})
 

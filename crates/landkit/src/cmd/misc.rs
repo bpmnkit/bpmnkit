@@ -39,12 +39,12 @@ Query with `landkit summary|describe|impact <id>`; change with `landkit add|conn
 ";
 
 pub fn guide(_: &Ctx) -> Res {
-    print!("{GUIDE}");
+    super::put(GUIDE);
     Ok(0)
 }
 
 pub fn schema(_: &Ctx) -> Res {
-    print!("{SCHEMA}");
+    super::put(SCHEMA);
     Ok(0)
 }
 

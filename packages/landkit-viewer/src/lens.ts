@@ -109,6 +109,8 @@ export function applyLens(
 		return lit
 	}
 	const dimExcept = (lit: Set<string>): void => {
+		// Nothing lit (no non-live node, unknown tag or process): dimming all would blank the view.
+		if (lit.size === 0) return
 		out.dim = new Set(view.nodes.filter((n) => !lit.has(n)))
 	}
 	if (lens === "owner") {

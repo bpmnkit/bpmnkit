@@ -19,14 +19,32 @@ pub(crate) fn origin_str(o: Origin) -> &'static str {
 /// first in the file. Works on a bound or an unbound model: only `.land`-written steps count as
 /// declared. A file that does not parse gives no tasks and an `error` text.
 pub fn links(model: &Model, bpmn_path: &str, xml: &str) -> Value {
+    links_for(model, bpmn_path, xml, None)
+}
+
+/// [`links`] for one landkit process of a `.bpmn` file that several processes share (`process`
+/// is its landkit id). Without it, the first landkit process bound to a BPMN process that the
+/// file holds wins.
+pub fn links_for(model: &Model, bpmn_path: &str, xml: &str, process: Option<&str>) -> Value {
     let def = match parse_bpmn(xml) {
         Ok(d) => d,
         Err(e) => return json!({ "process": null, "tasks": [], "error": e.to_string() }),
     };
+    let holds = |p: &landkit_core::model::Process| {
+        p.bpmn.as_ref().is_some_and(|b| {
+            b.file == bpmn_path && def.processes.iter().any(|x| x.id == b.process_id)
+        })
+    };
     let bound = model
         .processes
         .iter()
-        .find(|(_, p)| p.bpmn.as_ref().is_some_and(|b| b.file == bpmn_path));
+        .find(|(id, p)| process.is_none_or(|w| w == id.as_str()) && holds(p))
+        .or_else(|| {
+            model.processes.iter().find(|(id, p)| {
+                process.is_none_or(|w| w == id.as_str())
+                    && p.bpmn.as_ref().is_some_and(|b| b.file == bpmn_path)
+            })
+        });
     let proc = bound
         .and_then(|(_, p)| {
             let id = &p.bpmn.as_ref()?.process_id;

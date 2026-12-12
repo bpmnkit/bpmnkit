@@ -112,6 +112,7 @@ pub fn to_mermaid(g: &ViewGraph) -> String {
     let mut out = format!("flowchart {dir}\n");
     emit(g, &ids, None, 1, &mut out);
     for e in &g.edges {
+        // Quoted: unquoted `()[]{}` in edge text is a Mermaid syntax error.
         let label = match (&e.label, e.count) {
             (Some(l), 1) => text(l),
             (Some(l), n) => format!("{} ×{n}", text(l)),
@@ -120,9 +121,9 @@ pub fn to_mermaid(g: &ViewGraph) -> String {
         };
         let arrow = match (e.is_async, label.is_empty()) {
             (false, true) => "-->".to_string(),
-            (false, false) => format!("-->|{label}|"),
+            (false, false) => format!("-->|\"{label}\"|"),
             (true, true) => "-.->".to_string(),
-            (true, false) => format!("-.->|{label}|"),
+            (true, false) => format!("-.->|\"{label}\"|"),
         };
         // Deserialized graphs may name an endpoint that is not a node; skip the edge, not panic.
         let (Some(from), Some(to)) = (ids.get(e.from.as_str()), ids.get(e.to.as_str())) else {
@@ -186,6 +187,11 @@ mod tests {
             "{m}"
         );
         assert!(m.contains("end_[\"e\"]"), "{m}");
-        assert!(m.contains("-->|say #quot;hi#quot; #124; now|"), "{m}");
+        assert!(m.contains("-->|\"say #quot;hi#quot; #124; now\"|"), "{m}");
+        let m = to_mermaid(&graph(
+            &[("a", "A"), ("b", "B")],
+            "place order (v2) [x] {y}",
+        ));
+        assert!(m.contains("-->|\"place order (v2) [x] {y}\"|"), "{m}");
     }
 }

@@ -906,7 +906,7 @@ impl<'a> Doc<'a> {
                         .to_string(),
                 );
             } else if let Some(mk) = k.strip_prefix("meta.") {
-                meta.push((mk.to_string(), want(k, v)?));
+                meta.push((canonical(mk).to_string(), want(k, v)?));
             } else {
                 plain.push((canonical(k).to_string(), want(k, v)?));
             }
@@ -1022,7 +1022,7 @@ impl<'a> Doc<'a> {
                 return Err(invalid("`title` cannot be unset; set another one"));
             }
             match k.strip_prefix("meta.") {
-                Some(mk) => dels.extend(self.props_in(&self.metas_in(&decls), mk)),
+                Some(mk) => dels.extend(self.props_in(&self.metas_in(&decls), canonical(mk))),
                 None => dels.extend(self.props_in(&decls, canonical(k))),
             }
         }

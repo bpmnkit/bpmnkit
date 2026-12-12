@@ -361,8 +361,6 @@ importers:
         specifier: ^2.6.2
         version: 2.6.2
 
-  apps/cloud: {}
-
   apps/demo:
     dependencies:
       '@bpmnkit/canvas':
@@ -685,8 +683,6 @@ importers:
 
   crates/bpmnkit-builder: {}
 
-  crates/bpmnkit-c8-types: {}
-
   crates/bpmnkit-cli: {}
 
   crates/bpmnkit-codegen: {}
@@ -710,8 +706,6 @@ importers:
   crates/bpmnkit-layout: {}
 
   crates/bpmnkit-lint: {}
-
-  crates/bpmnkit-process-rt: {}
 
   crates/bpmnkit-profiles: {}
 
@@ -792,8 +786,6 @@ importers:
   packages/cli-sdk: {}
 
   packages/cli-win32-x64: {}
-
-  packages/compile-wasm: {}
 
   packages/connector-gen:
     dependencies:

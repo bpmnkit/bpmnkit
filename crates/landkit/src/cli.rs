@@ -85,10 +85,10 @@ pub enum Command {
         /// Dependents only.
         #[arg(long = "in", conflicts_with_all = ["out", "both"])]
         in_: bool,
-        /// Dependencies only (default).
+        /// Dependencies only.
         #[arg(long, conflicts_with = "both")]
         out: bool,
-        /// Both directions.
+        /// Both directions (default).
         #[arg(long)]
         both: bool,
         /// Hops to follow.
@@ -315,6 +315,9 @@ pub enum Bpmn {
     Links {
         /// Path to the `.bpmn` file.
         file: String,
+        /// The landkit process, when several share the file.
+        #[arg(long)]
+        process: Option<String>,
     },
     /// Links of every `.bpmn` under the root.
     Scan,

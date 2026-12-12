@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::html::{page, payload, payload_json};
 use crate::load::{analysis, find_files, load};
@@ -106,9 +106,34 @@ const MAX_HEADERS: usize = 100;
 /// Cap per request/header line; the read timeout alone does not bound memory.
 const MAX_HEAD: u64 = 16 << 10;
 
+/// The whole request head must arrive within this; a per-read timeout alone lets a client that
+/// sends one byte at a time hold a slot for `MAX_HEADERS × timeout`.
+const HEAD_DEADLINE: Duration = Duration::from_secs(5);
+
+/// A stream whose every read waits at most what is left of one overall deadline. `read_line`
+/// loops over reads, so a check around it would never run while bytes keep trickling in.
+struct Bounded {
+    s: TcpStream,
+    deadline: Instant,
+}
+
+impl Read for Bounded {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.s.set_read_timeout(Some(left))?;
+        self.s.read(buf)
+    }
+}
+
 fn handle(mut s: TcpStream, root: &Path, version: &AtomicU64, port: u16) -> io::Result<()> {
-    s.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let mut r = BufReader::new(s.try_clone()?);
+    let deadline = Instant::now() + HEAD_DEADLINE;
+    let mut r = BufReader::new(Bounded {
+        s: s.try_clone()?,
+        deadline,
+    });
     let mut line = String::new();
     (&mut r).take(MAX_HEAD).read_line(&mut line)?;
     let mut host_good = false;

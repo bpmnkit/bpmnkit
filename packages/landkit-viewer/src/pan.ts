@@ -72,6 +72,7 @@ export function createPan(
 	stage.addEventListener("pointerdown", onDown)
 	window.addEventListener("pointermove", onMove)
 	window.addEventListener("pointerup", onUp)
+	window.addEventListener("pointercancel", onUp)
 	stage.addEventListener("click", onClick, true)
 	return {
 		fit() {
@@ -92,6 +93,7 @@ export function createPan(
 			stage.removeEventListener("pointerdown", onDown)
 			window.removeEventListener("pointermove", onMove)
 			window.removeEventListener("pointerup", onUp)
+			window.removeEventListener("pointercancel", onUp)
 			stage.removeEventListener("click", onClick, true)
 		},
 	}

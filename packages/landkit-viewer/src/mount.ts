@@ -325,10 +325,13 @@ export function mount(el: HTMLElement, initial: Payload): Viewer {
 		}
 	})
 
+	let came: { at: string; from: string } | undefined
 	const moveSelect = (dir: "out" | "in"): void => {
 		const s = store.get()
-		const next = neighbour(p, s.view, s.select, dir)
+		const back = came && came.at === s.select ? came.from : undefined
+		const next = neighbour(p, s.view, s.select, dir, back)
 		if (!next) return
+		came = s.select ? { at: next, from: s.select } : undefined
 		go({ select: next })
 		c.canvas.querySelector<HTMLElement>(`.lk-node[data-id="${CSS.escape(next)}"]`)?.focus()
 	}

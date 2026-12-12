@@ -320,3 +320,29 @@ fn edit_refuses_injecting_prop_keys() {
     let (e, t) = call(d.path(), "land_edit", json!({ "ops": ops }));
     assert!(e && t.contains("property key"), "{t}");
 }
+
+#[test]
+fn edit_bootstraps_an_empty_workspace() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let ops = json!([{ "op": "add", "kind": "system", "id": "shop", "title": "Shop" }]);
+    let (e, t) = call(p, "land_edit", json!({ "ops": ops }));
+    assert!(!e, "{t}");
+    assert!(std::fs::read_to_string(p.join("main.land"))
+        .unwrap()
+        .contains("shop"));
+    // A named first file stays confined to the root and to `.land`.
+    let d2 = tempfile::tempdir().unwrap();
+    let (e, t) = call(
+        d2.path(),
+        "land_edit",
+        json!({ "ops": ops, "file": "../x.land" }),
+    );
+    assert!(e && t.contains("path"), "{t}");
+    let (e, _) = call(
+        d2.path(),
+        "land_edit",
+        json!({ "ops": ops, "file": "sub/a.land" }),
+    );
+    assert!(!e && d2.path().join("sub/a.land").exists());
+}

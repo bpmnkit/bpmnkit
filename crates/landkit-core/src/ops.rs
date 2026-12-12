@@ -8,7 +8,8 @@ pub type Props = IndexMap<String, serde_json::Value>;
 
 /// `id` of `Set`/`Unset`: an element FQN, a team id, `process:<id>` or a relation id.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-#[serde(tag = "op", rename_all = "lowercase")]
+// A misspelled field must error: dropped, `target` for `targets` would delete a whole step.
+#[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum EditOp {
     /// `kind`: an element kind, `team` or `process`.
     Add {
@@ -116,6 +117,20 @@ mod tests {
                 parent: None
             }
         );
+    }
+
+    #[test]
+    fn unknown_fields_are_rejected_for_every_variant() {
+        for line in LINES {
+            let mut v: serde_json::Value = serde_json::from_str(line).unwrap();
+            v["typo"] = true.into();
+            assert!(serde_json::from_value::<EditOp>(v).is_err(), "{line}");
+        }
+        let e = serde_json::from_str::<EditOp>(
+            r#"{"op":"unlink","process":"p","element":"e","target":["x"]}"#,
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("target"), "{e}");
     }
 
     #[test]

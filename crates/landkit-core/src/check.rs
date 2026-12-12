@@ -84,27 +84,8 @@ pub(crate) fn run(m: &Model, idx: &Index, ws: &Workspace, out: &mut Vec<Diagnost
         }
     }
 
-    // L303: an element counts as related when it or a descendant is an endpoint or a step
-    // target. Features are offers of their parent, never reported.
-    let mut related: HashSet<&str> = HashSet::new();
-    let targets = m
-        .relations
-        .iter()
-        .flat_map(|r| [r.from.as_str(), r.to.as_str()])
-        .chain(m.processes.values().flat_map(|p| {
-            p.steps
-                .iter()
-                .flat_map(|s| s.uses.iter().map(String::as_str))
-        }));
-    for t in targets {
-        let mut cur = Some(t);
-        while let Some(c) = cur {
-            if !related.insert(c) {
-                break;
-            }
-            cur = m.elements.get(c).and_then(|e| e.parent.as_deref());
-        }
-    }
+    // L303 (features are offers of their parent, never reported).
+    let related = related(m);
     for (f, e) in &m.elements {
         if e.kind != Kind::Feature && !related.contains(f.as_str()) {
             out.push(at(
@@ -168,9 +149,9 @@ pub(crate) fn run(m: &Model, idx: &Index, ws: &Workspace, out: &mut Vec<Diagnost
         if bad {
             continue;
         }
-        let inc = select(m, &def.include).unwrap_or_default();
-        let exc = select(m, &def.exclude).unwrap_or_default();
-        if def.of.is_none() && inc.iter().all(|f| exc.contains(f)) {
+        // Same computation as rendering, so `exclude`-only and `depth`-only views (empty `include`
+        // means everything) are not reported as empty.
+        if def.of.is_none() && crate::views::explicit(m, def).is_empty() {
             let d = at(
                 Code::L501,
                 v.kw,
@@ -179,6 +160,31 @@ pub(crate) fn run(m: &Model, idx: &Index, ws: &Workspace, out: &mut Vec<Diagnost
             out.push(d.with_hint("check `include` and `exclude`"));
         }
     }
+}
+
+/// Elements that count as related: they or a descendant are a relation endpoint or a step target.
+/// Process bindings add step targets after `check`, so the binder re-prunes L303 with this.
+pub fn related(m: &Model) -> HashSet<&str> {
+    let mut related: HashSet<&str> = HashSet::new();
+    let targets = m
+        .relations
+        .iter()
+        .flat_map(|r| [r.from.as_str(), r.to.as_str()])
+        .chain(m.processes.values().flat_map(|p| {
+            p.steps
+                .iter()
+                .flat_map(|s| s.uses.iter().map(String::as_str))
+        }));
+    for t in targets {
+        let mut cur = Some(t);
+        while let Some(c) = cur {
+            if !related.insert(c) {
+                break;
+            }
+            cur = m.elements.get(c).and_then(|e| e.parent.as_deref());
+        }
+    }
+    related
 }
 
 /// L210: strongly connected components of the synchronous element graph (features drawn on

@@ -704,3 +704,25 @@ fn count_only_merged_edge_gets_a_pill() {
     let b = l.edges[0].label.expect("count pill box");
     assert!(b.w >= landkit_layout::mono_width(2, 12) + 16, "{b:?}");
 }
+
+#[test]
+fn count_only_pills_stack_with_labelled_ones() {
+    // Two edges between one pair share a gap: a long label and a merged-count pill with no text.
+    // The pill must stack below the label instead of sharing its row.
+    let mut counted = edge("a", "b", None);
+    counted.count = 3;
+    let g = graph(
+        Direction::Down,
+        vec![
+            node("a", Kind::Component, None),
+            node("b", Kind::Component, None),
+        ],
+        vec![
+            edge("a", "b", Some("authorise a payment for the order")),
+            counted,
+        ],
+    );
+    let l = layout(&g);
+    assert!(l.edges.iter().all(|e| e.label.is_some()));
+    check_invariants(&g, &l, "count-only pill");
+}

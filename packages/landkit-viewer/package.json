@@ -16,6 +16,7 @@
 		"typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
 		"check": "biome check .",
 		"test": "vitest run",
+		"build:landkit": "cargo build -q -p landkit --bin landkit",
 		"smoke": "node scripts/smoke.mjs"
 	},
 	"description": "Interactive viewer for landkit system landscapes: swaps pre-rendered SVG views, lenses and details over the embedded model",

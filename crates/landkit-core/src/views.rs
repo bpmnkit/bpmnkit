@@ -115,7 +115,7 @@ fn process(model: &Model, pid: &str) -> Vec<String> {
 
 /// `of` scope (as frame), then `include` minus `exclude` restricted to `depth` levels. Levels count
 /// from the scope (its children are 1), or from the root level (= 1) without a scope.
-fn explicit(model: &Model, view: &ViewDef) -> Vec<String> {
+pub(crate) fn explicit(model: &Model, view: &ViewDef) -> Vec<String> {
     let pick = |items: &[String]| select(model, items).unwrap_or_default();
     let mut set: Option<HashSet<String>> = None;
     if !view.include.is_empty() {

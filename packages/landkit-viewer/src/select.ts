@@ -24,12 +24,16 @@ export function focusOf(p: Payload, viewId: string, select: string | undefined):
 	return { nodes, edges }
 }
 
-/** Next edge-neighbour of `select` (out = follows the arrow), stable by edge id. */
+/**
+ * Next edge-neighbour of `select` (out = follows the arrow), stable by edge id. `back` is the node
+ * the last arrow came from: pressing the opposite arrow returns there instead of the first edge.
+ */
 export function neighbour(
 	p: Payload,
 	viewId: string,
 	select: string | undefined,
 	dir: "out" | "in",
+	back?: string,
 ): string | undefined {
 	const view = p.views[viewId]
 	if (!view) return undefined
@@ -39,5 +43,5 @@ export function neighbour(
 	const next = view.edges
 		.filter((e) => (dir === "out" ? e.from === node : e.to === node))
 		.map((e) => (dir === "out" ? e.to : e.from))
-	return next[0]
+	return back !== undefined && next.includes(back) ? back : next[0]
 }

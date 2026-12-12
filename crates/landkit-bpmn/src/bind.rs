@@ -308,6 +308,19 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
         m.processes.get_mut(&pid).unwrap().steps = steps;
     }
     derive(m);
+    // L303 ran before the bindings: an element only a job/uses binding reaches is related now.
+    let related: std::collections::HashSet<String> = landkit_core::check::related(m)
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    m.diagnostics.retain(|d| {
+        d.code != Code::L303
+            || !d
+                .message
+                .split('`')
+                .nth(1)
+                .is_some_and(|id| related.contains(id))
+    });
     // Process views list what their steps touch, and the steps just changed.
     let views: Vec<String> = m.views.keys().cloned().collect();
     for id in views {

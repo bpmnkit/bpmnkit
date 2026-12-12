@@ -21,29 +21,21 @@ let payload: Payload
 
 beforeAll(async () => {
 	const out = resolve(mkdtempSync(`${tmpdir()}/lk-e2e-`), "page.html")
+	// Build once, then run the binary: `cargo run` per test file would race other cargo users on
+	// the build lock, and the turbo `build:landkit` task normally has it warm already.
+	const cargo = { cwd: repo, maxBuffer: 1 << 26, timeout: 540_000 }
+	await run("cargo", ["build", "-q", "-p", "landkit", "--bin", "landkit"], cargo)
+	const meta = await run("cargo", ["metadata", "--no-deps", "--format-version", "1"], cargo)
+	const target = (JSON.parse(meta.stdout) as { target_directory: string }).target_directory
 	await run(
-		"cargo",
-		[
-			"run",
-			"-q",
-			"-p",
-			"landkit",
-			"--bin",
-			"landkit",
-			"--",
-			"--root",
-			detailed,
-			"export",
-			"html",
-			"-o",
-			out,
-		],
-		{ cwd: repo, maxBuffer: 1 << 26 },
+		resolve(target, "debug", process.platform === "win32" ? "landkit.exe" : "landkit"),
+		["--root", detailed, "export", "html", "-o", out],
+		{ cwd: repo, maxBuffer: 1 << 26, timeout: 60_000 },
 	)
 	html = readFileSync(out, "utf8")
 	const m = /<script type="application\/json" id="lk-data">([\s\S]*?)<\/script>/.exec(html)
 	payload = JSON.parse(m?.[1] ?? "null") as Payload
-}, 300_000)
+}, 600_000)
 
 afterAll(() => {
 	document.body.innerHTML = ""

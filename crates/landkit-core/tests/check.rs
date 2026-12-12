@@ -169,6 +169,11 @@ fn view_checks() {
         "{base}view v \"V\" {{ include: [a], exclude: [a] }}\n"
     ));
     assert_eq!(codes(&m), [Code::L501]);
+    // An empty `include` means everything: exclude-only and depth-only views show elements.
+    for body in ["exclude: [b]", "depth: 2", "exclude: [b], depth: 1"] {
+        let m = one(&format!("{base}view v \"V\" {{ {body} }}\n"));
+        assert!(codes(&m).is_empty(), "{body}: {:?}", m.diagnostics);
+    }
     let m = one(&format!("{base}view v \"V\" {{ include: [nope] }}\n"));
     assert_eq!(codes(&m), [Code::L201]);
     let m = one(&format!(

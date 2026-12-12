@@ -147,7 +147,8 @@ fn label_row(ctx: &Ctx, b: &Boxed, e: usize, g: usize, span: (i32, i32), own: i3
         .iter()
         .filter(|&(_, &l)| l == g)
         .filter_map(|(&o, _)| {
-            let text = ctx.g.edges[o].label.as_deref()?;
+            // Same text rule as `compound`, which reserves the gap: count-only pills stack too.
+            let text = pill_label(&ctx.g.edges[o])?;
             Some((
                 o,
                 ctx.axes.swap(edge_label_size(text, ctx.g.edges[o].count)).1,

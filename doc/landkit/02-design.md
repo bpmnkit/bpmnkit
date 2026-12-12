@@ -326,10 +326,10 @@ Default output is landkit text, so a result can be pasted back into a file:
 
 ```text
 $ landkit impact psp --max-tokens 300
-# impact psp: 2 elements, 1 process, 1 team
-commerce.billing -> psp: charge            # hard, owner payments
-process order-to-cash                      # step Task_Charge via commerce.billing.charge
-commerce.shop.api -> psp: charge card      # hard, owner payments
+# impact psp: 1 element, 1 process, 1 team
+commerce.billing -> psp: charge           # hard, owner payments
+process order-to-cash "Order to cash" {}  # step Task_Charge via commerce.billing.charge
+team payments
 # truncated: 0 more
 ```
 

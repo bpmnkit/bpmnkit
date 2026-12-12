@@ -5,8 +5,11 @@
 			"dependsOn": ["^build", "@bpmnkit/ui#build"],
 			"outputs": ["dist/**"]
 		},
+		"build:landkit": {
+			"cache": false
+		},
 		"test": {
-			"dependsOn": ["^build", "^build:wasm", "@bpmnkit/ui#build"]
+			"dependsOn": ["^build", "^build:wasm", "@bpmnkit/ui#build", "build:landkit"]
 		},
 		"typecheck": {
 			"dependsOn": ["^build", "^build:wasm", "@bpmnkit/ui#build"]

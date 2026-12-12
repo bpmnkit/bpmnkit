@@ -132,3 +132,28 @@ fn connections_are_capped() {
     }
     assert!(busy > 0, "no connection was refused");
 }
+
+#[test]
+fn trickled_request_head_is_dropped_at_the_deadline() {
+    let d = detailed();
+    let port = landkit::serve::start(d.path().to_path_buf(), 0).unwrap();
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    let start = Instant::now();
+    s.write_all(b"GET / HTTP/1.1\r\nX-Slow: ").unwrap();
+    // One byte every 400 ms never trips a per-read timeout; the head deadline must close it.
+    let closed = loop {
+        if start.elapsed() > Duration::from_secs(9) {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        if s.write_all(b"x").is_err() {
+            break true;
+        }
+        let mut b = [0u8; 64];
+        if matches!(s.read(&mut b), Ok(0)) {
+            break true;
+        }
+    };
+    assert!(closed, "a trickling client still holds its slot after 9 s");
+}

@@ -33,6 +33,16 @@ pub fn fail(code: i32, kind: &str, message: impl Into<String>) -> Fail {
     }
 }
 
+/// Writes to stdout; a closed pipe (`landkit … | head`) is the reader's choice, not a panic.
+pub fn put(text: &str) {
+    use std::io::Write;
+    if let Err(e) = std::io::stdout().lock().write_all(text.as_bytes()) {
+        if e.kind() != std::io::ErrorKind::BrokenPipe {
+            eprintln!("error: stdout: {e}");
+        }
+    }
+}
+
 pub struct Ctx {
     pub root: PathBuf,
     pub json: bool,
@@ -43,11 +53,14 @@ impl Ctx {
     /// stdout: the JSON document with `--json`, else the text.
     pub fn out(&self, text: &str, value: &Value) {
         if self.json {
-            println!("{}", serde_json::to_string_pretty(value).expect("json"));
+            put(&format!(
+                "{}\n",
+                serde_json::to_string_pretty(value).expect("json")
+            ));
         } else {
-            print!("{text}");
+            put(text);
             if !text.ends_with('\n') {
-                println!();
+                put("\n");
             }
         }
     }
@@ -139,7 +152,10 @@ pub fn dispatch(cli: Cli) -> i32 {
         Ok(code) => code,
         Err(f) => {
             if ctx.json {
-                println!("{}", serde_json::to_string_pretty(&f.json).expect("json"));
+                put(&format!(
+                    "{}\n",
+                    serde_json::to_string_pretty(&f.json).expect("json")
+                ));
             }
             eprintln!("error: {}", f.text);
             f.code

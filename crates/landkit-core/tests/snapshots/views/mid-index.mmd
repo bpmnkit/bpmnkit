@@ -2,7 +2,7 @@ flowchart TD
   customer(["Customer"])
   shop["Web shop"]
   psp["Payment provider"]
-  customer -->|browses| shop
-  shop -->|charge card| psp
+  customer -->|"browses"| shop
+  shop -->|"charge card"| psp
   classDef external stroke-dasharray: 4 3
   class psp external

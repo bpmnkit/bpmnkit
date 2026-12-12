@@ -627,3 +627,40 @@ fn apply_refuses_injecting_prop_keys() {
         before
     );
 }
+
+/// The §5 example in the design doc is real output (plan S4: `impact psp` equals it).
+#[test]
+fn design_doc_impact_example_is_the_real_output() {
+    let doc = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../doc/landkit/02-design.md"),
+    )
+    .unwrap();
+    let head = "$ landkit impact psp --max-tokens 300\n";
+    let rest = &doc[doc.find(head).expect("example in doc") + head.len()..];
+    let want = &rest[..rest.find("```").unwrap()];
+    let d = detailed();
+    assert_eq!(
+        run(d.path(), &["impact", "psp", "--max-tokens", "300"]).1,
+        want
+    );
+}
+
+#[test]
+fn closed_stdout_pipe_is_not_a_panic() {
+    let d = detailed();
+    for args in [vec!["guide"], vec!["summary"], vec!["--json", "summary"]] {
+        let mut c = std::process::Command::new(assert_cmd::cargo::cargo_bin("landkit"))
+            .current_dir(d.path())
+            .args(&args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The reader goes away before the child writes (`landkit … | head -c0`).
+        drop(c.stdout.take());
+        let o = c.wait_with_output().unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(!err.contains("panicked"), "{args:?}: {err}");
+        assert_eq!(o.status.code(), Some(0), "{args:?}: {err}");
+    }
+}

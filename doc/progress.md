@@ -1,5 +1,11 @@
 # Progress
 
+## 2026-12-12 — landkit: PR #383 review fixes (round 7)
+
+- Majors: L501 uses the renderer's own `explicit()` (exclude-only/depth-only views no longer warn); MCP `land_edit` creates the first `.land` file in an empty workspace (default `main.land`, confined); `EditOp` has `deny_unknown_fields` (a typo like `target` errors instead of deleting a step); `02-design.md` impact example regenerated from the CLI and pinned by a test.
+- Minors: meta keys canonical in set/unset (idempotent `meta.description`); no false L303 after bind (`check::related` re-pruned); `bpmn links --process` and shared-file process choice; count-only pills stack in `label_row`; Mermaid edge labels quoted; `serve` head deadline (5 s total, not per read); `deps` help; closed stdout pipe exits 0; viewer: empty lens dims nothing, Escape in other fields ignored, `pointercancel`, opposite arrow returns to origin; e2e builds once and runs the binary (turbo `build:landkit`), 600 s budget; lockfile back to main plus `zustand` and the `landkit-viewer` importer. Bundle rebuilt.
+- Tests seen failing first, except `pointercancel` (no test) and the design-doc pin (the old text visibly differed). Not done: `explicit()` blanking a view on a bad include item (views.rs:335), bundle byte-drift across esbuild versions.
+
 ## 2026-12-12 — landkit: PR #383 review fixes (round 6)
 
 - `rename` refuses names that would capture or be captured by an element of the same name in an enclosing or nested scope, and process/element id clashes (silent reference retargeting). `unset` refuses shared relation statements. `unlink` keeps unrelated target-less steps. `describe process:x` stays on the process when an element shares the id; `scalar` quotes leading `'`; typo search skips far-off/huge words.

@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use landkit_bpmn::bind::bind;
-use landkit_bpmn::links::links;
+use landkit_bpmn::links::{links, links_for};
 use landkit_bpmn::scan::scan;
 use landkit_core::query::impact_set;
 use landkit_core::resolve::{analyze, Analysis};
@@ -207,6 +207,23 @@ fn job_list_binds_every_type() {
 }
 
 #[test]
+fn job_bound_element_is_not_reported_unrelated() {
+    // `s` has no relation in the `.land` text; only the job binding reaches it, so L303 (computed
+    // before the bind) would be false.
+    let land = "system s \"S\" { job: a }\nprocess p \"P\" {\n  bpmn: j.bpmn#P1\n}\n";
+    let bpmn = r#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="x"><bpmn:process id="P1"><bpmn:serviceTask id="T1" name="T1"><bpmn:extensionElements><zeebe:taskDefinition type="a"/></bpmn:extensionElements></bpmn:serviceTask></bpmn:process></bpmn:definitions>"#;
+    let ws = Workspace::new(vec![SourceFile::new("main.land", land)]);
+    let mut a = analyze(&ws);
+    assert!(a.model.diagnostics.iter().any(|d| d.code == Code::L303));
+    bind(&mut a, &ws, &|p| (p == "j.bpmn").then(|| bpmn.to_string()));
+    assert!(
+        a.model.diagnostics.iter().all(|d| d.code != Code::L303),
+        "{:?}",
+        a.model.diagnostics
+    );
+}
+
+#[test]
 fn path_is_relative_to_the_land_file() {
     let land = "system pay \"Pay\" { job: pay }\nprocess p \"P\" {\n  bpmn: ../errors/bpmn/flow.bpmn#P1\n}\n";
     let a = bound(&[("sub/x.land", land)], fixtures().join("detailed"));
@@ -383,4 +400,27 @@ fn rebind_resets_found_when_the_file_disappears() {
             .unwrap()
             .found
     );
+}
+
+#[test]
+fn links_for_a_file_shared_by_two_processes() {
+    // `a` points at a BPMN process the file does not hold; `b` and `c` bind P1 and P2.
+    let land = "system s \"S\" { job: x }\nprocess a \"A\" { bpmn: j.bpmn#GONE }\nprocess b \"B\" { bpmn: j.bpmn#P1 }\nprocess c \"C\" { bpmn: j.bpmn#P2 }\n";
+    let task = |id: &str| {
+        format!(
+            r#"<bpmn:serviceTask id="{id}" name="{id}"><bpmn:extensionElements><zeebe:taskDefinition type="x"/></bpmn:extensionElements></bpmn:serviceTask>"#
+        )
+    };
+    let xml = format!(
+        r#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="x"><bpmn:process id="P1">{}</bpmn:process><bpmn:process id="P2">{}</bpmn:process></bpmn:definitions>"#,
+        task("T1"),
+        task("T2")
+    );
+    let m = analyze(&Workspace::new(vec![SourceFile::new("main.land", land)])).model;
+    let first = links(&m, "j.bpmn", &xml);
+    assert_eq!(first["process"], "b", "{first}");
+    assert_eq!(first["tasks"][0]["id"], "T1");
+    let c = links_for(&m, "j.bpmn", &xml, Some("c"));
+    assert_eq!(c["process"], "c", "{c}");
+    assert_eq!(c["tasks"][0]["id"], "T2");
 }

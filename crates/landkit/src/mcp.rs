@@ -438,11 +438,17 @@ fn edit(root: &Path, args: &Value) -> Result<Out, Rpc> {
     }
     let flag = |k| args.get(k).and_then(Value::as_bool).unwrap_or(false);
     let (dry_run, force) = (flag("dry_run"), flag("force"));
-    let ws = match load(root) {
-        Ok(ws) => ws,
+    // An empty workspace is the bootstrap case: the first `.land` file is created (confined like
+    // every write) so an MCP-only agent can start from nothing.
+    let (ws, bootstrap) = match load(root) {
+        Ok(ws) => (ws, false),
+        Err(LoadError::NoLand) => (Workspace::new(vec![]), true),
         Err(e) => return no_land(root, e),
     };
-    let file = opt_s(args, "file").map(str::to_string);
+    let mut file = opt_s(args, "file").map(str::to_string);
+    if bootstrap && file.is_none() {
+        file = Some("main.land".to_string());
+    }
     if let Some(f) = &file {
         if let Err(m) = confine(root, f, true) {
             return err_json(json!({ "ok": false, "error": {

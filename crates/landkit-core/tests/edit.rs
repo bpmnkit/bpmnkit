@@ -659,13 +659,22 @@ fn rename_rejects_collisions_that_retarget_references() {
 fn unset_refuses_shared_relation_statements() {
     let src = "system a\nsystem b\nsystem c\na -> b, c: hi { tech: REST }\n";
     let e = run(src, r#"{"op":"unset","id":"a->b#hi","keys":["tech"]}"#);
-    assert!(
-        matches!(
-            e,
-            Err(EditError::Invalid { .. }) | Err(EditError::Unknown { .. })
-        ),
-        "{e:?}"
+    assert!(matches!(e, Err(EditError::Invalid { .. })), "{e:?}");
+}
+
+#[test]
+fn meta_aliases_are_canonical_for_set_and_unset() {
+    let src = "system a { meta { desc: old, tech: Go } }\n";
+    let set =
+        r#"{"op":"set","id":"a","props":{"meta.description":"new","meta.technology":"Rust"}}"#;
+    let once = edit(src, set);
+    assert_eq!(once.matches("desc").count(), 1, "{once}");
+    assert!(!run(&once, set).unwrap().changed, "set is idempotent");
+    let gone = edit(
+        &once,
+        r#"{"op":"unset","id":"a","keys":["meta.description","meta.technology"]}"#,
     );
+    assert!(!gone.contains("desc") && !gone.contains("tech"), "{gone}");
 }
 
 #[test]
