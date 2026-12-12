@@ -324,4 +324,16 @@ describe("live", () => {
 		await tick()
 		expect(host.querySelector(".lkv-details h2")?.textContent).toBe("FRESH")
 	})
+
+	it("ids that name Object.prototype members do not crash the viewer", () => {
+		for (const bad of ["constructor", "__proto__", "toString"]) {
+			location.hash = `#view=${bad}&select=${bad}`
+			open()
+			expect(host.querySelector(".lk-node")).not.toBeNull()
+			viewer?.destroy()
+			viewer = undefined
+			document.body.innerHTML = '<div id="lk-app"></div>'
+			host = document.getElementById("lk-app") as HTMLElement
+		}
+	})
 })

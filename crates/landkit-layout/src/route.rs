@@ -151,13 +151,17 @@ fn label_row(ctx: &Ctx, b: &Boxed, e: usize, g: usize, span: (i32, i32), own: i3
         .filter(|&(_, &l)| l == g)
         .filter_map(|(&o, _)| {
             let text = ctx.g.edges[o].label.as_deref()?;
-            Some((o, ctx.axes.swap(edge_label_size(text, ctx.g.edges[o].count)).1))
+            Some((
+                o,
+                ctx.axes.swap(edge_label_size(text, ctx.g.edges[o].count)).1,
+            ))
         })
         .collect();
     if mates.len() < 2 {
         return (span.0 + span.1) / 2;
     }
-    let total: i32 = mates.iter().map(|m| m.1).sum::<i32>() + (mates.len() as i32 - 1) * LABEL_CLEAR;
+    let total: i32 =
+        mates.iter().map(|m| m.1).sum::<i32>() + (mates.len() as i32 - 1) * LABEL_CLEAR;
     let mut top = span.0 + (span.1 - span.0 - total) / 2;
     for (o, h) in mates {
         if o == e {

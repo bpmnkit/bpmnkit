@@ -53,6 +53,8 @@ struct P<'a> {
     diags: Vec<Diagnostic>,
     line_starts: Vec<usize>,
     depth: usize,
+    /// Inside a block whose `{` is followed by content on its own line: commas separate items.
+    inline: bool,
 }
 
 impl<'a> P<'a> {
@@ -67,6 +69,7 @@ impl<'a> P<'a> {
             diags: vec![],
             line_starts,
             depth: 0,
+            inline: false,
         }
     }
 
@@ -437,7 +440,12 @@ impl<'a> P<'a> {
             return;
         }
         self.depth += 1;
+        let outer = self.inline;
+        let rest = &self.text[open.span.end as usize..];
+        let line = rest.split('\n').next().unwrap_or("").trim();
+        self.inline = !line.is_empty() && !line.starts_with('#');
         self.items(true);
+        self.inline = outer;
         self.depth -= 1;
         if self.peek().is_some_and(|t| t.kind == T::RBrace) {
             self.bump();
@@ -607,10 +615,16 @@ impl<'a> P<'a> {
     }
 
     /// `path { , path }`; a comma only continues the list when a name follows.
+    ///
+    /// On a one-line `{ a -> b, tech: REST }` the name after the comma is a property key, not a
+    /// target (`a -> b, c -> d` is a valid list-then-chain, so only a colon decides).
     fn refs(&mut self) {
         self.start(K::Refs);
         self.path();
-        while self.sig_kind(0) == Some(T::Comma) && self.sig_kind(1) == Some(T::Ident) {
+        while self.sig_kind(0) == Some(T::Comma)
+            && self.sig_kind(1) == Some(T::Ident)
+            && !(self.inline && self.sig_kind(2) == Some(T::Colon))
+        {
             self.ws();
             self.bump();
             self.ws();

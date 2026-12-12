@@ -232,6 +232,7 @@ fn unquote(raw: &str) -> String {
         if c == '\\' {
             match cs.next() {
                 Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
                 Some(o) => out.push(o),
                 None => {}
             }

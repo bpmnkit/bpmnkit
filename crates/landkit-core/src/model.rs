@@ -260,11 +260,12 @@ impl Model {
     }
 }
 
-/// Lowercase; every run of characters outside `[a-z0-9]` becomes one `-`; trimmed of `-`.
+/// Lowercase; every run of non-alphanumeric characters becomes one `-`; trimmed of `-`. Unicode
+/// letters stay, so labels in other scripts do not all collapse to the same id.
 pub fn slug(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars().flat_map(char::to_lowercase) {
-        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+        if c.is_alphanumeric() {
             out.push(c);
         } else if !out.ends_with('-') {
             out.push('-');
@@ -290,7 +291,8 @@ mod tests {
         assert_eq!(slug("OrderPlaced"), "orderplaced");
         assert_eq!(slug("charge card"), "charge-card");
         assert_eq!(slug("  Place  order! (v2) "), "place-order-v2");
-        assert_eq!(slug("Zahlung über PSP"), "zahlung-ber-psp");
+        assert_eq!(slug("Zahlung über PSP"), "zahlung-über-psp");
+        assert_ne!(slug("支付"), slug("退款"));
         assert_eq!(slug("--a__b--"), "a-b");
         assert_eq!(slug("!!!"), "");
     }

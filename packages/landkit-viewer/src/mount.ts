@@ -38,8 +38,20 @@ function theme0(): "light" | "dark" {
 	return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light"
 }
 
+/**
+ * Lookups by user-controlled ids (`#select=constructor`) must not hit `Object.prototype`, so the
+ * id-keyed maps become prototype-less copies.
+ */
+function sealed(p: Payload): Payload {
+	return {
+		...p,
+		model: { ...p.model, elements: Object.assign(Object.create(null), p.model.elements) },
+		views: Object.assign(Object.create(null), p.views),
+	}
+}
+
 export function mount(el: HTMLElement, initial: Payload): Viewer {
-	let p = initial
+	let p = sealed(initial)
 	el.classList.add("lkv")
 	el.setAttribute("data-theme", theme0())
 	const c = buildChrome(el)
@@ -351,7 +363,7 @@ export function mount(el: HTMLElement, initial: Payload): Viewer {
 	window.addEventListener("hashchange", onPop)
 
 	const update = (next: Payload): void => {
-		p = next
+		p = sealed(next)
 		shownView = ""
 		renderSelects()
 		renderStatus()

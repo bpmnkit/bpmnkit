@@ -124,12 +124,11 @@ pub fn to_mermaid(g: &ViewGraph) -> String {
             (true, true) => "-.->".to_string(),
             (true, false) => format!("-.->|{label}|"),
         };
-        let _ = writeln!(
-            out,
-            "  {} {arrow} {}",
-            ids[e.from.as_str()],
-            ids[e.to.as_str()]
-        );
+        // Deserialized graphs may name an endpoint that is not a node; skip the edge, not panic.
+        let (Some(from), Some(to)) = (ids.get(e.from.as_str()), ids.get(e.to.as_str())) else {
+            continue;
+        };
+        let _ = writeln!(out, "  {from} {arrow} {to}");
     }
     let external: Vec<&str> = g
         .nodes

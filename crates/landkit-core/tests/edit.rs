@@ -598,3 +598,22 @@ fn move_rewrites_inner_paths_on_crlf_files() {
         "mixed line endings"
     );
 }
+
+#[test]
+fn carriage_return_in_a_title_is_escaped_and_reads_back() {
+    let r = run(
+        "",
+        r#"{"op":"add","kind":"system","id":"a","title":"x\ry"}"#,
+    )
+    .unwrap();
+    let t = text_of(&r, "main.land");
+    assert!(!t.contains('\r'), "{t:?}");
+    let m = analyze(&ws(&[("main.land", &t)])).model;
+    assert!(
+        m.diagnostics
+            .iter()
+            .all(|d| d.severity != landkit_core::Severity::Error),
+        "{t:?}"
+    );
+    assert_eq!(m.elements["a"].title, "x\ry");
+}

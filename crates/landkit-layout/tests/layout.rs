@@ -365,7 +365,8 @@ fn check_invariants(g: &ViewGraph, l: &Layout, what: &str) {
         }
     }
     // Labels must not collide with each other either.
-    let labels: Vec<(&str, (i32, i32, i32, i32))> = l
+    type Rect = (i32, i32, i32, i32);
+    let labels: Vec<(&str, Rect)> = l
         .edges
         .iter()
         .filter_map(|p| p.label.map(|lb| (p.id.as_str(), (lb.x, lb.y, lb.w, lb.h))))

@@ -51,9 +51,13 @@ fn slug(s: &str) -> String {
 
 fn depth(n: &VNode, by_id: &HashMap<&str, &VNode>) -> usize {
     let (mut d, mut cur) = (0, n);
+    // Bounded by the node count: a parent cycle in a hostile graph must not hang rendering.
     while let Some(p) = cur.parent.as_deref().and_then(|p| by_id.get(p)) {
         d += 1;
         cur = p;
+        if d > by_id.len() {
+            break;
+        }
     }
     d
 }

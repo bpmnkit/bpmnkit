@@ -233,9 +233,8 @@ fn element_named_index_does_not_replace_the_index_view() {
 /// must not underflow on that.
 #[test]
 fn explicit_view_of_nested_scope_survives_orphaned_descendant() {
-    let m = model_of(
-        "system a { component b }\ncomponent a.b.x.y\nview v { of: a.b\n depth: 3 }\n",
-    );
+    let m =
+        model_of("system a { component b }\ncomponent a.b.x.y\nview v { of: a.b\n depth: 3 }\n");
     let v = &m.views["v"];
     assert!(v.elements.contains(&"a.b".to_string()));
 }

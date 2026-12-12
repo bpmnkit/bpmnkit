@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-12 — landkit: PR #383 review fixes (round 4)
+
+- `deps` depth clamped to 32 (CLI and MCP; MCP numbers saturate instead of `as u32` truncating) and stops on an empty frontier; MCP `--after` rewrite only touches the trailer; non-UTF-8 stdin no longer kills the server.
+- Explicit view `of` a nested scope no longer underflows on an orphaned flat-dotted descendant.
+- `bind` recomputes view elements, so process views list the bound steps' targets (fixture regenerated, test compares views too).
+- Query test `assert_valid` matched nothing (`name()` is kebab); it now checks the `L00x` variants and a test shows it fails on bad input.
+- Layout: edge labels sharing a gap stack instead of overlapping; layout invariants check label-vs-label.
+- Parser: in a one-line block `a -> b, tech: REST` no longer reads `tech` as a target. `quote()` escapes `\r` (and `\r` reads back); relation slugs keep Unicode letters; Mermaid skips edges to unknown nodes; SVG depth is cycle-safe.
+- Viewer: `#select=constructor` / `#view=__proto__` no longer crash (prototype-less lookups); assets rebuilt.
+- Not done: recursive Tarjan depth, resolve scope guards, selector error handling, CLI help/`add` props, weak-test cleanups.
+
 ## 2026-12-12 — landkit: PR #383 review fixes (round 3)
 
 - Parser: block nesting capped at 64 (new `L005` nesting-too-deep) so 20000 nested blocks no longer
@@ -253,7 +264,6 @@ serde versions in the codegen lock template (`process_lock` test);
 ## 2026-12-05 — bosun: review rounds 5 → 8
 
 `.bosun/bosun.toml` `[mode] review_rounds = 8`: large PRs (#360) used up the default five rounds while each round still found real issues.
-
 ## 2026-12-05 — build agent: real-toolchain test runs in CI
 
 `real_toolchain` (the real `bpmnkit compile` to a musl binary through the build agent) is behind the `real-toolchain` feature instead of `#[ignore]`, and `cloud-e2e.yml` runs it. It had rotted while ignored (no `upload_token`, a 2 MB upload stub limit); both fixed.
@@ -305,7 +315,6 @@ Test only. The 5k baseline ran ~2 ms, so CI jitter flaked it (124 ms vs 96 ms li
 ## 2026-12-04 — Fly appliance: first deploy fixes
 
 The first `deploy.sh` run failed: the image did not copy the root `Cargo.toml` that `crates/*` inherit from, and the build context was the whole repo (2.7 GB) because Fly's Depot builder ignores `--ignorefile`. The Dockerfile copies `Cargo.toml`/`Cargo.lock`; the ignore file is now `Dockerfile.dockerignore` (BuildKit reads it next to the Dockerfile) and no longer drops `*.md` (`bpmnkit-worker` embeds its README). Fly caps the check grace at 1m, so `deploy.sh` waits up to 20m for the first boot's `--warm`.
-
 ## 2026-12-04 — main red: regenerate landing ecosystem.ts
 
 `apps/landing/src/generated/ecosystem.ts` was stale (`pnpm` never runs the landing prebuild), so the landing ecosystem test saw old versions such as `plugins-cli/casen-report 0.1.13`. Regenerated with `scripts/generate-ecosystem.mjs`.
@@ -337,7 +346,6 @@ A converging inclusive gateway in `@bpmnkit/engine` now waits until no other tok
 ## 2026-12-01 — flow tests build the engine first
 
 `packages/flow/turbo.json`: `test` depends on `@bpmnkit/engine#build`, as patterns does since #357. `tests/flow.test.ts` and `tests/loop.test.ts` import `@bpmnkit/engine`, which flow does not declare, so bosun's bare `turbo test` on main ran them before the engine was built (main red, #350).
-
 ## 2026-12-03 — Cloud: gateway is the only public Fly app
 
 Gateway is the only public Fly app per env; the Worker reaches process apps via gateway pass-through `/_bpmnkit/backends/<app>/…`; gateway pulls `/internal/backends` over https (rustls); `BACKENDS` binding removed; e2e routes the fake Flycast relay behind the gateway.
@@ -361,23 +369,18 @@ Whole flow on one machine, ~30 s warm: real Worker (`wrangler dev --local`: D1, 
 ## 2026-12-03 — BPMN → Rust, cloud phase 9: operate read API, meta, embedded BPMN
 
 `bpmnkit-process-rt` (`http`): `/_bpmnkit/meta` adds `activeInstances`, `nextTimerAt` (epoch ms or null) and `definitionHash`; terminal instances are kept up to `BPMNKIT_RETAIN_TERMINAL` (1000), oldest evicted with their snapshot; element-instance history from the trace. New C8 search routes (`process-definitions` search/`{key}`/`{key}/xml`, `process-instances`, `element-instances`, `variables`, `incidents`, `jobs`) with `$eq/$neq/$in/$exists/$like/$gt…` filters, sort and `from`/`limit`/cursor paging in memory; DTOs in `bpmnkit-c8-types::search`. `POST /v2/deployments` compares against the embedded BPMN. `Process::bpmn_xml()`; codegen emits `resources/process.bpmn` (`ProcessOptions::bpmn`) and `[profile.cloud]`; `bpmnkit compile --profile <name>`. Assumptions: `doc/bpmn-to-rust/cloud.md` §9.
-
 ## 2026-12-03 — BPMN → Rust cloud, phase 10: gateway token, pulled backends, draining, idle short-circuit
 
 `bpmnkit-gateway`: `BPMNKIT_GATEWAY_TOKEN` bearer check (health exempt); `BPMNKIT_BACKENDS_URL` (+ optional `BPMNKIT_BACKENDS_TOKEN`) polled with ETag, shape `{version, backends:[{url, partitionId, draining}]}`, env list still works; `draining` backends get no new instances/deployments but keep key routes and fan-out; job activation skips backends with `activeInstances: 0` (absent = poll); search fan-out + key routes for process-definitions, element-instances, variables, incidents, jobs. Tests in `tests/cloud.rs`. Notes in `cloud.md` "Phase 10".
-
 ## 2026-12-03 — cloud phase 11: builder agent, runner, images
 
 Added `bpmnkit-build-agent` (`POST /build`, NDJSON log stream, artifact upload, one build at a time, idle exit) and `bpmnkit-runner` (sha256-verified fetch, `.bin` cache with previous kept, exec `serve`), plus `tools/cloud/` Dockerfiles and Fly templates. Notes in `doc/bpmn-to-rust/cloud.md`.
-
 ## 2026-12-03 — BPMN → Rust cloud, phase 12: control plane I (`apps/cloud`)
 
 New Worker `@bpmnkit/cloud`: flat route table (`src/router.ts`, phase 13 spreads its modules in), `ProblemDetail` errors, studio-only CORS, D1 migration with every cloud.md §4 table. Auth: Cloudflare Access RS256 JWT verifier (JWKS cached behind an interface), hashed `bk_` API tokens with scopes (`admin`, `build`, `deploy`, `c8:<env>`), bootstrap secret. Routes: `/health`, `/whoami`, `/tokens`, `/envs`, `POST/GET /builds` (multipart, source-hash dedupe), `/builds/:id/{source,logs}`, builder upload (`bkb_` single-use token, sha256 verified) and runner download (`bkd_` deployment token). `BuildSession` Durable Object: alarm-driven builder call, NDJSON log persistence, SSE with `Last-Event-ID` replay, final log to R2. 58 Node tests (node:sqlite D1, fake R2/DO, stub builder); `wrangler dev --local` smoke. Notes in cloud.md "Phase 12". `turbo typecheck` fails to spawn in this container for every package (Exec format error); `tsc` passes directly.
-
 ## 2026-12-03 — BPMN → Rust, phase 14: codegen as wasm for the browser
 
 New crate `bpmnkit-codegen-wasm` (`publish = false`; wasm-bindgen exports `check` / `generate` over `bpmnkit_codegen::process`, JSON in and out) and private package `@bpmnkit/compile-wasm` (build script, typed `loadCompiler()` wrapper, tests). Native golden test: wasm entry points equal the native emitter byte for byte for three phase-2 cases. Size 459 KB gzip (budget 1.5 MB, asserted in the vitest suite). Build uses `cargo build --target wasm32-unknown-unknown` + `wasm-bindgen` (no wasm-pack).
-
 ## 2026-12-03 — Studio: deploy to cloud, operate (bpmn-to-rust phase 15)
 
 `stores/cloud.ts` + `api/cloud.ts` (control-plane client, SSE build logs with `Last-Event-ID` resume, mock worker),
@@ -416,7 +419,6 @@ Generated crates now carry a pinned `Cargo.lock` (template `process/templates/Ca
 ## 2026-12-03 — BPMN → Rust: speed measurements and deployment design
 
 `doc/bpmn-to-rust/speed-and-deploy.md`: measurements on generated crates (`compile` 7 ms; cold debug build 19.8 s with `--http`, 3.5 s with a shared target dir, incremental 0.6 s; release 32.8 s, 6.3 MB stripped), speed decisions (shared `CARGO_TARGET_DIR`, emitted `Cargo.lock` + profiles, `compile --run/--build/--release/--watch`) with targets, and the deployment architecture: static musl binary / scratch image per process definition serving a Camunda 8 REST v2 subset (replacing the bespoke `http` API; DTOs shared with reebe via `bpmnkit-c8-types`), external jobs through `/v2/jobs/activation`, `bpmnkit-gateway` routing by process id and key partition, scaling by partitions. `plan.md` gains phases 5–8 with file ownership. Docs only, no code.
-
 ## 2026-12-03 — BPMN → Rust: deterministic traces in generated apps
 
 Generated `main.rs` uses `#[tokio::main(flavor = "current_thread")]` (tokio feature `rt`, not `rt-multi-thread`). On a multi-thread runtime the trace order of parallel branches varied, and `process_e2e` (`mixed-gateway`) failed about 1 run in 6 under load.

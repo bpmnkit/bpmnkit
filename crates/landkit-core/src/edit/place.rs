@@ -116,6 +116,7 @@ pub(crate) fn unquote(raw: &str) -> String {
         match (c, c == '\\') {
             (_, true) => match cs.next() {
                 Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
                 Some(o) => out.push(o),
                 None => {}
             },
@@ -129,7 +130,8 @@ pub fn quote(s: &str) -> String {
     let e = s
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace('\n', "\\n");
+        .replace('\n', "\\n")
+        .replace('\r', "\\r");
     format!("\"{e}\"")
 }
 

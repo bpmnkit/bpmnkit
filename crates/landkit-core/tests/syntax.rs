@@ -340,3 +340,21 @@ fn deep_nesting_is_capped_not_a_stack_overflow() {
     assert_eq!(p.diagnostics.len(), 1, "{:?}", p.diagnostics);
     assert_lossless(&text);
 }
+
+#[test]
+fn one_line_relation_block_keeps_property_keys_out_of_refs() {
+    let root = ok("system a { a -> b, tech: REST }\nsystem b\n");
+    let rel = kinds(&root, SyntaxKind::Relation);
+    assert_eq!(
+        kinds(kinds(rel[0], SyntaxKind::Refs)[1], SyntaxKind::Path).len(),
+        1
+    );
+    let root = ok("system a\nsystem b\na -> b { tech: REST, async: true }\n");
+    let rel = kinds(&root, SyntaxKind::Relation);
+    assert_eq!(rel.len(), 1);
+    // target list holds just `b`
+    let refs = kinds(rel[0], SyntaxKind::Refs);
+    assert_eq!(refs.len(), 2);
+    assert_eq!(kinds(refs[1], SyntaxKind::Path).len(), 1);
+    assert_eq!(kinds(rel[0], SyntaxKind::Property).len(), 2);
+}
