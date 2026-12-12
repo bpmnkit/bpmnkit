@@ -331,11 +331,15 @@ fn layout_json_integers() {
 }
 
 #[test]
-#[ignore = "writes the standalone sample for a manual look: LANDKIT_SVG_OUT=path"]
-fn write_standalone_sample() {
+fn standalone_sample_is_self_contained() {
     let (g, l) = sample();
+    let svg = render_svg(&g, &l, &SvgOptions { standalone: true });
+    assert!(svg.starts_with("<svg"), "{}", &svg[..svg.len().min(80)]);
+    assert!(svg.contains("xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(svg.contains("<style>"));
+    // LANDKIT_SVG_OUT=path also writes it for a manual look.
     if let Ok(p) = std::env::var("LANDKIT_SVG_OUT") {
-        std::fs::write(p, render_svg(&g, &l, &SvgOptions { standalone: true })).unwrap();
+        std::fs::write(p, &svg).unwrap();
     }
 }
 

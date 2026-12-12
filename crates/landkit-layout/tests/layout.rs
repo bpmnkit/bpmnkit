@@ -602,14 +602,15 @@ fn appending_a_node_moves_only_its_ancestors() {
 }
 
 #[test]
-#[ignore = "release-mode timing: cargo test --release -- --ignored"]
 fn large_graph_is_fast() {
     let g = generated(7, 200, 400);
     let start = std::time::Instant::now();
     let l = layout(&g);
     let took = start.elapsed();
     check_invariants(&g, &l, "large");
-    assert!(took.as_millis() < 200, "took {took:?}");
+    // Debug builds are ~10x slower; the 200 ms budget is for release.
+    let budget = if cfg!(debug_assertions) { 3000 } else { 200 };
+    assert!(took.as_millis() < budget, "took {took:?}");
 }
 
 // ---------------------------------------------------------------- snapshots
