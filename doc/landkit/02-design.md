@@ -260,12 +260,12 @@ a count. Layout hints exist only here, never in the model.
 
 | Range | Area | Codes (v1) |
 |---|---|---|
-| L0xx | syntax | `L001` unexpected token, `L002` unclosed block, `L003` bad string (single quotes get a fix), `L004` unquoted value needs quotes |
+| L0xx | syntax | `L001` unexpected token, `L002` unclosed block, `L003` bad string (single quotes get a fix), `L004` unquoted value needs quotes, `L005` blocks nest deeper than 64 levels |
 | L1xx | declarations | `L101` implicit element, `L102` implicit id near a declared id, `L103` conflicting re-declaration, `L104` kind not allowed in parent, `L110` unknown property, `L111` bad value, `L112` duplicate property |
 | L2xx | references | `L201` unknown ref, `L202` ambiguous ref, `L203` duplicate relation, `L204` self relation, `L205` endpoint kind not allowed, `L210` dependency cycle (info) |
 | L3xx | policy | `L301` required property missing, `L302` unknown team, `L303` element without relations (info), `L304` live element depends on a retired one, `L305` team owns nothing (info) |
 | L4xx | BPMN | `L401` file not readable, `L402` process id not in file, `L403` step id not in process, `L404` step target unknown, `L405` service task with no link (info; warning in strict), `L406` job type bound by two elements, `L407` `.land` and in-BPMN links differ |
-| L5xx | views | `L501` empty view, `L502` unknown selector key, `L503` view id clashes with an automatic view |
+| L5xx | views | `L501` empty view, `L502` unknown selector key, `L503` view id (or element id `index`) clashes with an automatic view |
 
 `check` exits 1 on errors; `--strict` also on warnings. Codes are stable and never reused.
 

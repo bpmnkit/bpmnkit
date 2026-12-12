@@ -344,3 +344,27 @@ fn path_caps_enumeration_on_dense_graphs() {
     assert!(start.elapsed().as_secs() < 5, "enumeration is not capped");
     assert!(a.head.contains("5 paths"), "{}", a.head);
 }
+
+#[test]
+fn path_keeps_every_goal_at_the_shortest_distance() {
+    let ws = Workspace::new(vec![SourceFile::new(
+        "main.land",
+        "system a\ngroup g {\n  system x\n  system y\n}\na -> g.x\na -> g.y\n",
+    )]);
+    let m = analyze(&ws).model;
+    let a = path(&m, "a", "g").unwrap();
+    assert_eq!(a.lines.len(), 2, "{}", full(&a));
+    assert!(a.head.contains("2 paths"), "{}", a.head);
+}
+
+#[test]
+fn labels_with_braces_or_a_leading_quote_are_quoted() {
+    let ws = Workspace::new(vec![SourceFile::new(
+        "main.land",
+        "system a\nsystem b\nsystem c\na -> b: \"x } y\"\na -> c: \"'z\"\n",
+    )]);
+    let m = analyze(&ws).model;
+    let t = full(&deps(&m, "a", Dir::Out, 1).unwrap());
+    assert!(t.contains("a -> b: \"x } y\""), "{t}");
+    assert!(t.contains("a -> c: \"'z\""), "{t}");
+}

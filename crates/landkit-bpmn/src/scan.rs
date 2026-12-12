@@ -1,6 +1,7 @@
 //! `bpmn scan`: suggested `process` blocks (S6).
 
 use bpmnkit_bpmn::parse_bpmn;
+use landkit_core::edit::place;
 use landkit_core::model::{slug, Model};
 
 use crate::{job_map, link, tasks};
@@ -40,9 +41,9 @@ pub fn scan(model: &Model, files: &[(String, String)]) -> String {
                 out.push('\n');
             }
             out += &format!(
-                "process {id} \"{}\" {{\n  bpmn: {path}#{}\n",
-                title.replace('"', "'"),
-                p.id
+                "process {id} {} {{\n  bpmn: {}\n",
+                place::quote(&title),
+                place::scalar_text(&format!("{path}#{}", p.id)),
             );
             for t in tasks(p).iter().filter(|t| t.activity) {
                 let l = link(model, &jobs, t, None);

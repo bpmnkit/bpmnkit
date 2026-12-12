@@ -11,12 +11,18 @@ use crate::select::select;
 use crate::source::{Span, Workspace};
 
 /// The `check` report; `strict` (CLI flag or `landscape { strict: true }`) makes `L101` an
-/// error and fails on warnings.
+/// error, `L405` a warning, and fails on warnings.
 pub fn report(model: &Model, strict: bool) -> Report {
     let mut diags = model.diagnostics.clone();
     if strict {
-        for d in diags.iter_mut().filter(|d| d.code == Code::L101) {
-            d.severity = Severity::Error;
+        for d in diags.iter_mut() {
+            match d.code {
+                Code::L101 => d.severity = Severity::Error,
+                // The CLI flag reaches here too, not only `landscape { strict: true }`, which
+                // the BPMN binder already applied.
+                Code::L405 => d.severity = Severity::Warning,
+                _ => {}
+            }
         }
     }
     Report::new(diags, strict)

@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-12 — landkit: PR #383 review fixes (round 3)
+
+- Parser: block nesting capped at 64 (new `L005` nesting-too-deep) so 20000 nested blocks no longer
+  overflow the stack via CLI/MCP/serve; fixture + design table.
+- `bpmn scan` quotes title and `bpmn:` ref through the core quoting helpers (output re-parses);
+  query labels use the same helper (`}` / leading `'`).
+- `path` keeps all goals at the shortest distance; `fmt` writes via `confine`/`write_all`;
+  `init --ai` refuses an unreadable AGENTS.md; element id `index` no longer replaces the index
+  view (`L503`); rebind resets `found`; `check --strict` makes `L405` a warning.
+- Viewer live reload: sequence number + abort so overlapping reloads cannot show stale data;
+  assets rebuilt.
+
 ## 2026-12-12 — landkit: PR #383 review fixes (round 2)
 
 - `move` on CRLF files spliced offsets from the original into LF-normalised text (corruption);

@@ -167,6 +167,9 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
         let p = m.processes.get_mut(&pid).unwrap();
         // Only the steps written in `.land`; a rebind recomputes the rest.
         p.steps.retain(|s| s.origin == Origin::Land);
+        if let Some(b) = p.bpmn.as_mut() {
+            b.found = false;
+        }
         let Some(xml) = read(&bpmn.file) else {
             diags.push(diag(
                 &file,

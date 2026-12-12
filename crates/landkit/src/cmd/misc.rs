@@ -65,7 +65,12 @@ pub fn init(ctx: &Ctx, ai: bool) -> Res {
             .find(|n| ctx.root.join(n).exists())
             .unwrap_or("AGENTS.md");
         let p = ctx.root.join(name);
-        let old = fs::read_to_string(&p).unwrap_or_default();
+        // Only a missing file starts empty; an unreadable one must not be overwritten.
+        let old = match fs::read_to_string(&p) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(io(&p, e)),
+        };
         if !old.contains(AI_MARK) {
             let sep = if old.is_empty() || old.ends_with("\n\n") {
                 ""

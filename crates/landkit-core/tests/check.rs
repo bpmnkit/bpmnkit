@@ -212,3 +212,20 @@ fn report_json_is_stable() {
         fs::read_to_string(&snap).expect("UPDATE_SNAPSHOTS=1 to create")
     );
 }
+
+#[test]
+fn strict_report_includes_l405_as_a_warning() {
+    let mut m = one("system a \"A\"\nsystem b \"B\"\na -> b\n");
+    m.diagnostics.push(landkit_core::Diagnostic::new(
+        Code::L405,
+        "main.land",
+        (1, 1),
+        (1, 2),
+        "service task `t` has no link to an element",
+    ));
+    let loose = report(&m, false);
+    assert!(loose.ok);
+    let strict = report(&m, true);
+    assert!(!strict.ok);
+    assert_eq!(strict.counts.warning, 1);
+}

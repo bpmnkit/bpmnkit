@@ -345,3 +345,49 @@ fn scan_suggests_blocks_that_parse_clean_and_skips_declared_processes() {
         .collect();
     assert!(errs.is_empty(), "{errs:?}\n{out}");
 }
+
+#[test]
+fn scan_quotes_hostile_titles_and_paths_so_the_output_reparses() {
+    let xml = fs::read_to_string(fixtures().join("errors/bpmn/flow.bpmn"))
+        .unwrap()
+        .replace("name=\"Flow\"", "name=\"Pay \\ &quot;A&quot; {x} # y }\"");
+    let path = "a b/\"q\" {x} #1.bpmn";
+    let out = scan(&detailed().model, &[(path.into(), xml)]);
+    let ws = Workspace::new(vec![SourceFile::new(
+        "main.land",
+        format!("system pay \"Pay\"\n{out}"),
+    )]);
+    let m = analyze(&ws).model;
+    let bad: Vec<_> = m
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity != Severity::Info)
+        .collect();
+    assert!(bad.is_empty(), "{bad:?}\n{out}");
+    let p = m.processes.values().find(|p| p.bpmn.is_some()).expect(&out);
+    assert_eq!(p.title, "Pay \\ \"A\" {x} # y }", "{out}");
+    let b = p.bpmn.as_ref().unwrap();
+    assert_eq!((b.file.as_str(), b.process_id.as_str()), (path, "P1"));
+}
+
+#[test]
+fn rebind_resets_found_when_the_file_disappears() {
+    let mut a = detailed();
+    assert!(
+        a.model.processes["order-to-cash"]
+            .bpmn
+            .as_ref()
+            .unwrap()
+            .found
+    );
+    let text = fs::read_to_string(fixtures().join("detailed/main.land")).unwrap();
+    let ws = Workspace::new(vec![SourceFile::new("main.land", text)]);
+    bind(&mut a, &ws, &|_| None);
+    assert!(
+        !a.model.processes["order-to-cash"]
+            .bpmn
+            .as_ref()
+            .unwrap()
+            .found
+    );
+}

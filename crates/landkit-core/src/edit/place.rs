@@ -125,7 +125,7 @@ pub(crate) fn unquote(raw: &str) -> String {
     out
 }
 
-pub(crate) fn quote(s: &str) -> String {
+pub fn quote(s: &str) -> String {
     let e = s
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
@@ -144,7 +144,7 @@ fn bare_ok(s: &str, extra: &[char]) -> bool {
 }
 
 /// A property value: bare when it reads back the same, else quoted.
-pub(crate) fn scalar_text(s: &str) -> String {
+pub fn scalar_text(s: &str) -> String {
     if bare_ok(s, &[',', ']']) {
         s.to_string()
     } else {
@@ -153,7 +153,7 @@ pub(crate) fn scalar_text(s: &str) -> String {
 }
 
 /// A relation label or step note (commas are fine there).
-pub(crate) fn label_text(s: &str) -> String {
+pub fn label_text(s: &str) -> String {
     if bare_ok(s, &[]) {
         s.to_string()
     } else {

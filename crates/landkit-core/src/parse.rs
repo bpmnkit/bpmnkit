@@ -24,6 +24,9 @@ pub fn parse(file: u32, text: &str) -> Parsed {
     Parsed { root, diagnostics }
 }
 
+/// Deepest block nesting the parser follows (`L005` beyond).
+const MAX_DEPTH: usize = 64;
+
 const ELEMENT_KINDS: [&str; 7] = [
     "group",
     "actor",
@@ -49,6 +52,7 @@ struct P<'a> {
     stack: Vec<(K, Vec<Child>)>,
     diags: Vec<Diagnostic>,
     line_starts: Vec<usize>,
+    depth: usize,
 }
 
 impl<'a> P<'a> {
@@ -62,6 +66,7 @@ impl<'a> P<'a> {
             stack: vec![],
             diags: vec![],
             line_starts,
+            depth: 0,
         }
     }
 
@@ -407,7 +412,33 @@ impl<'a> P<'a> {
     fn block(&mut self, start: usize) {
         self.start(K::Block);
         let open = self.bump();
+        if self.depth >= MAX_DEPTH {
+            // Recursing further would overflow the stack on hostile input; swallow the
+            // balanced rest of the block instead.
+            self.diag(
+                Code::L005,
+                open.span.start as usize,
+                open.span.end as usize,
+                format!("blocks nest deeper than {MAX_DEPTH} levels"),
+            );
+            let mut open_braces = 1usize;
+            while open_braces > 0 {
+                match self.peek().map(|t| t.kind) {
+                    Some(T::LBrace) => open_braces += 1,
+                    Some(T::RBrace) => open_braces -= 1,
+                    Some(_) => {}
+                    None => break,
+                }
+                if self.peek().is_some() {
+                    self.bump();
+                }
+            }
+            self.finish();
+            return;
+        }
+        self.depth += 1;
         self.items(true);
+        self.depth -= 1;
         if self.peek().is_some_and(|t| t.kind == T::RBrace) {
             self.bump();
         } else {

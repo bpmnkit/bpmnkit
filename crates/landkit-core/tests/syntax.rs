@@ -197,6 +197,16 @@ fn error_fixtures_match_expected_json() {
         let text = fs::read_to_string(&f).unwrap();
         let expected: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(f.with_extension("json")).unwrap()).unwrap();
+        // The fixture json is the full `check` result; the parser alone reports the L0xx part.
+        let expected = serde_json::Value::Array(
+            expected
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|d| d["code"].as_str().unwrap().starts_with("L0"))
+                .cloned()
+                .collect(),
+        );
         let p = parse(0, &text);
         let got: Vec<_> = p
             .diagnostics
@@ -210,7 +220,7 @@ fn error_fixtures_match_expected_json() {
         assert_eq!(serde_json::Value::Array(got), expected, "{name}");
         assert_lossless(&text);
     }
-    assert_eq!(n, 4);
+    assert_eq!(n, 5);
 }
 
 #[test]
@@ -314,4 +324,19 @@ fn no_panic_and_lossless_on_pseudo_random_input() {
         let text = String::from_utf8_lossy(&bytes).into_owned();
         assert_lossless(&text);
     }
+}
+
+#[test]
+fn deep_nesting_is_capped_not_a_stack_overflow() {
+    let n = 20_000;
+    let text = format!("{}{}", "group g {\n".repeat(n), "}\n".repeat(n));
+    let p = parse(0, &text);
+    let l005: Vec<_> = p
+        .diagnostics
+        .iter()
+        .filter(|d| format!("{:?}", d.code) == "L005")
+        .collect();
+    assert_eq!(l005.len(), 1);
+    assert_eq!(p.diagnostics.len(), 1, "{:?}", p.diagnostics);
+    assert_lossless(&text);
 }

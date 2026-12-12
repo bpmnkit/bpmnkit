@@ -215,3 +215,15 @@ fn mermaid_snapshot_for_mid() {
         &to_mermaid(&g(&fixture("detailed"), "commerce")),
     );
 }
+
+#[test]
+fn element_named_index_does_not_replace_the_index_view() {
+    let m = model_of(
+        "system index \"I\" { component c \"C\" }\nsystem other \"O\"\nindex.c -> other\n",
+    );
+    assert!(m.views["index"].of.is_none());
+    assert!(m
+        .diagnostics
+        .iter()
+        .any(|d| d.code == landkit_core::Code::L503 && d.message.contains("element id `index`")));
+}

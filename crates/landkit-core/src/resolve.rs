@@ -1308,14 +1308,27 @@ impl<'a> R<'a> {
         };
         let index_title = m.landscape.title.clone().unwrap_or_else(|| "index".into());
         m.views.insert("index".into(), auto(&index_title, None));
+        let mut clashes = vec![];
         for (f, e) in &m.elements {
             let scoped = e
                 .children
                 .iter()
                 .any(|c| m.elements[c].kind != Kind::Feature);
-            if scoped {
+            if !scoped {
+                continue;
+            }
+            // `index` is the whole-landscape view: an element of that id must not replace it.
+            if m.views.contains_key(f) {
+                clashes.push(f.clone());
+            } else {
                 m.views.insert(f.clone(), auto(&e.title, Some(f.clone())));
             }
+        }
+        for f in clashes {
+            let msg = format!("element id `{f}` clashes with an automatic view");
+            let d = check::diag_at(self.ws, Code::L503, self.idx.elem[&f], msg);
+            self.diags
+                .push(d.with_hint("rename the element; its own view is not generated"));
         }
         for (id, p) in &m.processes {
             m.views

@@ -107,16 +107,7 @@ fn list(items: &[String]) -> String {
 }
 
 fn label_text(s: &str) -> String {
-    if s.is_empty()
-        || s != s.trim()
-        || s.contains(['{', '"', '\n', '\\'])
-        || s.contains(" #")
-        || s.starts_with('#')
-    {
-        quoted(s)
-    } else {
-        s.to_string()
-    }
+    crate::edit::place::label_text(s)
 }
 
 fn step_ref(s: &str) -> String {
@@ -812,7 +803,7 @@ pub fn path(m: &Model, a: &str, b: &str) -> Result<Answer, QueryError> {
     let mut dist: Vec<(String, usize)> = vec![(from.clone(), 0)];
     let mut preds: Vec<Vec<(usize, usize)>> = vec![vec![]]; // per node: (pred node, edge)
     let mut q: VecDeque<usize> = VecDeque::from([0]);
-    let mut goal: Option<usize> = None;
+    let mut goals: Vec<usize> = vec![];
     let mut goal_dist = usize::MAX;
     while let Some(u) = q.pop_front() {
         let (name, d) = dist[u].clone();
@@ -837,20 +828,24 @@ pub fn path(m: &Model, a: &str, b: &str) -> Result<Answer, QueryError> {
             };
             preds[idx].push((u, i));
             if hit {
-                goal = Some(idx);
+                if !goals.contains(&idx) {
+                    goals.push(idx);
+                }
                 goal_dist = d + 1;
             }
         }
     }
     let mut paths: Vec<Vec<usize>> = vec![];
-    if let Some(g) = goal {
+    if !goals.is_empty() {
         // Walk back from the goal to keep only nodes on a shortest path, then enumerate forward
         // in edge order and stop at the limit: lexicographic order is the sorted order, and a
         // dense graph (exponentially many paths) is never fully expanded.
         let mut succ: Vec<Vec<(usize, usize)>> = vec![vec![]; preds.len()];
         let mut seen = vec![false; preds.len()];
-        let mut todo = vec![g];
-        seen[g] = true;
+        let mut todo = goals.clone();
+        for &g in &goals {
+            seen[g] = true;
+        }
         while let Some(n) = todo.pop() {
             for &(pn, e) in &preds[n] {
                 succ[pn].push((n, e));
@@ -869,7 +864,7 @@ pub fn path(m: &Model, a: &str, b: &str) -> Result<Answer, QueryError> {
             if paths.len() >= MAX_PATHS {
                 break;
             }
-            if n == g {
+            if goals.contains(&n) {
                 paths.push(acc);
                 continue;
             }

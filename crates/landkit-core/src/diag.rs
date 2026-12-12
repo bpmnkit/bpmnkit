@@ -17,6 +17,7 @@ pub enum Code {
     L002,
     L003,
     L004,
+    L005,
     L101,
     L102,
     L103,
@@ -48,11 +49,12 @@ pub enum Code {
 }
 
 impl Code {
-    pub const ALL: [Code; 32] = [
+    pub const ALL: [Code; 33] = [
         Code::L001,
         Code::L002,
         Code::L003,
         Code::L004,
+        Code::L005,
         Code::L101,
         Code::L102,
         Code::L103,
@@ -89,6 +91,7 @@ impl Code {
             Code::L002 => "unclosed-block",
             Code::L003 => "bad-string",
             Code::L004 => "unquoted-value",
+            Code::L005 => "nesting-too-deep",
             Code::L101 => "implicit-element",
             Code::L102 => "implicit-near-declared",
             Code::L103 => "conflicting-redeclaration",
@@ -303,9 +306,9 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(Code::ALL.len(), 32);
+        assert_eq!(Code::ALL.len(), 33);
         let names: HashSet<_> = Code::ALL.iter().map(|c| c.name()).collect();
-        assert_eq!(names.len(), 32);
+        assert_eq!(names.len(), 33);
         let mut sorted = Code::ALL;
         sorted.sort();
         assert_eq!(sorted, Code::ALL);
@@ -313,7 +316,7 @@ mod tests {
 
     #[test]
     fn syntax_codes() {
-        assert_eq!(range(0, 100).len(), 4);
+        assert_eq!(range(0, 100).len(), 5);
         assert!(range(0, 100)
             .iter()
             .all(|c| c.default_severity() == Severity::Error));

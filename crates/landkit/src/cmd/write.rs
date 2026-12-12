@@ -1,6 +1,5 @@
 //! `fmt` and the write commands (S10).
 
-use std::fs;
 use std::io::Read;
 
 use landkit_core::edit::{apply, ApplyOptions, EditError};
@@ -13,18 +12,20 @@ use crate::cli::WriteFlags;
 pub fn fmt(ctx: &Ctx, check: bool, only: &[String]) -> Res {
     let ws = ctx.workspace()?;
     let mut changed = vec![];
+    let mut staged: Vec<(String, String)> = vec![];
     for f in &ws.files {
         if !only.is_empty() && !only.iter().any(|o| o.trim_start_matches("./") == f.path) {
             continue;
         }
         let new = landkit_core::fmt::format(&f.text);
         if new != f.text {
-            if !check {
-                fs::write(ctx.root.join(&f.path), new)
-                    .map_err(|e| fail(2, "io", format!("{}: {e}", f.path)))?;
-            }
+            staged.push((f.path.clone(), new));
             changed.push(f.path.clone());
         }
+    }
+    // Same confinement as the edit commands: a `.land` symlink must not lead out of the root.
+    if !check {
+        crate::load::write_all(&ctx.root, &staged).map_err(|(k, m)| fail(2, k, m))?;
     }
     let text: String = changed.iter().map(|p| format!("{p}\n")).collect();
     ctx.out(&text, &json!({ "check": check, "changed": changed }));

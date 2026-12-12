@@ -589,3 +589,27 @@ fn write_through_symlink_out_of_root_is_rejected() {
     assert_eq!(c, 2);
     assert!(!outer.path().join("x.land").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn fmt_refuses_a_symlink_that_leaves_the_root() {
+    let d = TempDir::new().unwrap();
+    let out = TempDir::new().unwrap();
+    let target = out.path().join("x.land");
+    let messy = "system  a \"A\"\nsystem b \"B\"\na -> b\n";
+    fs::write(&target, messy).unwrap();
+    std::os::unix::fs::symlink(&target, d.path().join("main.land")).unwrap();
+    let (c, _, _) = run(d.path(), &["fmt"]);
+    assert_eq!(c, 2);
+    assert_eq!(fs::read_to_string(&target).unwrap(), messy);
+}
+
+#[test]
+fn init_ai_does_not_truncate_an_unreadable_agents_file() {
+    let d = TempDir::new().unwrap();
+    assert_eq!(run(d.path(), &["init"]).0, 0);
+    let p = d.path().join("AGENTS.md");
+    fs::write(&p, [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    assert_eq!(run(d.path(), &["init", "--ai"]).0, 2);
+    assert_eq!(fs::read(&p).unwrap(), [0xff, 0xfe, 0x00, 0x41]);
+}

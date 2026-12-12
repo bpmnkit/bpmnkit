@@ -281,8 +281,47 @@ describe("live", () => {
 		listeners.reload?.()
 		await tick()
 		await tick()
-		expect(fetch).toHaveBeenCalledWith("/data.json")
+		expect(fetch).toHaveBeenCalledWith("/data.json", expect.anything())
 		expect(viewer?.store.get().select).toBe("psp")
 		expect(host.querySelector(".lkv-details h2")?.textContent).toBe("PSP renamed")
+	})
+
+	it("ignores a stale response that arrives after a newer one", async () => {
+		const listeners: Record<string, () => void> = {}
+		class FakeEs {
+			constructor(public url: string) {}
+			addEventListener(t: string, f: () => void): void {
+				listeners[t] = f
+			}
+			close(): void {}
+		}
+		vi.stubGlobal("EventSource", FakeEs)
+		const stale = detailedPayload(true)
+		const fresh = detailedPayload(true)
+		const sp = stale.model.elements.psp
+		const fp = fresh.model.elements.psp
+		if (sp) sp.title = "STALE"
+		if (fp) fp.title = "FRESH"
+		const resolvers: Array<(v: unknown) => void> = []
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				() =>
+					new Promise((res) => {
+						resolvers.push(res)
+					}),
+			),
+		)
+		open(detailedPayload(true))
+		click(node("psp"))
+		listeners.reload?.()
+		listeners.reload?.()
+		resolvers[1]?.({ json: () => Promise.resolve(fresh) })
+		await tick()
+		await tick()
+		resolvers[0]?.({ json: () => Promise.resolve(stale) })
+		await tick()
+		await tick()
+		expect(host.querySelector(".lkv-details h2")?.textContent).toBe("FRESH")
 	})
 })
