@@ -17,21 +17,21 @@ fetched. Star counts, bundle sizes and prices are indicative only. Sources: sect
 | Tool | Form | Model ≠ views | Typed kinds | Nesting | Layout | Agent surface | Licence |
 |---|---|---|---|---|---|---|---|
 | LikeC4 | custom DSL (`.c4`) | yes | user-defined | any depth | Graphviz dot (WASM) + manual snapshots | CLI `validate --json`, JSON export, MCP (22 read tools) | MIT |
-| Structurizr DSL | custom DSL | yes | fixed C4 (+ archetypes) | C4 levels | dagre `(u)` / Graphviz on export; manual in JSON | official MCP (validate/parse/inspect/export), workspace JSON | Apache-2.0 historic; vNext server commercial |
-| D2 | custom DSL | no (diagram only) | no (shapes, classes) | containers | dagre, ELK, TALA (closed) | located errors, `d2 fmt`, third-party MCP; no model export `(u)` | MPL-2.0 |
-| Mermaid C4 | macro syntax | no | C4 macros | boundaries | position by statement order | native render in GitHub etc.; no model | MIT `(u)` |
-| Mermaid `architecture-beta` | line syntax | no | group/service/junction | groups | fcose (seeded) | same as above | MIT `(u)` |
-| C4-PlantUML | macros | no | C4 macros | boundaries | Graphviz + manual `Rel_D`/`Lay_*` hints | none; errors rendered into image `(u)` | GPL (PlantUML), MIT (macros) |
-| Backstage catalog | YAML, one entity each | inventory only | fixed 7 kinds | Domain > System > Component | auto (graph plugin) | REST JSON, schema at ingest, MCP actions backend | Apache-2.0 `(u)` |
+| Structurizr DSL | custom DSL | yes | fixed C4 (+ archetypes) | C4 levels | dagre `(u)` / Graphviz on export; manual in JSON | official MCP (validate/parse/inspect/export), workspace JSON | Apache-2.0 (consolidated `structurizr/structurizr` repo, verified); paid server use `(u)` |
+| D2 | custom DSL | no (diagram only) | no (shapes, classes) | containers | dagre, ELK, TALA (MPL-2.0 since D2 0.9, Sept 2026) | located errors, `d2 fmt`, third-party MCP; no CLI model export found, Go packages only `(u)` | MPL-2.0 |
+| Mermaid C4 | macro syntax | no | C4 macros | boundaries | position by statement order | native render in GitHub etc.; no model | MIT |
+| Mermaid `architecture-beta` | line syntax | no | group/service/junction | groups | fcose (seeded) | same as above | MIT |
+| C4-PlantUML | macros | no | C4 macros | boundaries | Graphviz + manual `Rel_D`/`Lay_*` hints | none; errors rendered into image `(u)` | PlantUML GPL (LGPL/Apache/EPL/MIT builds exist), macros MIT |
+| Backstage catalog | YAML, one entity each | inventory only | fixed 7 kinds | Domain > System > Component | auto (graph plugin) | REST JSON, schema at ingest, MCP actions backend | Apache-2.0 |
 | ArchiMate / Archi | XML (GUI authored) | yes (viewpoints) | ~60 elements, 11 relations | layers | manual | none (jArchi scripts) | spec free to read; Archi MIT |
-| Ilograph | YAML | yes (perspectives) | no | resource tree | auto, closed | public spec; no MCP found `(u)` | proprietary |
+| Ilograph | YAML | yes (perspectives) | no | resource tree | auto, closed | public spec; no official MCP (community docs/validation MCP exists) | proprietary |
 | IcePanel | SaaS database | yes | C4-ish objects | levels | manual + assist | REST, official remote MCP (paid) | proprietary |
-| CALM (FINOS) | JSON + JSON Schema | partly | node types, 4 relation types | composed-of / deployed-in | ELK in CALM Studio | CLI validate/diff/docify/`init-ai`, hub MCP (experimental) | Apache-2.0 `(u)` |
+| CALM (FINOS) | JSON + JSON Schema | partly | node types, 4 relation types | composed-of / deployed-in | ELK in CALM Studio | CLI validate/diff/docify/`init-ai`, hub MCP (experimental) | Apache-2.0 |
 
 ## 2. LikeC4 (closest prior art; study in detail)
 
 "Architecture as code". Inspired by C4 and Structurizr DSL, but kinds, notation and nesting depth
-are user-defined. TypeScript monorepo, Langium grammar `(u)`, ~6.5k stars, MIT. All `.c4` /
+are user-defined. TypeScript monorepo, Langium grammar (`packages/language-server/src/like-c4.langium`), ~6.5k stars, MIT. All `.c4` /
 `.likec4` files in a workspace merge into one model.
 
 ### 2.1 Model concepts
@@ -43,10 +43,10 @@ are user-defined. TypeScript monorepo, Langium grammar `(u)`, ~6.5k stars, MIT. 
 | Element props | title, description, technology, tags (`#tag`), `metadata {}` (string, bool, string[]; repeated keys merge), `link` (URL or relative path + label), `style {}` |
 | Relations | `a -> b 'label'`, `a -[kind]-> b`, sourceless form inside an element block (`-> x`), tags and props on relations |
 | `extend` | add tags, links, metadata, children, relations to an element from another file (by FQN) |
-| `views` | element view (`view`, `view of X`, `view v extends w`), dynamic view, deployment view `(u)` |
-| deployment | separate deployment model (nodes, instances); syntax page not fetched `(u)` |
-| `global` | `predicateGroup` reuse; global styles `(u)` |
-| multi-project | `--project`, `list-projects` in API and MCP; config format `(u)` |
+| `views` | element view (`view`, `view of X`, `view v extends w`), dynamic view, deployment view (exact keyword not confirmed `(u)`) |
+| deployment | separate model: `specification { deploymentNode environment }`, `deployment { environment prod { zone eu { instanceOf cloud.api } } }` |
+| `global` | `predicateGroup`, `dynamicPredicateGroup`, `style`, `styleGroup`; used as `global predicate X` / `global style X` |
+| multi-project | `--project`, `list-projects`; config `likec4.config.json` / `.likec4rc` / `.ts|.js` (name, title, include, exclude, styles, manualLayouts, implicitViews, …) |
 
 ### 2.2 DSL samples
 
@@ -105,11 +105,13 @@ views {
 
 ### 2.4 Layout
 
-- Graphviz `dot`, compiled to WASM by default; `--use-dot` for the system binary.
+- Graphviz `dot`, compiled to WASM by default (`@likec4/layouts` → `@hpcc-js/wasm-graphviz`); `--use-dot`
+  for the system binary. Edges are the Graphviz b-spline points drawn as beziers. Defaults: direction
+  TopBottom, nodeSep 110, rankSep 120. Sequence views use a separate layouter.
 - `autoLayout <TopBottom|BottomTop|LeftRight|RightLeft> [rankSep] [nodeSep]`; `routing ortho|spline`;
   `rank same|min|max|source|sink { … }`.
 - Manual layout: drag nodes and edge control points in the web editor or VS Code; saved as a
-  snapshot beside the sources (file format `(u)`). `likec4 validate` reports **layout drift** (view
+  snapshot `<viewId>.likec4.snap` (JSON5) in `.likec4/`. `likec4 validate` reports **layout drift** (view
   changed after its manual layout was saved). Open bug: `gen react` ignores manual layouts (#2553).
 - v1.60 adds a "Graph" mode: leaf elements as circles in a physics simulation, no compounds.
 - The need for manual snapshots and the drift check signals that auto layout alone is not stable
@@ -126,7 +128,9 @@ views {
 | Compound nodes | nested translucent boxes with title in the top-left; border dashed/dotted/solid/none; opacity; `muted` dims context elements |
 | Edges | dashed by default, solid/dotted; arrowheads normal, onormal, diamond, odiamond, crow, vee, open, none; label on the edge; `multiple true` un-merges parallel relations |
 | Interaction | pan/zoom; click element → drill down to its scoped view; back/forward; element details panel (props, links, metadata, relations in/out, views it appears in); relationship details; relationships browser with kind/tag filters; dynamic-view walkthrough (step by step, others dimmed); sequence variant; light/dark follows system |
-| Search, focus mode, animation | present per release notes; not confirmed from docs `(u)` |
+| Search, focus mode, compare | search on `mod+k` (fuse.js), `enableFocusMode`, compare-with-manual-layout hook: confirmed in source. Walkthrough by that name not found `(u)` |
+| Stack | React, `@xyflow/react` (nodes are HTML/DOM, edges SVG paths), Mantine, Panda CSS, `motion`, xstate, d3-force (graph mode). Font IBM Plex Sans Variable |
+| Metrics | node sizes xs 180×100, sm 240×135, **md 320×180** (default), lg 420×234, xl 520×290; title weight 500, description 0.74×, technology 0.635× of title size; edge label 14 px, edge technology 11 px; radius 6 px; `primary` fill `#3b82f6` stroke `#2563eb`; `muted` fill `#64748b` stroke `#475569` |
 | Embedding | React (`LikeC4View`, `ReactLikeC4`), web component, Vite plugin, static site (`build`, single-file option), playground |
 
 Why it looks good (inference): a small curated style vocabulary so every diagram is uniform; one
@@ -149,13 +153,15 @@ small.
 - MCP is read-only; agents edit DSL text, then run `validate`. No idempotent mutation commands.
 - Two steps before anything renders: model, then views. Views carry much of the token cost
   (predicates, styles, titles repeated).
-- Layout: Graphviz reshuffles on small edits `(u)`; manual snapshots drift; PNG export needs
+- Layout: Graphviz reshuffles on small edits (no issue found; snapshots + drift check are
+  circumstantial evidence) `(u)`; manual snapshots drift; PNG export needs
   Playwright.
 - Node/TypeScript runtime everywhere; no single small binary.
 - Behaviour is only "dynamic views". No process model; BPMN can only be a generic `link` or
   `metadata` value. No features/capabilities or ownership as first-class concepts (kinds and tags
   can emulate them, nothing validates them).
-- Evidence on large-model performance is thin (issue #613 "poor performance", content unread).
+- Evidence on large-model performance is thin: issue #613 is about view-navigation frame rate, gives
+  no model size, and was closed in 2024.
 
 ## 3. Structurizr DSL / C4
 
@@ -377,17 +383,19 @@ stable under small edits, runs in Rust and WASM, permissive licence.
 | Option | Compound | Edge labels | Routing | Stable/deterministic | Size / runtime | Licence | Verdict |
 |---|---|---|---|---|---|---|---|
 | Own Rust layered (Sugiyama), recursive per container | yes (by design) | yes (label as dummy node) | polyline → orthogonal later | full control | tens of KB WASM | ours | **default engine** |
-| elkjs (ELK layered) | best (`hierarchyHandling: INCLUDE_CHILDREN`), ports | yes | orthogonal, polyline, splines | deterministic; `considerModelOrder` | ~1.5 MB JS `(u)`; JS only | EPL-2.0 | optional adapter / quality reference |
-| Graphviz WASM (`@hpcc-js/wasm`; LikeC4's choice) | clusters (edge-to-cluster awkward) | yes | splines; ortho weak with labels | reshuffles on small edits | ~0.6–2 MB `(u)` | EPL `(u)` | not for core |
-| `rust-sugiyama` | no `(u)` | no | none (coordinates only) | yes | small | MIT `(u)` | reference for phases |
-| `layout-rs` (DOT → SVG) | basic clusters `(u)` | basic | straight/bezier | yes | pure Rust | MIT `(u)` | reference |
+| elkjs (ELK layered) | best (`hierarchyHandling: INCLUDE_CHILDREN`), ports | yes | orthogonal, polyline, splines | deterministic; `considerModelOrder` | 1.46 MB JS, 447 KB gzip (0.13.0); JS only | EPL-2.0 | optional adapter / quality reference |
+| Graphviz WASM (`@hpcc-js/wasm`; LikeC4's choice) | clusters (edge-to-cluster awkward) | yes | splines; ortho weak with labels | reshuffles on small edits `(u)` | 811 KB JS, wasm inlined (1.32.1) | wrapper Apache-2.0, Graphviz EPL-2.0 | not for core |
+| `rust-sugiyama` | none documented | no | none (coordinates only) | yes | small | MIT | reference for phases |
+| `layout-rs` (DOT → SVG) | none documented | basic | straight/bezier | yes | pure Rust | MIT | reference |
 | dagre ports (`dagre`, `dagre-rs`) / dagre JS | weak (no edges to clusters) | yes | polyline | yes | small | MIT | no |
-| libavoid-js (routing only) | n/a | no | strong orthogonal | yes | ~0.5–1 MB `(u)` | LGPL `(u)` | no (licence, size) |
+| libavoid-js (routing only) | n/a | no | strong orthogonal | yes | ~0.5–1 MB `(u)` | LGPL-2.1 | no (licence, size) |
 | fcose / WebCoLa / force | fcose yes | weak | straight | seed-dependent, drifts | JS | MIT | no |
-| TALA | good | yes | orthogonal-ish | — | closed | commercial | no |
+| TALA | good | yes | orthogonal-ish | — | Go, bundled in D2 ≥ 0.9 | MPL-2.0 (since Sept 2026) | no (Go; file-level copyleft) |
+| `elk-layout` (openedges/elk-rs), other ELK ports | hierarchy support not confirmed `(u)` | yes | orthogonal | claims parity with Java ELK | pure Rust | **EPL-2.0 OR GPL-3.0-or-later** | no (licence vs MIT/Apache core) |
 
-No Rust port of ELK was found `(u)`. bpmnkit already has BPMN auto-layout work
-(`doc/bpmn-auto-layout-evaluation.md`); check for reuse in round 2.
+Rust ports of ELK exist (`elk-layout`, `elkrs`, `merman-elk-layered`, `d2-rs-elk`) but carry ELK's
+EPL/GPL terms. `bpmnkit-layout` (crates/) is an own layered engine, but its layering and routing
+modules take BPMN model types; only `orthogonal.rs` (geometry-only router) looks reusable.
 
 **Own engine, effort estimate** (subagent estimate, not measured):
 
@@ -548,3 +556,21 @@ npmjs.com/package/@likec4/layouts, lib.rs/crates/ascii-dag, jsr.io/@graphviz-pur
 
 LLM/DSL: arXiv 2407.03387, 2501.10868, 2403.06988, 2404.05499, 2403.01632, 2411.15100, 2603.03305,
 2603.03306, 2605.29676, 2511.14967, 2404.11376, 2604.06683; nips.cc/virtual/2025/131662; TOON README.
+
+## 11. Round-2 verification log (2026-12-12)
+
+Checked against LICENSE files, package manifests and a clone of likec4 v1.61.1; corrections are
+applied inline above.
+
+- **Confirmed:** Mermaid MIT; Backstage, CALM, `structurizr/structurizr`, `@hpcc-js/wasm` Apache-2.0;
+  Graphviz and elkjs EPL-2.0; D2 MPL-2.0; C4-PlantUML, `rust-sugiyama`, `layout-rs` MIT; libavoid-js
+  LGPL-2.1; LikeC4 uses Langium, React Flow with HTML nodes, Graphviz WASM, `.likec4.snap` JSON5
+  snapshots, 22 read-only MCP tools.
+- **Corrected:** TALA is open source (MPL-2.0) since September 2026; Rust ELK ports exist
+  (EPL/GPL); PlantUML has permissive builds; LikeC4 default direction is TopBottom; issue #613 is
+  not a layout or model-size report.
+- **Still `(u)`:** Structurizr browser layout engine and paid-server terms; D2 model export; LikeC4
+  Graphviz instability on small edits, canvas background and edge colour, lifted relationships in
+  compute-view; hierarchy support in `elk-layout`.
+- **Effect on decisions:** none of the permissive options handles compound graphs, and the capable
+  ones are EPL/GPL/MPL or JS-only, so the own-engine verdict in section 7 stands.

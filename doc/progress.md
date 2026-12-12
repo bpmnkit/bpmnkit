@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-12 — landkit: design (round 2)
+
+`doc/landkit/02-design.md`: 35 decisions with rationale, `.land` grammar (EBNF) and three examples,
+diagnostics codes, JSON model, agent read/write commands, CLI + MCP surface, layout, viewer UX and
+aesthetics, repo layout, non-goals, risks, v1 cut. `01-research.md`: unverified facts re-checked
+and corrected (new section 11). Design only, no code.
+
 ## 2026-12-12 — landkit: prior-art research (round 1)
 
 `doc/landkit/01-research.md`: analysis of LikeC4, Structurizr, D2, Mermaid, C4-PlantUML, Backstage,
