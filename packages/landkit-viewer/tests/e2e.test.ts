@@ -1,13 +1,17 @@
-import { execFileSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { Payload } from "../src/contract.js"
 import { mount } from "../src/mount.js"
 
 // The page is written by the Rust binary (`landkit export html`), so this checks the real payload.
+// Async on purpose: a sync `cargo run` blocks the worker for minutes under load, so vitest's RPC
+// heartbeat times out ("Timeout calling onTaskUpdate").
+const run = promisify(execFile)
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, "../../..")
 const detailed = resolve(repo, "crates/landkit-core/tests/fixtures/detailed")
@@ -15,9 +19,9 @@ const detailed = resolve(repo, "crates/landkit-core/tests/fixtures/detailed")
 let html = ""
 let payload: Payload
 
-beforeAll(() => {
+beforeAll(async () => {
 	const out = resolve(mkdtempSync(`${tmpdir()}/lk-e2e-`), "page.html")
-	execFileSync(
+	await run(
 		"cargo",
 		[
 			"run",
@@ -34,7 +38,7 @@ beforeAll(() => {
 			"-o",
 			out,
 		],
-		{ cwd: repo, stdio: "pipe" },
+		{ cwd: repo, maxBuffer: 1 << 26 },
 	)
 	html = readFileSync(out, "utf8")
 	const m = /<script type="application\/json" id="lk-data">([\s\S]*?)<\/script>/.exec(html)

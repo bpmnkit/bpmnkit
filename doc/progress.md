@@ -9,6 +9,8 @@
   temp files and renamed (rolled back on failure) via `load::write_all` (CLI and MCP).
 - Edge pills are sized from label + `×N`; `path` enumerates at most the limit (forward DFS, same
   order) so dense graphs no longer blow up; Mermaid export escapes labels and dedupes/reserves ids.
+- landkit-viewer e2e test: `cargo run` was `execFileSync`, blocking the vitest worker for minutes under
+  turbo load ("Timeout calling onTaskUpdate" in CI); now async.
 - landkit-viewer: store on `zustand/vanilla`; `@bpmnkit/ui` (build-time only, already a root dev
   dependency) dropped from its dependencies, build order kept by a package `turbo.json`;
   landkit guide sidebar order 26 (was a duplicate 16).
