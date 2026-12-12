@@ -14,3 +14,6 @@ publish = false
 landkit-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
+
+[dev-dependencies]
+bpmnkit-xml = { workspace = true }

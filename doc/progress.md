@@ -1,5 +1,13 @@
 # Progress
 
+## 2026-12-12 — landkit S8: SVG renderer
+
+`landkit-layout`: `render_svg` (plan §2.7 DOM, byte-stable, integers only, `standalone` adds xmlns +
+`<style>`), `VIEW_CSS` (§9 aesthetics, every brand colour `var(--bpmnkit-*, #hex)`, all viewer state
+classes, reduced-motion), shapes per kind, `text::wrap`/`chars_fit`, `layout_json`. Tests build graphs
+by hand, compare the skeleton with `sample-view.svg`, parse output with `bpmnkit-xml` (new
+dev-dependency). Actor glyph elements carry `lk-glyph` (extra to the sample).
+
 ## 2026-12-12 — landkit S0: contracts
 
 Four new workspace crates (`landkit-core`, `landkit-layout`, `landkit-bpmn`, `landkit`; `publish =
