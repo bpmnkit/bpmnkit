@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-12 — landkit S6: BPMN bridge
+
+`landkit-bpmn`: `bind(&mut Analysis, ws, read)` reads each process's `.bpmn` (typed `bpmnkit-bpmn`
+model), fills steps (name, type, `order`, uses, origin `land` > `job` > `bpmn`), `BpmnRef::found`,
+one derived `process:<id>` relation per step target, and L401–L407; `links` (JSON for editors) and
+`scan` (suggested `process` blocks, tasks as comments). Choices: `order` counts activities only, BFS
+from start events (ties in document order, sub-process content follows its node, unreached last);
+declared steps missing in the file are kept and reported (L403 with a rename hint + fix by shared
+name tokens); a job type on two elements binds nothing (L406); `landkit:uses` resolves by FQN or a
+unique dotted suffix; L404 is the BPMN side only (the `.land` side is L201); L405 only for service
+tasks, warning in strict; rebinding recomputes (drops old L4xx, derived relations, job/bpmn steps).
+After bind, `impact psp` reaches `order-to-cash` through billing's job-bound steps (test). L4xx
+fixtures live in `errors/bpmn/` (the S1/S2 fixture tests scan `errors/*.land`).
+
 ## 2026-12-12 — landkit S4: queries
 
 `landkit-core`: `query::{summary, describe, find, deps, impact, path, process, impact_set}` and

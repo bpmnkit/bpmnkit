@@ -1,0 +1,579 @@
+{
+  "landkit": 1,
+  "landscape": {
+    "title": "Acme retail",
+    "strict": true,
+    "require": [
+      "owner"
+    ]
+  },
+  "teams": {
+    "logistics": {
+      "title": "Logistics",
+      "tags": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        7
+      ]
+    },
+    "payments": {
+      "title": "Payments",
+      "contact": "#payments",
+      "tags": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        6
+      ]
+    }
+  },
+  "elements": {
+    "backoffice": {
+      "kind": "actor",
+      "title": "Back office",
+      "children": [],
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        40
+      ]
+    },
+    "commerce": {
+      "kind": "group",
+      "title": "Commerce",
+      "children": [
+        "commerce.shop",
+        "commerce.billing"
+      ],
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        9
+      ]
+    },
+    "commerce.billing": {
+      "kind": "system",
+      "title": "Billing",
+      "parent": "commerce",
+      "children": [
+        "commerce.billing.charge",
+        "commerce.billing.invoice"
+      ],
+      "owner": "payments",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        24
+      ]
+    },
+    "commerce.billing.charge": {
+      "kind": "feature",
+      "title": "Charge card",
+      "parent": "commerce.billing",
+      "children": [],
+      "owner": "payments",
+      "ownerFrom": "commerce.billing",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [
+        "charge-card"
+      ],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        26
+      ]
+    },
+    "commerce.billing.invoice": {
+      "kind": "feature",
+      "title": "Create invoice",
+      "parent": "commerce.billing",
+      "children": [],
+      "owner": "payments",
+      "ownerFrom": "commerce.billing",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [
+        "create-invoice",
+        "send-invoice"
+      ],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        27
+      ]
+    },
+    "commerce.shop": {
+      "kind": "system",
+      "title": "Web shop",
+      "parent": "commerce",
+      "children": [
+        "commerce.shop.api",
+        "commerce.shop.db",
+        "commerce.shop.events"
+      ],
+      "owner": "payments",
+      "tags": [
+        "pci"
+      ],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "repo": "https://github.com/acme/shop",
+      "meta": {},
+      "src": [
+        "main.land",
+        10
+      ]
+    },
+    "commerce.shop.api": {
+      "kind": "component",
+      "title": "Shop API",
+      "parent": "commerce.shop",
+      "children": [
+        "commerce.shop.api.place-order",
+        "commerce.shop.api.refund"
+      ],
+      "tech": "Rust",
+      "owner": "payments",
+      "ownerFrom": "commerce.shop",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        14
+      ]
+    },
+    "commerce.shop.api.place-order": {
+      "kind": "feature",
+      "title": "Place order",
+      "parent": "commerce.shop.api",
+      "children": [],
+      "owner": "payments",
+      "ownerFrom": "commerce.shop",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        16
+      ]
+    },
+    "commerce.shop.api.refund": {
+      "kind": "feature",
+      "title": "Refund order",
+      "parent": "commerce.shop.api",
+      "children": [],
+      "owner": "payments",
+      "ownerFrom": "commerce.shop",
+      "tags": [],
+      "status": "planned",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        17
+      ]
+    },
+    "commerce.shop.db": {
+      "kind": "store",
+      "title": "Orders DB",
+      "parent": "commerce.shop",
+      "children": [],
+      "tech": "Postgres",
+      "owner": "payments",
+      "ownerFrom": "commerce.shop",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        19
+      ]
+    },
+    "commerce.shop.events": {
+      "kind": "queue",
+      "title": "Order events",
+      "parent": "commerce.shop",
+      "children": [],
+      "tech": "Kafka",
+      "owner": "payments",
+      "ownerFrom": "commerce.shop",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        20
+      ]
+    },
+    "psp": {
+      "kind": "system",
+      "title": "Payment provider",
+      "children": [],
+      "owner": "payments",
+      "tags": [],
+      "status": "live",
+      "external": true,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        39
+      ]
+    },
+    "wms": {
+      "kind": "system",
+      "title": "Warehouse",
+      "children": [
+        "wms.ship"
+      ],
+      "owner": "logistics",
+      "tags": [],
+      "status": "deprecated",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {
+        "replaced-by": "wms2",
+        "sunset": "2027-06"
+      },
+      "src": [
+        "main.land",
+        32
+      ]
+    },
+    "wms.ship": {
+      "kind": "feature",
+      "title": "Create shipment",
+      "parent": "wms",
+      "children": [],
+      "owner": "logistics",
+      "ownerFrom": "wms",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        36
+      ]
+    }
+  },
+  "relations": [
+    {
+      "id": "commerce.shop.api->commerce.shop.db",
+      "from": "commerce.shop.api",
+      "to": "commerce.shop.db",
+      "async": false,
+      "tags": [],
+      "src": [
+        "main.land",
+        21
+      ]
+    },
+    {
+      "id": "commerce.shop.api->commerce.shop.events#orderplaced",
+      "from": "commerce.shop.api",
+      "to": "commerce.shop.events",
+      "label": "OrderPlaced",
+      "async": true,
+      "tags": [],
+      "src": [
+        "main.land",
+        22
+      ]
+    },
+    {
+      "id": "commerce.billing->psp#charge",
+      "from": "commerce.billing",
+      "to": "psp",
+      "label": "charge",
+      "async": false,
+      "tech": "REST",
+      "tags": [],
+      "src": [
+        "main.land",
+        28
+      ]
+    },
+    {
+      "id": "wms->commerce.shop.events#consumes",
+      "from": "wms",
+      "to": "commerce.shop.events",
+      "label": "consumes",
+      "async": true,
+      "tags": [],
+      "src": [
+        "main.land",
+        37
+      ]
+    },
+    {
+      "id": "process:order-to-cash->commerce.shop.api.place-order",
+      "from": "process:order-to-cash",
+      "to": "commerce.shop.api.place-order",
+      "async": false,
+      "tags": [],
+      "derived": "order-to-cash",
+      "src": [
+        "main.land",
+        42
+      ]
+    },
+    {
+      "id": "process:order-to-cash->backoffice",
+      "from": "process:order-to-cash",
+      "to": "backoffice",
+      "async": false,
+      "tags": [],
+      "derived": "order-to-cash",
+      "src": [
+        "main.land",
+        42
+      ]
+    },
+    {
+      "id": "process:order-to-cash->commerce.billing.charge",
+      "from": "process:order-to-cash",
+      "to": "commerce.billing.charge",
+      "async": false,
+      "tags": [],
+      "derived": "order-to-cash",
+      "src": [
+        "main.land",
+        42
+      ]
+    },
+    {
+      "id": "process:order-to-cash->commerce.billing.invoice",
+      "from": "process:order-to-cash",
+      "to": "commerce.billing.invoice",
+      "async": false,
+      "tags": [],
+      "derived": "order-to-cash",
+      "src": [
+        "main.land",
+        42
+      ]
+    },
+    {
+      "id": "process:order-to-cash->wms.ship",
+      "from": "process:order-to-cash",
+      "to": "wms.ship",
+      "async": false,
+      "tags": [],
+      "derived": "order-to-cash",
+      "src": [
+        "main.land",
+        42
+      ]
+    }
+  ],
+  "processes": {
+    "order-to-cash": {
+      "title": "Order to cash",
+      "owner": "payments",
+      "tags": [],
+      "bpmn": {
+        "file": "processes/order-to-cash.bpmn",
+        "processId": "Process_OrderToCash",
+        "found": true
+      },
+      "steps": [
+        {
+          "element": "Task_PlaceOrder",
+          "name": "Place order",
+          "type": "task",
+          "order": 1,
+          "uses": [
+            "commerce.shop.api.place-order"
+          ],
+          "origin": "land"
+        },
+        {
+          "element": "Task_Review",
+          "name": "Review order",
+          "type": "userTask",
+          "order": 2,
+          "uses": [
+            "backoffice"
+          ],
+          "note": "manual check above 1000 EUR",
+          "origin": "land"
+        },
+        {
+          "element": "Task_Charge",
+          "name": "Charge card",
+          "type": "serviceTask",
+          "order": 3,
+          "uses": [
+            "commerce.billing.charge"
+          ],
+          "origin": "job"
+        },
+        {
+          "element": "Task_Invoice",
+          "name": "Create invoice",
+          "type": "serviceTask",
+          "order": 4,
+          "uses": [
+            "commerce.billing.invoice"
+          ],
+          "origin": "job"
+        },
+        {
+          "element": "Task_Ship",
+          "name": "Ship order",
+          "type": "serviceTask",
+          "order": 5,
+          "uses": [
+            "wms.ship"
+          ],
+          "origin": "land"
+        }
+      ],
+      "meta": {},
+      "src": [
+        "main.land",
+        42
+      ]
+    }
+  },
+  "views": {
+    "commerce": {
+      "auto": true,
+      "title": "Commerce",
+      "of": "commerce",
+      "include": [],
+      "exclude": [],
+      "depth": 1,
+      "direction": "down",
+      "elements": [
+        "commerce",
+        "commerce.shop",
+        "commerce.billing",
+        "wms",
+        "psp"
+      ]
+    },
+    "commerce.shop": {
+      "auto": true,
+      "title": "Web shop",
+      "of": "commerce.shop",
+      "include": [],
+      "exclude": [],
+      "depth": 1,
+      "direction": "down",
+      "elements": [
+        "commerce.shop",
+        "commerce.shop.api",
+        "commerce.shop.db",
+        "commerce.shop.events",
+        "wms"
+      ]
+    },
+    "index": {
+      "auto": true,
+      "title": "Acme retail",
+      "include": [],
+      "exclude": [],
+      "depth": 1,
+      "direction": "down",
+      "elements": [
+        "commerce",
+        "wms",
+        "psp",
+        "backoffice"
+      ]
+    },
+    "payments-scope": {
+      "auto": false,
+      "title": "What payments owns",
+      "include": [
+        "owner=payments",
+        "psp"
+      ],
+      "exclude": [
+        "status=retired"
+      ],
+      "depth": 2,
+      "direction": "right",
+      "elements": [
+        "commerce.shop",
+        "commerce.billing",
+        "psp"
+      ]
+    },
+    "process:order-to-cash": {
+      "auto": true,
+      "title": "Order to cash",
+      "include": [],
+      "exclude": [],
+      "depth": 1,
+      "direction": "down",
+      "elements": [
+        "commerce.shop",
+        "commerce.shop.api",
+        "wms",
+        "backoffice"
+      ]
+    }
+  },
+  "diagnostics": []
+}
