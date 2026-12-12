@@ -1,5 +1,24 @@
 # Progress
 
+## 2026-12-12 — landkit S5: edit
+
+`landkit_core::edit::apply(ws, ops, opts)`: all ten ops on the lossless tree, each an "ensure"
+(second apply = `changed: false`), all or nothing, re-analysed per op. Placement by statement
+group (root: landscape, teams, elements, relations, processes, views; block: properties,
+elements, relations/steps), blank line between root groups; new elements go into the parent's
+block (one-line blocks are expanded), else flat dotted after the parent's declaration, else at a
+root with the full name; `--file` creates the file. Relations go into the block of the nearest
+common ancestor, after the last relation with the same source. `set` replaces values in place
+(quoted = bare, no rewrite), `meta.k`, `title`; `unset` drops lines, emptied blocks and `meta`.
+`rename` rewrites declarations, relative and dotted paths, steps, view selectors, `owner:`;
+`move` re-indents the declaration under the new parent and rewrites every path that no longer
+resolves. `remove` → `Referenced` unless `cascade`. Writes adding errors (by code + message) →
+`AddsErrors` unless `force`; `dry_run` returns the diff only. Own unified diff (LCS on the changed
+middle). New text follows `fmt`; CRLF kept. Choices: `disconnect` without a label removes every
+label; pairs inside a chain or `<->` are refused (`Invalid`), list items are dropped; `move` needs
+exactly one declaration; `remove` of an unknown id is a no-op. About 2350 source lines (fmt
+expanded), over the plan's 1500; rename/move were kept in this stream.
+
 ## 2026-12-12 — landkit S2: model
 
 `landkit-core`: `resolve::analyze` (all files → §4 model in three passes: literal FQNs, declarations,
