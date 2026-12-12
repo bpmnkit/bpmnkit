@@ -81,3 +81,6 @@ does it for every `.bpmn` below the root. `landkit link` and `unlink` edit steps
 
 The viewer (`@bpmnkit/landkit-viewer`, in this repository, not published) swaps pre-rendered SVG
 views, lenses and detail panels over the embedded model.
+
+See it running: the [landkit page](/landkit) embeds the viewer export of the "Acme retail" fixture
+(`crates/landkit-core/tests/fixtures/detailed`). A Rust test keeps that file fresh.

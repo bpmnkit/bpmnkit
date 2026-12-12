@@ -3925,7 +3925,7 @@
 		{
 			"id": "guides.landkit.viewer-and-export",
 			"file": "chunks/guides.landkit.viewer-and-export.md",
-			"tokens": 133,
+			"tokens": 169,
 			"tags": [
 				"guides",
 				"landkit",
@@ -3933,7 +3933,8 @@
 				"export"
 			],
 			"entities": [
-				"@bpmnkit/landkit-viewer"
+				"@bpmnkit/landkit-viewer",
+				"crates/landkit-core/tests/fixtures/detailed"
 			]
 		},
 		{

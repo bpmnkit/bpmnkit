@@ -103,3 +103,24 @@ fn export_writes_a_file() {
         .success();
     assert!(std::fs::read_to_string(out).unwrap().contains("lk-data"));
 }
+
+/// The landing page embeds a committed export of the "Acme retail" fixture.
+/// It must track the viewer and the exporter; rewrite it with
+/// `LANDKIT_UPDATE_EXAMPLE=1 cargo test -p landkit --test html landing_example`.
+#[test]
+fn landing_example_is_fresh() {
+    let d = detailed();
+    let fresh = export(d.path());
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/landing/public/landkit/example.html");
+    if std::env::var_os("LANDKIT_UPDATE_EXAMPLE").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &fresh).unwrap();
+        return;
+    }
+    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        committed == fresh,
+        "apps/landing/public/landkit/example.html is stale; run with LANDKIT_UPDATE_EXAMPLE=1"
+    );
+}

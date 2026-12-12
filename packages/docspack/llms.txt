@@ -286,7 +286,7 @@ npx bpmnkit-docs ask "how do I deploy a process"
 - [System landscapes with landkit](.llms/chunks/guides.landkit.md) — 264 tokens
 - [System landscapes with landkit — The CLI](.llms/chunks/guides.landkit.the-cli.md) — 205 tokens
 - [System landscapes with landkit — MCP](.llms/chunks/guides.landkit.mcp.md) — 242 tokens
-- [System landscapes with landkit — Viewer and export](.llms/chunks/guides.landkit.viewer-and-export.md) — 133 tokens
+- [System landscapes with landkit — Viewer and export](.llms/chunks/guides.landkit.viewer-and-export.md) — 169 tokens
 - [Migrate from Camunda 7](.llms/chunks/guides.migrate-from-camunda-7.md) — 224 tokens
 - [Migrate from Camunda 7 — Who this is for](.llms/chunks/guides.migrate-from-camunda-7.who-this-is-for.md) — 578 tokens
 - [Migrate from Camunda 7 — What is converted](.llms/chunks/guides.migrate-from-camunda-7.what-is-converted.md) — 758 tokens

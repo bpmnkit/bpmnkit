@@ -1,5 +1,11 @@
 # Progress
 
+## 2026-12-12 — landkit: landing page with live example
+
+- New `/landkit` page on the landing site (`apps/landing/src/pages/landkit.astro`): what landkit is, a `.land` snippet, the four commands, and the viewer export of the "Acme retail" fixture embedded as an iframe (`public/landkit/example.html`, with an open-full-screen link). Linked from the Tools nav, footer, `llms.txt` and the guide.
+- Drift guard: `landing_example_is_fresh` in `crates/landkit/tests/html.rs` compares the file with a fresh export; `LANDKIT_UPDATE_EXAMPLE=1` rewrites it.
+- Screenshots (Playwright, 2x, no console errors): `doc/landkit/img/landing-light.png`, `landing-dark.png`. The landing site has no dark theme; dark only restyles the embedded viewer.
+
 ## 2026-12-12 — landkit: PR #383 review fixes (round 8)
 
 - Round-8 minors: viewer `details.ts` unused `pid`; `serve` slot is a drop guard (a panicking handler no longer leaks it) and sockets get read/write timeouts; `fmt` errors on a file argument matching no `.land` file; `init` template is clean under `check`; L004 for 3+ unquoted values; `process()` prefers a process over a same-FQN element and `quoted()` escapes `\r`; viewer parent-chain walks are cycle-safe; e2e hostile-title escape test for the SVG sink; injective marker-id slug; unified diff shows final-newline and CRLF changes; unit tests for `place.rs`/`rename.rs`.
