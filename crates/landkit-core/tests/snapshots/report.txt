@@ -628,7 +628,7 @@
       "endLine": 4,
       "endCol": 37,
       "message": "unknown selector key `colour`",
-      "hint": "keys: kind, tag, owner, status, process, external"
+      "hint": "keys: kind, tag, owner, status, process, external, tech"
     }
   ]
 }

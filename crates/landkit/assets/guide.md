@@ -7,7 +7,7 @@ Ask the tool; do not read files. Every command takes `--json`.
 
     landkit summary                  # roots and counts; --depth 2 for more
     landkit describe shop.api        # one element: props, relations, owner
-    landkit find kind=component      # selector (kind tag owner status process external, shop.**) or text
+    landkit find kind=component      # selector (kind tag owner status process external tech, shop.**) or text
     landkit deps shop.api --out      # --in | --out | --both, --depth n
     landkit impact psp               # who breaks if psp breaks (hard = sync, soft = async)
     landkit path shop.web psp        # shortest relation paths

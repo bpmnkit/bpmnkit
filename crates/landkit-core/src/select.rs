@@ -9,7 +9,9 @@ use crate::diag::{Code, Diagnostic};
 use crate::model::{Kind, Model, Status};
 use crate::resolve::nearest;
 
-pub const KEYS: [&str; 6] = ["kind", "tag", "owner", "status", "process", "external"];
+pub const KEYS: [&str; 7] = [
+    "kind", "tag", "owner", "status", "process", "external", "tech",
+];
 
 /// FQNs matched by any item, in model order. The first bad item is the error; its diagnostic
 /// has no position (the caller knows where the item was written).
@@ -57,7 +59,7 @@ fn check(model: &Model, item: &str) -> Result<(), Diagnostic> {
                 }
                 true
             }
-            "tag" | "owner" => true,
+            "tag" | "owner" | "tech" => true,
             _ => {
                 let mut d = err(Code::L502, format!("unknown selector key `{key}`"));
                 d.hint = Some(match nearest(key, KEYS.iter().copied()) {
@@ -90,6 +92,7 @@ fn matches(model: &Model, fqn: &str, e: &crate::model::Element, item: &str) -> b
             "kind" => e.kind.as_str() == val,
             "tag" => e.tags.iter().any(|t| t == val),
             "owner" => e.owner.as_deref() == Some(val),
+            "tech" => e.tech.as_deref() == Some(val),
             "status" => status(val) == Some(e.status),
             "external" => e.external.to_string() == val,
             "process" => model

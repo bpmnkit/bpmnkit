@@ -1,1 +1,145 @@
-//! `serve`: live viewer over std::net and SSE (S11).
+//! `serve`: live viewer over `std::net` and SSE (S11). Binds 127.0.0.1 only; one thread per
+//! connection; a poller compares file mtimes every 300 ms and bumps a version the `/events`
+//! streams watch.
+
+use std::fs;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, SystemTime};
+
+use crate::html::{page, payload, payload_json};
+use crate::load::{analysis, find_files, load};
+
+const POLL: Duration = Duration::from_millis(300);
+
+type Stamp = Vec<(String, Option<SystemTime>, u64)>;
+
+fn stamp(root: &Path) -> Stamp {
+    let mut out = vec![];
+    for ext in [".land", ".bpmn"] {
+        for p in find_files(root, ext).unwrap_or_default() {
+            let m = fs::metadata(root.join(&p)).ok();
+            out.push((
+                p,
+                m.as_ref().and_then(|m| m.modified().ok()),
+                m.map_or(0, |m| m.len()),
+            ));
+        }
+    }
+    out
+}
+
+/// Binds and starts serving in background threads; returns the port (useful with `port` 0).
+pub fn start(root: PathBuf, port: u16) -> io::Result<u16> {
+    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    let port = listener.local_addr()?.port();
+    let version = Arc::new(AtomicU64::new(0));
+    {
+        let (root, version) = (root.clone(), version.clone());
+        thread::spawn(move || {
+            let mut last = stamp(&root);
+            loop {
+                thread::sleep(POLL);
+                let now = stamp(&root);
+                if now != last {
+                    last = now;
+                    version.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        });
+    }
+    thread::spawn(move || {
+        for conn in listener.incoming().flatten() {
+            let (root, version) = (root.clone(), version.clone());
+            thread::spawn(move || {
+                let _ = handle(conn, &root, &version);
+            });
+        }
+    });
+    Ok(port)
+}
+
+/// Blocks forever (until the process is stopped).
+pub fn serve(root: PathBuf, port: u16) -> io::Result<()> {
+    let port = start(root, port)?;
+    eprintln!("landkit: serving http://127.0.0.1:{port}  (Ctrl-C to stop)");
+    loop {
+        thread::park();
+    }
+}
+
+fn respond(s: &mut TcpStream, status: &str, ctype: &str, body: &str) -> io::Result<()> {
+    write!(
+        s,
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )?;
+    s.flush()
+}
+
+fn handle(mut s: TcpStream, root: &Path, version: &AtomicU64) -> io::Result<()> {
+    s.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let mut r = BufReader::new(s.try_clone()?);
+    let mut line = String::new();
+    r.read_line(&mut line)?;
+    // Drain the headers; nothing in them matters here.
+    loop {
+        let mut h = String::new();
+        if r.read_line(&mut h)? == 0 || h == "\r\n" || h == "\n" {
+            break;
+        }
+    }
+    let mut parts = line.split_whitespace();
+    let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let path = target.split(['?', '#']).next().unwrap_or("");
+    if method != "GET" {
+        return respond(&mut s, "405 Method Not Allowed", "text/plain", "GET only\n");
+    }
+    match path {
+        "/" | "/index.html" => match payload_of(root) {
+            Ok(p) => respond(&mut s, "200 OK", "text/html; charset=utf-8", &page(&p)),
+            Err(m) => respond(&mut s, "500 Internal Server Error", "text/plain", &m),
+        },
+        "/data.json" => match payload_of(root) {
+            Ok(p) => respond(&mut s, "200 OK", "application/json", &payload_json(&p)),
+            Err(m) => respond(&mut s, "500 Internal Server Error", "text/plain", &m),
+        },
+        "/events" => events(s, version),
+        "/favicon.ico" => respond(&mut s, "204 No Content", "image/x-icon", ""),
+        _ => respond(&mut s, "404 Not Found", "text/plain", "not found\n"),
+    }
+}
+
+fn payload_of(root: &Path) -> Result<serde_json::Value, String> {
+    let ws = load(root).map_err(|_| format!("no .land file under {}\n", root.display()))?;
+    Ok(payload(&analysis(root, &ws), true))
+}
+
+fn events(mut s: TcpStream, version: &AtomicU64) -> io::Result<()> {
+    s.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n: ok\r\n\r\n",
+    )?;
+    s.flush()?;
+    let mut seen = version.load(Ordering::SeqCst);
+    let mut idle = 0u32;
+    loop {
+        thread::sleep(Duration::from_millis(100));
+        let v = version.load(Ordering::SeqCst);
+        if v != seen {
+            seen = v;
+            idle = 0;
+            write!(s, "event: reload\r\ndata: {v}\r\n\r\n")?;
+        } else {
+            idle += 1;
+            // Heartbeat: also how a closed browser tab ends this thread.
+            if idle.is_multiple_of(150) {
+                write!(s, ": ping\r\n\r\n")?;
+            }
+        }
+        s.flush()?;
+    }
+}

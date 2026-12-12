@@ -109,13 +109,12 @@ pub fn export(ctx: &Ctx, what: Export) -> Res {
                 None => print!("{text}"),
             }
         }
-        Export::Html { .. } => {
-            let _ = ctx;
-            return Err(fail(
-                2,
-                "unsupported",
-                "export html is not available yet (landkit S11)",
-            ));
+        Export::Html { output } => {
+            let page = crate::html::page(&crate::html::payload(&a, false));
+            match output {
+                Some(p) => write(&p, &page)?,
+                None => print!("{page}"),
+            }
         }
     }
     Ok(0)

@@ -1,5 +1,21 @@
 # Progress
 
+## 2026-12-12 — landkit S11: serve, MCP, HTML export
+
+`export html`: one self-contained page (viewer.css tokens+chrome, `VIEW_CSS`, viewer.js, payload in
+`#lk-data`, `<` written `\u003c`, no external URL, byte-stable). `serve`: std-only `TcpListener` on
+127.0.0.1 (`--port 0` = free port), `/`, `/data.json` (both `live: true`, rebuilt per request),
+`/events` SSE `reload` after a 300 ms mtime/size poll of `.land` + `.bpmn`. `mcp`: JSON-RPC over
+stdio, the ten §3 tools, `landkit://guide|schema`. Agent-first: query tools take `max_tokens` (2000)
+and a cursor (`; next: land_x … after=K`), `land_check`/`land_edit` return compact JSON diagnostics
+(check keeps ≤ 50, errors first), failures are `isError` JSON (`unknown` with `suggest`,
+`referenced`, `addsErrors`); `land_edit` is the single idempotent write tool (dry run, force, file).
+Also: selector key `tech` (`find tech=Kafka`; guide, L502 hint and snapshot updated). Tests: Rust
+`html`, `mcp`, `serve`; TS `e2e.test.ts` mounts the Rust-written payload and finds every view;
+`pnpm --filter @bpmnkit/landkit-viewer smoke` (Playwright, not in `test`) clicks, drills, switches
+lens, fails on console errors, writes light/dark screenshots. Choices: `land_view` format `land` =
+node comment lines + edge lines; unknown tool and bad params are JSON-RPC -32602, bad resource -32002.
+
 ## 2026-12-12 — landkit S10: CLI
 
 `landkit` crate: every §3 command except `serve`, `mcp`, `export html` (S11 stubs exit 2 in
