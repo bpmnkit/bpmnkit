@@ -1,0 +1,657 @@
+== tiny
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 2
+  },
+  "diagnostics": [
+    {
+      "code": "L101",
+      "name": "implicit-element",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 1,
+      "endLine": 1,
+      "endCol": 2,
+      "message": "implicit system `A`",
+      "hint": "declare it: `system A \"…\"`"
+    },
+    {
+      "code": "L101",
+      "name": "implicit-element",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 6,
+      "endLine": 1,
+      "endCol": 7,
+      "message": "implicit system `B`",
+      "hint": "declare it: `system B \"…\"`"
+    }
+  ]
+}
+== mid
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": []
+}
+== detailed
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": []
+}
+== L001-unexpected-token.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L001",
+      "name": "unexpected-token",
+      "severity": "error",
+      "file": "main.land",
+      "line": 4,
+      "col": 1,
+      "endLine": 4,
+      "endCol": 2,
+      "message": "unexpected character: `@`"
+    }
+  ]
+}
+== L002-unclosed-block.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L002",
+      "name": "unclosed-block",
+      "severity": "error",
+      "file": "main.land",
+      "line": 2,
+      "col": 1,
+      "endLine": 2,
+      "endCol": 15,
+      "message": "block is never closed, expected `}`"
+    }
+  ]
+}
+== L003-bad-string.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L003",
+      "name": "bad-string",
+      "severity": "error",
+      "file": "main.land",
+      "line": 1,
+      "col": 10,
+      "endLine": 1,
+      "endCol": 16,
+      "message": "strings use double quotes",
+      "fix": {
+        "file": "main.land",
+        "range": [
+          1,
+          10,
+          1,
+          16
+        ],
+        "text": "\"Shop\""
+      }
+    }
+  ]
+}
+== L004-unquoted-value.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L004",
+      "name": "unquoted-value",
+      "severity": "error",
+      "file": "main.land",
+      "line": 3,
+      "col": 9,
+      "endLine": 3,
+      "endCol": 17,
+      "message": "value `Rust, Go` needs quotes",
+      "hint": "a value with a comma must be quoted, or written as a list `[a, b]`",
+      "fix": {
+        "file": "main.land",
+        "range": [
+          3,
+          9,
+          3,
+          17
+        ],
+        "text": "\"Rust, Go\""
+      }
+    }
+  ]
+}
+== L101-implicit-element.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 1
+  },
+  "diagnostics": [
+    {
+      "code": "L101",
+      "name": "implicit-element",
+      "severity": "info",
+      "file": "main.land",
+      "line": 2,
+      "col": 6,
+      "endLine": 2,
+      "endCol": 7,
+      "message": "implicit system `b`",
+      "hint": "declare it: `system b \"…\"`"
+    }
+  ]
+}
+== L102-implicit-near-declared.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L102",
+      "name": "implicit-near-declared",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 9,
+      "endLine": 4,
+      "endCol": 13,
+      "message": "implicit system `pspp` is close to `psp`",
+      "hint": "did you mean `psp`?",
+      "fix": {
+        "file": "main.land",
+        "range": [
+          4,
+          9,
+          4,
+          13
+        ],
+        "text": "psp"
+      }
+    }
+  ]
+}
+== L103-conflicting-redeclaration.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L103",
+      "name": "conflicting-redeclaration",
+      "severity": "error",
+      "file": "main.land",
+      "line": 2,
+      "col": 1,
+      "endLine": 2,
+      "endCol": 6,
+      "message": "`a` is already declared as system at line 1"
+    }
+  ]
+}
+== L104-kind-not-allowed.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L104",
+      "name": "kind-not-allowed",
+      "severity": "error",
+      "file": "main.land",
+      "line": 3,
+      "col": 3,
+      "endLine": 3,
+      "endCol": 8,
+      "message": "system cannot hold group"
+    }
+  ]
+}
+== L110-unknown-property.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L110",
+      "name": "unknown-property",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 2,
+      "col": 16,
+      "endLine": 2,
+      "endCol": 22,
+      "message": "unknown property `colour` on system",
+      "hint": "free keys go into `meta { … }`"
+    }
+  ]
+}
+== L111-bad-value.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L111",
+      "name": "bad-value",
+      "severity": "error",
+      "file": "main.land",
+      "line": 2,
+      "col": 24,
+      "endLine": 2,
+      "endCol": 30,
+      "message": "status is `planned`, `live`, `deprecated` or `retired`, not `sleepy`"
+    }
+  ]
+}
+== L112-duplicate-property.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L112",
+      "name": "duplicate-property",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 3,
+      "endLine": 4,
+      "endCol": 7,
+      "message": "`tech` is set twice; the first wins"
+    }
+  ]
+}
+== L201-unknown-ref.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L201",
+      "name": "unknown-ref",
+      "severity": "error",
+      "file": "main.land",
+      "line": 5,
+      "col": 6,
+      "endLine": 5,
+      "endCol": 14,
+      "message": "unknown element `shop.apo`",
+      "hint": "did you mean `shop.api`?",
+      "fix": {
+        "file": "main.land",
+        "range": [
+          5,
+          6,
+          5,
+          14
+        ],
+        "text": "shop.api"
+      }
+    }
+  ]
+}
+== L202-ambiguous-ref.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L202",
+      "name": "ambiguous-ref",
+      "severity": "error",
+      "file": "main.land",
+      "line": 5,
+      "col": 1,
+      "endLine": 5,
+      "endCol": 4,
+      "message": "`api` is ambiguous",
+      "hint": "write the full name: `shop.api`, `billing.api`"
+    }
+  ]
+}
+== L203-duplicate-relation.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L203",
+      "name": "duplicate-relation",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 1,
+      "endLine": 4,
+      "endCol": 2,
+      "message": "duplicate relation `a -> b`"
+    }
+  ]
+}
+== L204-self-relation.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L204",
+      "name": "self-relation",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 1,
+      "endLine": 4,
+      "endCol": 2,
+      "message": "`a` depends on itself"
+    }
+  ]
+}
+== L205-endpoint-kind.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L205",
+      "name": "endpoint-kind",
+      "severity": "error",
+      "file": "main.land",
+      "line": 5,
+      "col": 6,
+      "endLine": 5,
+      "endCol": 7,
+      "message": "`t` is a team, not an element",
+      "hint": "teams own elements through `owner:`"
+    }
+  ]
+}
+== L210-dependency-cycle.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 1
+  },
+  "diagnostics": [
+    {
+      "code": "L210",
+      "name": "dependency-cycle",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 1,
+      "endLine": 1,
+      "endCol": 7,
+      "message": "dependency cycle: a, b",
+      "hint": "mark one relation `async: true` if it is an event"
+    }
+  ]
+}
+== L301-required-missing.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L301",
+      "name": "required-missing",
+      "severity": "error",
+      "file": "main.land",
+      "line": 3,
+      "col": 1,
+      "endLine": 3,
+      "endCol": 7,
+      "message": "`a` has no `owner`",
+      "hint": "the landscape requires `owner`"
+    }
+  ]
+}
+== L302-unknown-team.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L302",
+      "name": "unknown-team",
+      "severity": "error",
+      "file": "main.land",
+      "line": 2,
+      "col": 23,
+      "endLine": 2,
+      "endCol": 28,
+      "message": "unknown team `ghost`"
+    }
+  ]
+}
+== L303-no-relations.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 1
+  },
+  "diagnostics": [
+    {
+      "code": "L303",
+      "name": "no-relations",
+      "severity": "info",
+      "file": "main.land",
+      "line": 3,
+      "col": 1,
+      "endLine": 3,
+      "endCol": 7,
+      "message": "`c` has no relations"
+    }
+  ]
+}
+== L304-depends-on-retired.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L304",
+      "name": "depends-on-retired",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 3,
+      "col": 1,
+      "endLine": 3,
+      "endCol": 2,
+      "message": "`a` depends on retired `b`"
+    }
+  ]
+}
+== L305-team-owns-nothing.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 1
+  },
+  "diagnostics": [
+    {
+      "code": "L305",
+      "name": "team-owns-nothing",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 1,
+      "endLine": 1,
+      "endCol": 5,
+      "message": "team `t` owns nothing"
+    }
+  ]
+}
+== L501-empty-view.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L501",
+      "name": "empty-view",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 1,
+      "endLine": 4,
+      "endCol": 5,
+      "message": "view `v` selects no element",
+      "hint": "check `include` and `exclude`"
+    }
+  ]
+}
+== L502-unknown-selector-key.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L502",
+      "name": "unknown-selector-key",
+      "severity": "error",
+      "file": "main.land",
+      "line": 4,
+      "col": 27,
+      "endLine": 4,
+      "endCol": 37,
+      "message": "unknown selector key `colour`",
+      "hint": "keys: kind, tag, owner, status, process, external"
+    }
+  ]
+}
+== L503-view-id-clash.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L503",
+      "name": "view-id-clash",
+      "severity": "error",
+      "file": "main.land",
+      "line": 4,
+      "col": 6,
+      "endLine": 4,
+      "endCol": 11,
+      "message": "view id `index` clashes with an automatic view",
+      "hint": "choose another id"
+    }
+  ]
+}
