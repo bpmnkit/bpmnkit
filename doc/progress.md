@@ -1,5 +1,11 @@
 # Progress
 
+## 2026-12-12 — landkit: prior-art research (round 1)
+
+`doc/landkit/01-research.md`: analysis of LikeC4, Structurizr, D2, Mermaid, C4-PlantUML, Backstage,
+ArchiMate, Ilograph, IcePanel, CALM and agent/MCP tooling; Rust layout options; rules for
+LLM-friendly DSLs; takeaways (adopt / avoid / gaps). Research only, no code.
+
 ## 2026-12-09 — Fly appliance: health check during warm-up, build context
 
 First live `deploy.sh` failed: the builder ran `--warm` (minutes on a cold volume) before binding,
