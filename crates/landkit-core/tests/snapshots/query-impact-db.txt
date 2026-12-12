@@ -1,0 +1,5 @@
+# impact commerce.shop.db: 1 element, 1 process, 1 team
+commerce.shop.api -> commerce.shop.db     # hard, owner payments
+process order-to-cash "Order to cash" {}  # step Task_PlaceOrder via commerce.shop.api.place-order
+team payments
+# truncated: 0 more

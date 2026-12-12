@@ -1,0 +1,4 @@
+# deps commerce.shop.events (in, depth 1): 2 relations
+commerce.shop.api -> commerce.shop.events: OrderPlaced  # async
+wms -> commerce.shop.events: consumes                   # async
+# truncated: 0 more
