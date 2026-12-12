@@ -1,0 +1,93 @@
+{
+  "id": "commerce",
+  "title": "Commerce",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "commerce",
+      "kind": "group",
+      "title": "Commerce",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": true,
+      "features": 0,
+      "processes": 1
+    },
+    {
+      "id": "commerce.shop",
+      "parent": "commerce",
+      "kind": "system",
+      "title": "Web shop",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "drill": "commerce.shop",
+      "features": 0,
+      "processes": 1
+    },
+    {
+      "id": "commerce.billing",
+      "parent": "commerce",
+      "kind": "system",
+      "title": "Billing",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 2,
+      "processes": 0
+    },
+    {
+      "id": "wms",
+      "kind": "system",
+      "title": "Warehouse",
+      "owner": "logistics",
+      "status": "deprecated",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 1,
+      "processes": 1
+    },
+    {
+      "id": "psp",
+      "kind": "system",
+      "title": "Payment provider",
+      "owner": "payments",
+      "status": "live",
+      "external": true,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "commerce.billing->psp#charge",
+      "from": "commerce.billing",
+      "to": "psp",
+      "label": "charge",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "commerce.billing->psp#charge"
+      ]
+    },
+    {
+      "id": "wms=>commerce.shop",
+      "from": "wms",
+      "to": "commerce.shop",
+      "label": "consumes",
+      "async": true,
+      "count": 1,
+      "rels": [
+        "wms->commerce.shop.events#consumes"
+      ]
+    }
+  ]
+}

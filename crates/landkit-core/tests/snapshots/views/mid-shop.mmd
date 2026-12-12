@@ -1,0 +1,14 @@
+flowchart TD
+  subgraph shop["Web shop"]
+    shop_web["Storefront<br/>[Next.js]"]
+    shop_api["Shop API<br/>[Rust]"]
+    shop_db[("Orders DB<br/>[Postgres]")]
+  end
+  customer(["Customer"])
+  psp["Payment provider"]
+  shop_web -->|place order| shop_api
+  shop_api --> shop_db
+  customer -->|browses| shop_web
+  shop_api -->|charge card| psp
+  classDef external stroke-dasharray: 4 3
+  class psp external
