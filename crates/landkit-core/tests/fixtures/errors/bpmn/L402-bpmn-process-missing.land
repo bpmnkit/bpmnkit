@@ -1,0 +1,4 @@
+system pay "Pay"
+process p "P" {
+  bpmn: flow.bpmn#Nope
+}
