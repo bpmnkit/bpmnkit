@@ -1878,6 +1878,7 @@ dependencies = [
 name = "landkit-layout"
 version = "0.9.1"
 dependencies = [
+ "bpmnkit-xml",
  "landkit-core",
  "serde",
  "serde_json",

@@ -12,8 +12,10 @@ pub mod css;
 pub mod shapes;
 pub mod svg;
 
+pub use css::VIEW_CSS;
 pub use geometry::{
     leaf_size, EdgePath, LabelBox, Layout, NodeBox, LEAF, NODE_GAP, PAD, RANK_GAP, SYSTEM,
     TITLE_BAND,
 };
-pub use text::{clamp_label, label_size, mono_width, LABEL_MAX_CHARS};
+pub use svg::{layout_json, render_svg, SvgOptions};
+pub use text::{chars_fit, clamp_label, label_size, mono_width, wrap, LABEL_MAX_CHARS};

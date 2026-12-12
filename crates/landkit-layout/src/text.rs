@@ -28,6 +28,67 @@ pub fn label_size(text: &str) -> (i32, i32) {
     (mono_width(chars, LABEL_PX) + 2 * LABEL_PAD_X, LABEL_H)
 }
 
+/// Greedy word wrap into at most `max_lines` lines of at most `max_chars` chars. Words longer
+/// than a line are cut; text that does not fit ends in `…` on the last line.
+pub fn wrap(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
+    if max_chars == 0 || max_lines == 0 {
+        return Vec::new();
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut cur_len = 0usize;
+    let mut truncated = false;
+    'words: for word in text.split_whitespace() {
+        let mut w: Vec<char> = word.chars().collect();
+        loop {
+            let wl = w.len();
+            let need = if cur_len == 0 { wl } else { cur_len + 1 + wl };
+            if need <= max_chars {
+                if cur_len > 0 {
+                    cur.push(' ');
+                    cur_len += 1;
+                }
+                cur.extend(w.iter());
+                cur_len += wl;
+                continue 'words;
+            }
+            if cur_len > 0 {
+                lines.push(std::mem::take(&mut cur));
+                cur_len = 0;
+                if lines.len() == max_lines {
+                    truncated = true;
+                    break 'words;
+                }
+                continue;
+            }
+            // A single word wider than the line: cut it.
+            lines.push(w.drain(..max_chars).collect());
+            if lines.len() == max_lines {
+                truncated = true;
+                break 'words;
+            }
+        }
+    }
+    if !truncated && cur_len > 0 {
+        lines.push(cur);
+    }
+    if truncated {
+        let last = lines.last_mut().expect("at least one line");
+        let mut chars: Vec<char> = last.chars().collect();
+        if chars.len() >= max_chars {
+            chars.truncate(max_chars - 1);
+        }
+        chars.push('…');
+        *last = chars.into_iter().collect();
+    }
+    lines
+}
+
+/// Chars of `px` mono text that fit in `width` px.
+pub fn chars_fit(width: i32, px: i32) -> usize {
+    (width.max(0) * 10 / (px * 6)) as usize
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -39,6 +100,20 @@ mod tests {
         assert_eq!(mono_width(10, 12), 72);
         assert_eq!(mono_width(3, 11), 20); // 19.8
         assert_eq!(mono_width(5, 10), 30);
+    }
+
+    #[test]
+    fn wraps() {
+        assert_eq!(wrap("a b c", 10, 2), vec!["a b c"]);
+        assert_eq!(wrap("aaa bbb ccc", 7, 3), vec!["aaa bbb", "ccc"]);
+        assert_eq!(
+            wrap("aaa bbb ccc ddd eee", 7, 2),
+            vec!["aaa bbb", "ccc dd…"]
+        );
+        assert_eq!(wrap("abcdefghij", 4, 3), vec!["abcd", "efgh", "ij"]);
+        assert_eq!(wrap("abcdefghijklmnop", 4, 2), vec!["abcd", "efg…"]);
+        assert!(wrap("", 5, 2).is_empty());
+        assert_eq!(chars_fit(208, 16), 21);
     }
 
     #[test]
