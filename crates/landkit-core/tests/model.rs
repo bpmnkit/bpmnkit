@@ -279,3 +279,20 @@ fn structural_stops_on_a_parent_cycle() {
     // terminates; the value is arbitrary on a corrupt model
     let _ = m.structural(&a);
 }
+
+#[test]
+fn element_inside_process_team_or_view_is_not_silently_declared_at_root() {
+    for bad in [
+        "process p \"P\" {\n  system x \"X\"\n}\n",
+        "team t {\n  system x \"X\"\n}\n",
+        "system a \"A\"\nview v {\n  system x \"X\"\n}\n",
+    ] {
+        let m = one(bad);
+        assert!(
+            m.diagnostics.iter().any(|d| d.code == Code::L104),
+            "{bad}: {:?}",
+            codes(&m)
+        );
+        assert!(!m.elements.contains_key("x"), "{bad}");
+    }
+}

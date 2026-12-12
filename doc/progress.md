@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-12 — landkit: PR #383 review fixes (round 8)
+
+- Round-8 minors: viewer `details.ts` unused `pid`; `serve` slot is a drop guard (a panicking handler no longer leaks it) and sockets get read/write timeouts; `fmt` errors on a file argument matching no `.land` file; `init` template is clean under `check`; L004 for 3+ unquoted values; `process()` prefers a process over a same-FQN element and `quoted()` escapes `\r`; viewer parent-chain walks are cycle-safe; e2e hostile-title escape test for the SVG sink; injective marker-id slug; unified diff shows final-newline and CRLF changes; unit tests for `place.rs`/`rename.rs`.
+- Leftovers: `explicit()` evaluates include/exclude per item (one bad selector drops only itself) and `a.*.*` is L201; L003 single-quote autofix keeps `\"`; element declared in a process/team/view block is L104 instead of landing at the root; iterative Tarjan; LCS guard on the real table size (flat table); rebind recomputes `.land` steps (stale `landkit:uses` targets dropped, unbound L303s restored); `css.rs` stroke mixes with `--bpmnkit-fg` instead of `black`; `add` reads only `key=value`-shaped first args as props; export file names made unique; bundle records its esbuild version (`esbuild-version.txt`) and the drift test names a version mismatch first; weak tests strengthened (no wall-clock asserts in query tests, layout bound deterministic, `/` key and `bpmn links` confinement assert more). Bundle rebuilt.
+- Already fixed, skipped: `quote()` `\r`, `unset` shared-relation guard, `move_to` CRLF offsets, `init --ai` truncation, `deps --out` help, closed-pipe `print!`, `BpmnRef.found` reset, `scalar()` leading `'`. Not done: implicit element in a group becoming a group child (legal per `contains()`).
+- Tests seen failing first, except: slot guard, export names, `place.rs`/`rename.rs` unit tests (new helpers/coverage), hostile-title test (guard, passes by design), weak-test rewrites.
+
 ## 2026-12-12 — landkit: PR #383 review fixes (round 7)
 
 - Majors: L501 uses the renderer's own `explicit()` (exclude-only/depth-only views no longer warn); MCP `land_edit` creates the first `.land` file in an empty workspace (default `main.land`, confined); `EditOp` has `deny_unknown_fields` (a typo like `target` errors instead of deleting a step); `02-design.md` impact example regenerated from the CLI and pinned by a test.

@@ -151,6 +151,7 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
         }
     }
 
+    let mut fresh: Option<Analysis> = None;
     let ids: Vec<String> = m.processes.keys().cloned().collect();
     for pid in ids {
         let (file, line, bpmn) = {
@@ -165,6 +166,18 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
         let here = at.bpmn(line);
 
         let p = m.processes.get_mut(&pid).unwrap();
+        // A bound step's `uses` holds the merge of `.land`, job and `landkit:uses` targets, so
+        // after an earlier bind it can no longer tell which targets `.land` wrote: take the
+        // declared steps from a fresh analysis, or removed targets would stay and L407 never refire.
+        if bpmn.found {
+            let fresh = fresh.get_or_insert_with(|| landkit_core::resolve::analyze(ws));
+            p.steps = fresh
+                .model
+                .processes
+                .get(&pid)
+                .map(|q| q.steps.clone())
+                .unwrap_or_default();
+        }
         // Only the steps written in `.land`; a rebind recomputes the rest.
         p.steps.retain(|s| s.origin == Origin::Land);
         if let Some(b) = p.bpmn.as_mut() {
@@ -308,6 +321,15 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
         m.processes.get_mut(&pid).unwrap().steps = steps;
     }
     derive(m);
+    // An earlier bind dropped L303 for elements its bindings reached; they may be unrelated
+    // again, so take the unbound L303s back before filtering them anew.
+    if let Some(f) = &fresh {
+        for d in f.model.diagnostics.iter().filter(|d| d.code == Code::L303) {
+            if !m.diagnostics.contains(d) {
+                m.diagnostics.push(d.clone());
+            }
+        }
+    }
     // L303 ran before the bindings: an element only a job/uses binding reaches is related now.
     let related: std::collections::HashSet<String> = landkit_core::check::related(m)
         .into_iter()

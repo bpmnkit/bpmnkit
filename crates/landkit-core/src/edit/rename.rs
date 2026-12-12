@@ -316,3 +316,37 @@ fn key_map(x: &str, key: &str, old: &str, new: &str) -> Option<String> {
     let (k, v) = x.split_once('=')?;
     (k.trim() == key && v.trim() == old).then(|| format!("{key}={new}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{key_map, path_map};
+
+    #[test]
+    fn path_map_rewrites_the_element_and_its_descendants_only() {
+        assert_eq!(
+            path_map("shop", "shop", "x.shop").as_deref(),
+            Some("x.shop")
+        );
+        assert_eq!(
+            path_map("shop.db", "shop", "x.shop").as_deref(),
+            Some("x.shop.db")
+        );
+        assert_eq!(path_map("shop.*", "shop", "y").as_deref(), Some("y.*"));
+        // A shared prefix that is not a path segment boundary is a different element.
+        assert_eq!(path_map("shopping", "shop", "y"), None);
+        assert_eq!(path_map("other", "shop", "y"), None);
+        // `key=value` selectors are handled by `key_map`.
+        assert_eq!(path_map("owner=shop", "shop", "y"), None);
+    }
+
+    #[test]
+    fn key_map_rewrites_matching_selector_values() {
+        assert_eq!(
+            key_map("owner = a", "owner", "a", "b").as_deref(),
+            Some("owner=b")
+        );
+        assert_eq!(key_map("owner=c", "owner", "a", "b"), None);
+        assert_eq!(key_map("team=a", "owner", "a", "b"), None);
+        assert_eq!(key_map("plain", "owner", "a", "b"), None);
+    }
+}

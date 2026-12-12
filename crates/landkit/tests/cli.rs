@@ -412,10 +412,33 @@ fn bpmn_links_refuses_files_outside_the_root() {
     let outside = tempfile::TempDir::new().unwrap();
     let f = outside.path().join("x.bpmn");
     fs::write(&f, "<definitions/>").unwrap();
-    let (c, _, err) = run(d.path(), &["bpmn", "links", f.to_str().unwrap()]);
-    assert_ne!(c, 0, "{err}");
-    let (c, _, _) = run(d.path(), &["bpmn", "links", "../x.bpmn"]);
-    assert_ne!(c, 0);
+    let abs = f.to_str().unwrap();
+    // Each rejected spelling: exit 2, nothing on stdout, and the message names that exact path.
+    for bad in [abs, "../x.bpmn", "sub/../../x.bpmn"] {
+        let (c, out, err) = run(d.path(), &["bpmn", "links", bad]);
+        assert_eq!(c, 2, "{bad}: {err}");
+        assert_eq!(out, "", "{bad}");
+        assert_eq!(
+            err.trim(),
+            format!("error: `{bad}` must be a relative path inside the root"),
+            "{bad}"
+        );
+    }
+    let v = json(d.path(), &["bpmn", "links", "../x.bpmn"]);
+    assert_eq!(v["error"]["kind"], "path", "{v}");
+    assert_eq!(
+        v["error"]["message"],
+        "`../x.bpmn` must be a relative path inside the root"
+    );
+    // A symlink inside the root that leaves it is refused too, and the outside file is intact.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&f, d.path().join("link.bpmn")).unwrap();
+        let (c, out, err) = run(d.path(), &["bpmn", "links", "link.bpmn"]);
+        assert_eq!(c, 2, "{err}");
+        assert_eq!(out, "");
+    }
+    assert_eq!(fs::read_to_string(&f).unwrap(), "<definitions/>");
 }
 
 #[test]
@@ -464,7 +487,7 @@ fn init_and_init_ai_are_idempotent() {
     let d = TempDir::new().unwrap();
     assert_eq!(run(d.path(), &["init"]).0, 0);
     let main = fs::read_to_string(d.path().join("main.land")).unwrap();
-    assert!(main.contains("A -> B"));
+    assert!(main.contains("user -> example"));
     assert_eq!(run(d.path(), &["check"]).0, 0);
     assert_eq!(run(d.path(), &["init", "--ai"]).0, 0);
     let agents = fs::read_to_string(d.path().join("AGENTS.md")).unwrap();
@@ -663,4 +686,52 @@ fn closed_stdout_pipe_is_not_a_panic() {
         assert!(!err.contains("panicked"), "{args:?}: {err}");
         assert_eq!(o.status.code(), Some(0), "{args:?}: {err}");
     }
+}
+
+#[test]
+fn fmt_rejects_a_file_argument_that_matches_nothing() {
+    let d = detailed();
+    for check in [true, false] {
+        let mut args = vec!["fmt"];
+        if check {
+            args.push("--check");
+        }
+        args.push("typo.land");
+        let (c, _, err) = run(d.path(), &args);
+        assert_eq!(c, 2, "{args:?}: {err}");
+        assert!(err.contains("typo.land"), "{err}");
+    }
+    // A real file (with or without `./`) still works.
+    let first = json(d.path(), &["fmt", "--check"]);
+    assert!(first["changed"].is_array());
+    let (c, _, err) = run(d.path(), &["fmt", "--check", "./main.land"]);
+    assert!(c <= 1, "{err}");
+}
+
+#[test]
+fn fresh_init_is_clean_under_check() {
+    let d = TempDir::new().unwrap();
+    assert_eq!(run(d.path(), &["init"]).0, 0);
+    let v = json(d.path(), &["check"]);
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(v["counts"]["error"], 0, "{v}");
+    assert_eq!(v["counts"]["warning"], 0, "{v}");
+    assert_eq!(v["counts"]["info"], 0, "{v}");
+}
+
+#[test]
+fn add_title_containing_equals_is_a_title_not_a_prop() {
+    let d = TempDir::new().unwrap();
+    fs::write(d.path().join("main.land"), "").unwrap();
+    let (c, _, err) = run(d.path(), &["add", "system", "s1", "Rate = high"]);
+    assert_eq!(c, 0, "{err}");
+    let (c, _, err) = run(
+        d.path(),
+        &["add", "system", "s2", "Cost = low", "external=true"],
+    );
+    assert_eq!(c, 0, "{err}");
+    let text = fs::read_to_string(d.path().join("main.land")).unwrap();
+    assert!(text.contains("system s1 \"Rate = high\""), "{text}");
+    assert!(text.contains("system s2 \"Cost = low\""), "{text}");
+    assert!(text.contains("external"), "{text}");
 }

@@ -303,7 +303,7 @@ fn escapes_xml() {
     let s = svg(&g, &l);
     assert!(s.contains("data-id=\"a&quot;&lt;&amp;\""));
     assert!(s.contains("&lt;b&gt; &amp; &quot;q&quot;"));
-    assert!(s.contains("id=\"lk-arrow-v--\""));
+    assert!(s.contains("id=\"lk-arrow-v_22__26_\""));
     parse_xml(&s).expect("well-formed");
 }
 
@@ -431,4 +431,40 @@ fn text_stays_inside_queue_store_and_card() {
         .parse()
         .unwrap();
     assert!(y >= 24 + 20 + 12, "eyebrow y {y}");
+}
+
+#[test]
+fn marker_ids_differ_for_view_ids_that_slug_alike() {
+    // Several views inlined in one HTML document share one id namespace.
+    let marker = |id: &str| {
+        let (mut g, l) = sample();
+        g.id = id.into();
+        let s = svg(&g, &l);
+        let start = s.find("<marker id=\"").expect("marker") + 12;
+        s[start..start + s[start..].find('"').unwrap()].to_string()
+    };
+    let ids = ["a.b", "a-b", "a_b", "a b", "a_2e_b", "é", "è"];
+    let markers: Vec<String> = ids.iter().map(|i| marker(i)).collect();
+    let uniq: std::collections::HashSet<&String> = markers.iter().collect();
+    assert_eq!(uniq.len(), ids.len(), "{markers:?}");
+    for m in &markers {
+        assert!(
+            m.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
+            "{m}"
+        );
+    }
+    assert_eq!(marker("index"), "lk-arrow-index");
+}
+
+#[test]
+fn css_has_no_bare_colour_keywords() {
+    // Brand rule: colours come from `var(--bpmnkit-*, #hex)`, never a keyword like `black`.
+    let css = landkit_layout::VIEW_CSS;
+    for kw in ["black", "white", "red", "blue", "gray", "grey"] {
+        let bare = css
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .any(|w| w == kw);
+        assert!(!bare, "bare `{kw}` in VIEW_CSS");
+    }
 }

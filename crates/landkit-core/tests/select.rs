@@ -71,3 +71,10 @@ fn errors() {
     assert_eq!(bad("kind=widget"), Code::L111);
     assert_eq!(bad("status=sleepy"), Code::L111);
 }
+
+#[test]
+fn double_wildcard_suffix_is_rejected_not_silently_empty() {
+    let m = detailed();
+    let r = select(&m, &["commerce.*.*".to_string()]);
+    assert_eq!(r.unwrap_err().code, Code::L201);
+}

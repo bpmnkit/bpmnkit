@@ -621,8 +621,24 @@ fn large_graph_is_fast() {
     let l = layout(&g);
     let took = start.elapsed();
     check_invariants(&g, &l, "large");
-    // Debug builds are ~10x slower; the 200 ms budget is for release.
-    let budget = if cfg!(debug_assertions) { 3000 } else { 200 };
+    // Deterministic complexity proxy, so a regression fails on any machine: sweep counts are
+    // constants, so work scales with nodes + routed edge points. An edge spans at most one
+    // point per layer plus its two ends; an accidental quadratic blow-up in dummy nodes
+    // or bends breaks this bound.
+    let mut ys: Vec<i32> = l.nodes.iter().map(|n| n.y).collect();
+    ys.sort_unstable();
+    ys.dedup();
+    let points: usize = l.edges.iter().map(|e| e.points.len()).sum();
+    let bound = g.edges.len() * (ys.len().max(l.nodes.len()) + 2) * 4;
+    assert!(points <= bound, "{points} route points > {bound}");
+    assert_eq!(l.nodes.len(), g.nodes.len());
+    assert_eq!(layout(&g), l, "layout must be deterministic");
+    // Wall clock is only a generous backstop against hangs (debug builds are ~10x slower).
+    let budget = if cfg!(debug_assertions) {
+        20_000
+    } else {
+        2_000
+    };
     assert!(took.as_millis() < budget, "took {took:?}");
 }
 

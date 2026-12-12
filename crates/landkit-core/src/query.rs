@@ -67,6 +67,8 @@ fn quoted(s: &str) -> String {
             '"' => o.push_str("\\\""),
             '\\' => o.push_str("\\\\"),
             '\n' => o.push_str("\\n"),
+            // The lexer's only escapes are \n and \r; a raw CR would end the string.
+            '\r' => o.push_str("\\r"),
             c => o.push(c),
         }
     }
@@ -936,7 +938,14 @@ pub fn path(m: &Model, a: &str, b: &str) -> Result<Answer, QueryError> {
 // ---- process ------------------------------------------------------------------------------
 
 pub fn process(m: &Model, id: &str) -> Result<Answer, QueryError> {
-    let pid = match resolve_id(m, id)? {
+    // A process id wins here: resolve_id prefers an element with the same FQN.
+    let direct = id.strip_prefix("process:").unwrap_or(id);
+    let target = if m.processes.contains_key(direct) {
+        Target::Process(direct.to_string())
+    } else {
+        resolve_id(m, id)?
+    };
+    let pid = match target {
         Target::Process(p) => p,
         Target::Element(f) => {
             return Err(QueryError::Unknown {

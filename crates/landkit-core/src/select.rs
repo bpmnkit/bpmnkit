@@ -74,7 +74,11 @@ fn check(model: &Model, item: &str) -> Result<(), Diagnostic> {
         }
         return Ok(());
     }
-    let path = item.trim_end_matches(".**").trim_end_matches(".*");
+    // One suffix only: `a.*.*` matches nothing, so it must name an unknown element, not pass.
+    let path = item
+        .strip_suffix(".**")
+        .or_else(|| item.strip_suffix(".*"))
+        .unwrap_or(item);
     if model.elements.contains_key(path) {
         return Ok(());
     }

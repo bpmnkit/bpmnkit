@@ -238,3 +238,12 @@ fn explicit_view_of_nested_scope_survives_orphaned_descendant() {
     let v = &m.views["v"];
     assert!(v.elements.contains(&"a.b".to_string()));
 }
+
+#[test]
+fn one_bad_selector_item_drops_only_itself() {
+    let m = model_of(
+        "system a \"A\"\nsystem b \"B\"\nsystem c \"C\"\n\
+         view v { include: [a, nope, b]\n exclude: [bogus, c] }\n",
+    );
+    assert_eq!(ids(&g(&m, "v")), ["a", "b"]);
+}

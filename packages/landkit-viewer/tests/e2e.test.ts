@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdtempSync, readFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -18,6 +18,7 @@ const detailed = resolve(repo, "crates/landkit-core/tests/fixtures/detailed")
 
 let html = ""
 let payload: Payload
+let bin = ""
 
 beforeAll(async () => {
 	const out = resolve(mkdtempSync(`${tmpdir()}/lk-e2e-`), "page.html")
@@ -27,11 +28,12 @@ beforeAll(async () => {
 	await run("cargo", ["build", "-q", "-p", "landkit", "--bin", "landkit"], cargo)
 	const meta = await run("cargo", ["metadata", "--no-deps", "--format-version", "1"], cargo)
 	const target = (JSON.parse(meta.stdout) as { target_directory: string }).target_directory
-	await run(
-		resolve(target, "debug", process.platform === "win32" ? "landkit.exe" : "landkit"),
-		["--root", detailed, "export", "html", "-o", out],
-		{ cwd: repo, maxBuffer: 1 << 26, timeout: 60_000 },
-	)
+	bin = resolve(target, "debug", process.platform === "win32" ? "landkit.exe" : "landkit")
+	await run(bin, ["--root", detailed, "export", "html", "-o", out], {
+		cwd: repo,
+		maxBuffer: 1 << 26,
+		timeout: 60_000,
+	})
 	html = readFileSync(out, "utf8")
 	const m = /<script type="application\/json" id="lk-data">([\s\S]*?)<\/script>/.exec(html)
 	payload = JSON.parse(m?.[1] ?? "null") as Payload
@@ -68,5 +70,45 @@ describe("viewer on the Rust-written payload", () => {
 		expect(html).toContain(".lk-node")
 		const shell = html.replace(/<script type="application\/json"[\s\S]*?<\/script>/, "")
 		expect(shell.replaceAll("http://www.w3.org/2000/svg", "")).not.toMatch(/https?:\/\//)
+	})
+})
+
+describe("hostile titles from the real binary", () => {
+	// mount() assigns the payload SVG with innerHTML; Rust is the only escaper, so guard it here.
+	it("never become elements or attributes in the DOM", async () => {
+		const root = mkdtempSync(`${tmpdir()}/lk-xss-`)
+		mkdirSync(root, { recursive: true })
+		const evil1 = "<img src=x onerror=alert(1)>"
+		const evil2 = '"><script>window.__pwned=1</script>'
+		writeFileSync(
+			resolve(root, "main.land"),
+			`landscape "L" {}\nsystem a "${evil1.replaceAll('"', '\\"')}"\nsystem b "${evil2.replaceAll('"', '\\"')}"\na -> b\n`,
+		)
+		const out = resolve(root, "page.html")
+		await run(bin, ["--root", root, "export", "html", "-o", out], {
+			cwd: repo,
+			maxBuffer: 1 << 26,
+			timeout: 60_000,
+		})
+		const m = /<script type="application\/json" id="lk-data">([\s\S]*?)<\/script>/.exec(
+			readFileSync(out, "utf8"),
+		)
+		const p = JSON.parse(m?.[1] ?? "null") as Payload
+		location.hash = ""
+		document.body.innerHTML = '<div id="lk-app"></div>'
+		const host = document.getElementById("lk-app") as HTMLElement
+		const viewer = mount(host, p)
+		viewer.store.set({ view: "index" })
+		expect(host.querySelectorAll("img, script, [onerror]").length).toBe(0)
+		for (const el of host.querySelectorAll("svg *")) {
+			for (const a of el.getAttributeNames())
+				expect(a.startsWith("on"), `${el.tagName} ${a}`).toBe(false)
+		}
+		// The text survives as text, so the titles were escaped rather than dropped.
+		const text = (host.textContent ?? "").replace(/\s+/g, "")
+		expect(text).toContain(evil1.replace(/\s+/g, ""))
+		expect(text).toContain(evil2.replace(/\s+/g, ""))
+		expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined()
+		viewer.destroy()
 	})
 })

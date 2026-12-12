@@ -75,6 +75,25 @@ fn file_name(view: &str, ext: &str) -> String {
     format!("{s}.{ext}")
 }
 
+/// One file name per view id, never repeating (case-insensitively, for case-folding file
+/// systems): sanitizing is lossy, so a later clash gets a `-2`, `-3`… suffix instead of
+/// silently overwriting the earlier view's file.
+fn unique_names<'a>(ids: impl IntoIterator<Item = &'a str>, ext: &str) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    ids.into_iter()
+        .map(|id| {
+            let base = file_name(id, ext);
+            let mut name = base.clone();
+            let mut n = 2;
+            while !seen.insert(name.to_lowercase()) {
+                name = file_name(&format!("{id}-{n}"), ext);
+                n += 1;
+            }
+            name
+        })
+        .collect()
+}
+
 pub fn export(ctx: &Ctx, what: Export) -> Res {
     let (_, a) = ctx.model()?;
     match what {
@@ -98,8 +117,10 @@ pub fn export(ctx: &Ctx, what: Export) -> Res {
                 (Some(v), Some(p)) => write(&p, &svg(&v)?)?,
                 (Some(v), None) => super::put(&svg(&v)?),
                 (None, Some(dir)) => {
-                    for id in a.model.views.keys() {
-                        write(&dir.join(file_name(id, "svg")), &svg(id)?)?;
+                    let ids = a.model.views.keys();
+                    let names = unique_names(ids.clone().map(String::as_str), "svg");
+                    for (id, name) in ids.zip(names) {
+                        write(&dir.join(name), &svg(id)?)?;
                     }
                 }
                 (None, None) => super::put(&svg("index")?),
@@ -121,4 +142,24 @@ pub fn export(ctx: &Ctx, what: Export) -> Res {
         }
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colliding_view_ids_get_distinct_file_names() {
+        let names = unique_names(["a/b", "a-b", "Shop", "shop", "plain"], "svg");
+        assert_eq!(
+            names,
+            [
+                "a-b.svg",
+                "a-b-2.svg",
+                "Shop.svg",
+                "shop-2.svg",
+                "plain.svg"
+            ]
+        );
+    }
 }

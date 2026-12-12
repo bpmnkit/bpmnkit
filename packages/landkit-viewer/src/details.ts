@@ -112,7 +112,7 @@ export function renderDetails(ctx: DetailsCtx): HTMLElement {
 	}
 	if (out.length) root.append(section("Relations out", list(out.map((r) => rel(r, "out")))))
 	if (inn.length) root.append(section("Relations in", list(inn.map((r) => rel(r, "in")))))
-	const procs = Object.entries(p.model.processes).flatMap(([pid, pr]) =>
+	const procs = Object.values(p.model.processes).flatMap((pr) =>
 		pr.steps
 			.filter((s) => s.uses.some((u) => within(u, id)))
 			.map((s) => `${pr.title}: ${s.name ?? s.element}`),

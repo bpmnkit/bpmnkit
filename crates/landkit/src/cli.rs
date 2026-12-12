@@ -128,7 +128,7 @@ pub enum Command {
     Add {
         kind: String,
         id: String,
-        /// Optional title, then `k=v` pairs.
+        /// Optional title, then `k=v` pairs (a first argument shaped `key=value` is a pair, not a title).
         rest: Vec<String>,
         #[command(flatten)]
         w: WriteFlags,

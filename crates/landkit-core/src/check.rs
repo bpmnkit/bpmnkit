@@ -206,38 +206,58 @@ fn cycles(m: &Model, idx: &Index, ws: &Workspace, out: &mut Vec<Diagnostic>) {
             }
         }
     }
-    // Tarjan, started from nodes in model order, so the output never depends on hashing.
-    struct T<'g> {
-        adj: &'g [Vec<usize>],
-        index: Vec<Option<usize>>,
-        low: Vec<usize>,
-        on: Vec<bool>,
-        stack: Vec<usize>,
-        next: usize,
-        sccs: Vec<Vec<usize>>,
+    let sccs = cyclic_sccs(&adj);
+    for scc in sccs {
+        let names: Vec<&str> = scc.iter().map(|&i| ids[i]).collect();
+        let msg = format!("dependency cycle: {}", names.join(", "));
+        let d = diag_at(ws, Code::L210, idx.elem[ids[scc[0]]], msg);
+        out.push(d.with_hint("mark one relation `async: true` if it is an event"));
     }
-    impl T<'_> {
-        fn visit(&mut self, v: usize) {
-            self.index[v] = Some(self.next);
-            self.low[v] = self.next;
-            self.next += 1;
-            self.stack.push(v);
-            self.on[v] = true;
-            for i in 0..self.adj[v].len() {
-                let w = self.adj[v][i];
-                match self.index[w] {
-                    None => {
-                        self.visit(w);
-                        self.low[v] = self.low[v].min(self.low[w]);
-                    }
-                    Some(iw) if self.on[w] => self.low[v] = self.low[v].min(iw),
+}
+
+/// Strongly connected components of size > 1, each sorted. Tarjan, started from nodes in index
+/// order so the output never depends on hashing. Iterative: a chain of 100k elements would
+/// overflow the stack of a recursive walk.
+fn cyclic_sccs(adj: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let n = adj.len();
+    let mut index: Vec<Option<usize>> = vec![None; n];
+    let mut low = vec![0usize; n];
+    let mut on = vec![false; n];
+    let mut stack = vec![];
+    let mut next = 0;
+    let mut sccs = vec![];
+    // (node, next edge to look at)
+    let mut work: Vec<(usize, usize)> = vec![];
+    for root in 0..n {
+        if index[root].is_some() {
+            continue;
+        }
+        work.push((root, 0));
+        while let Some(&mut (v, ref mut ei)) = work.last_mut() {
+            if *ei == 0 && index[v].is_none() {
+                index[v] = Some(next);
+                low[v] = next;
+                next += 1;
+                stack.push(v);
+                on[v] = true;
+            }
+            if let Some(&w) = adj[v].get(*ei) {
+                *ei += 1;
+                match index[w] {
+                    None => work.push((w, 0)),
+                    Some(iw) if on[w] => low[v] = low[v].min(iw),
                     _ => {}
                 }
+                continue;
             }
-            if Some(self.low[v]) == self.index[v] {
+            work.pop();
+            if let Some(&(parent, _)) = work.last() {
+                low[parent] = low[parent].min(low[v]);
+            }
+            if Some(low[v]) == index[v] {
                 let mut scc = vec![];
-                while let Some(w) = self.stack.pop() {
-                    self.on[w] = false;
+                while let Some(w) = stack.pop() {
+                    on[w] = false;
                     scc.push(w);
                     if w == v {
                         break;
@@ -245,30 +265,31 @@ fn cycles(m: &Model, idx: &Index, ws: &Workspace, out: &mut Vec<Diagnostic>) {
                 }
                 if scc.len() > 1 {
                     scc.sort_unstable();
-                    self.sccs.push(scc);
+                    sccs.push(scc);
                 }
             }
         }
     }
-    let n = ids.len();
-    let mut t = T {
-        adj: &adj,
-        index: vec![None; n],
-        low: vec![0; n],
-        on: vec![false; n],
-        stack: vec![],
-        next: 0,
-        sccs: vec![],
-    };
-    for v in 0..n {
-        if t.index[v].is_none() {
-            t.visit(v);
-        }
+    sccs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cyclic_sccs;
+
+    #[test]
+    fn long_chain_does_not_overflow_the_stack() {
+        // One frame per link in a recursive walk; the cycle closes only at the very end.
+        let n = 200_000;
+        let adj: Vec<Vec<usize>> = (0..n).map(|i| vec![(i + 1) % n]).collect();
+        let sccs = cyclic_sccs(&adj);
+        assert_eq!(sccs.len(), 1);
+        assert_eq!(sccs[0].len(), n);
     }
-    for scc in t.sccs {
-        let names: Vec<&str> = scc.iter().map(|&i| ids[i]).collect();
-        let msg = format!("dependency cycle: {}", names.join(", "));
-        let d = diag_at(ws, Code::L210, idx.elem[ids[scc[0]]], msg);
-        out.push(d.with_hint("mark one relation `async: true` if it is an event"));
+
+    #[test]
+    fn finds_separate_cycles_only() {
+        let adj = vec![vec![1], vec![0], vec![3], vec![], vec![4]];
+        assert_eq!(cyclic_sccs(&adj), vec![vec![0, 1]]);
     }
 }

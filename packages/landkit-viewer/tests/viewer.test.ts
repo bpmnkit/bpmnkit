@@ -4,7 +4,7 @@ import { applyLens, impactSet } from "../src/lens.js"
 import { mount } from "../src/mount.js"
 import { search } from "../src/search.js"
 import { formatHash, parseHash } from "../src/url.js"
-import { crumbs } from "../src/views.js"
+import { crumbs, parentView, viewFor } from "../src/views.js"
 import { detailedPayload, fixture, tick } from "./helpers.js"
 
 let host: HTMLElement
@@ -131,13 +131,44 @@ describe("search", () => {
 	it("jumps to the best view and selects", () => {
 		open()
 		const input = host.querySelector(".lkv-search") as HTMLInputElement
-		key(window as unknown as Element, "/")
+		// The listener is on the viewer root: a window-level event never reaches it.
+		key(node("commerce"), "/")
+		expect(document.activeElement).toBe(input)
 		input.value = "orders db"
 		input.dispatchEvent(new Event("input", { bubbles: true }))
 		expect(host.querySelectorAll(".lkv-results li").length).toBeGreaterThan(0)
 		key(input, "Enter")
 		expect(host.querySelector("svg")?.getAttribute("data-view")).toBe("commerce.shop")
 		expect(viewer?.store.get().select).toBe("commerce.shop.db")
+	})
+})
+
+describe("search shortcut", () => {
+	it("'/' focuses the search input, is prevented, and typing then filters", () => {
+		open()
+		document.body.focus()
+		const input = host.querySelector(".lkv-search") as HTMLInputElement
+		expect(document.activeElement).not.toBe(input)
+		const e = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })
+		node("commerce").dispatchEvent(e)
+		expect(e.defaultPrevented).toBe(true)
+		expect(document.activeElement).toBe(input)
+		expect(host.querySelectorAll(".lkv-results li").length).toBe(0)
+		input.value = "warehouse"
+		input.dispatchEvent(new Event("input", { bubbles: true }))
+		const items = [...host.querySelectorAll(".lkv-results li")]
+		expect(items.length).toBeGreaterThan(0)
+		expect(items.length).toBeLessThan(Object.keys(detailedPayload().model.elements).length)
+		expect(items[0]?.textContent).toContain("Warehouse")
+	})
+
+	it("'/' typed inside the search field is left alone", () => {
+		open()
+		const input = host.querySelector(".lkv-search") as HTMLInputElement
+		input.focus()
+		const e = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })
+		input.dispatchEvent(e)
+		expect(e.defaultPrevented).toBe(false)
 	})
 })
 
@@ -384,5 +415,29 @@ describe("live", () => {
 		viewer?.update(next)
 		key(input, "Enter")
 		expect(viewer?.store.get().select).not.toBe("commerce.shop.db")
+	})
+})
+
+describe("cyclic parent chains", () => {
+	// A hostile or corrupt payload must not hang the tab.
+	const cyclic = (): Payload => {
+		const p = detailedPayload()
+		const base = p.model.elements.commerce
+		if (!base) throw new Error("fixture")
+		p.model.elements.cyc_a = { ...base, parent: "cyc_b" }
+		p.model.elements.cyc_b = { ...base, parent: "cyc_a" }
+		return p
+	}
+
+	it("parentView terminates on a 2-cycle", () => {
+		expect(parentView(cyclic(), "cyc_a")).toBe("index")
+	})
+
+	it("viewFor terminates on a 2-cycle", () => {
+		expect(viewFor(cyclic(), "cyc_a", "index")).toBe("index")
+	})
+
+	it("crumbs terminates on a 2-cycle", () => {
+		expect(crumbs(cyclic(), "cyc_a").length).toBeLessThanOrEqual(33)
 	})
 })

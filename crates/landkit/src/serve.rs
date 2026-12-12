@@ -57,15 +57,18 @@ pub fn start(root: PathBuf, port: u16) -> io::Result<u16> {
         for mut conn in listener.incoming().flatten() {
             // One thread per connection (SSE holds its thread), so bound them: past the cap
             // the connection is refused instead of spawning without limit.
-            if live.fetch_add(1, Ordering::SeqCst) >= MAX_CONNS {
-                live.fetch_sub(1, Ordering::SeqCst);
+            // A stalled peer must not pin a thread (and a slot) in a blocked write.
+            let _ = conn.set_write_timeout(Some(WRITE_TIMEOUT));
+            let _ = conn.set_read_timeout(Some(HEAD_DEADLINE));
+            let Some(slot) = Slot::acquire(&live, MAX_CONNS) else {
                 let _ = respond(&mut conn, "503 Service Unavailable", "text/plain", "busy\n");
                 continue;
-            }
-            let (root, version, live) = (root.clone(), version.clone(), live.clone());
+            };
+            let (root, version) = (root.clone(), version.clone());
             thread::spawn(move || {
+                // Moved in so the drop releases the slot even if `handle` panics.
+                let _slot = slot;
                 let _ = handle(conn, &root, &version, port);
-                live.fetch_sub(1, Ordering::SeqCst);
             });
         }
     });
@@ -100,6 +103,29 @@ fn host_ok(host: &str, port: u16) -> bool {
 
 /// Concurrent connections served at once.
 const MAX_CONNS: usize = 64;
+/// Longest a single response write may block on a peer that stopped reading.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// One of the `MAX_CONNS` connection slots; released on drop so a panicking handler cannot
+/// leak it (a leaked slot would turn into permanent 503s after enough panics).
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    fn acquire(live: &Arc<AtomicUsize>, max: usize) -> Option<Slot> {
+        if live.fetch_add(1, Ordering::SeqCst) >= max {
+            live.fetch_sub(1, Ordering::SeqCst);
+            return None;
+        }
+        Some(Slot(live.clone()))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Header lines read before the request is dropped.
 const MAX_HEADERS: usize = 100;
 
@@ -199,5 +225,25 @@ fn events(mut s: TcpStream, version: &AtomicU64) -> io::Result<()> {
             }
         }
         s.flush()?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slot_is_released_when_the_handler_panics() {
+        let live = Arc::new(AtomicUsize::new(0));
+        let slot = Slot::acquire(&live, 1).expect("free slot");
+        assert!(Slot::acquire(&live, 1).is_none(), "cap enforced");
+        assert_eq!(live.load(Ordering::SeqCst), 1);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _slot = slot;
+            panic!("handler boom");
+        }));
+        assert!(r.is_err());
+        assert_eq!(live.load(Ordering::SeqCst), 0, "slot leaked by the panic");
+        assert!(Slot::acquire(&live, 1).is_some());
     }
 }

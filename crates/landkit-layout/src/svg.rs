@@ -37,16 +37,18 @@ fn esc(s: &str) -> String {
     o
 }
 
+/// Injective, so views inlined in one HTML document never share a marker id: `_` only starts
+/// an escape (`_<hex code point>_`), which keeps `a.b`, `a-b` and `a_b` apart.
 fn slug(s: &str) -> String {
-    s.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect()
+    let mut o = String::new();
+    for c in s.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' {
+            o.push(c);
+        } else {
+            o.push_str(&format!("_{:x}_", u32::from(c)));
+        }
+    }
+    o
 }
 
 fn depth(n: &VNode, by_id: &HashMap<&str, &VNode>) -> usize {

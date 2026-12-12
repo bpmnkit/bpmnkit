@@ -424,3 +424,47 @@ fn links_for_a_file_shared_by_two_processes() {
     assert_eq!(c["process"], "c", "{c}");
     assert_eq!(c["tasks"][0]["id"], "T2");
 }
+
+fn uses_bpmn(value: &str) -> String {
+    format!(
+        r#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="x"><bpmn:process id="P1"><bpmn:serviceTask id="T1" name="T1"><bpmn:extensionElements><zeebe:properties><zeebe:property name="landkit:uses" value="{value}" /></zeebe:properties></bpmn:extensionElements></bpmn:serviceTask></bpmn:process></bpmn:definitions>"#
+    )
+}
+
+#[test]
+fn rebind_drops_targets_the_bpmn_no_longer_names() {
+    // `a` is written in `.land`; `b` and `c` only come from `landkit:uses`. Binding again with
+    // `b` and `c` gone from the file must not keep them as if they had been declared.
+    let land = "system a \"A\"\nsystem b \"B\"\nsystem c \"C\"\nprocess p \"P\" {\n  bpmn: j.bpmn#P1\n  step T1 -> a\n}\n";
+    let ws = Workspace::new(vec![SourceFile::new("main.land", land)]);
+    let mut a = analyze(&ws);
+    let first = uses_bpmn("a,b,c");
+    bind(&mut a, &ws, &|p| (p == "j.bpmn").then(|| first.clone()));
+    let uses = |a: &Analysis| a.model.processes["p"].steps[0].uses.clone();
+    assert_eq!(uses(&a), ["a", "b", "c"]);
+    assert!(a.model.diagnostics.iter().any(|d| d.code == Code::L407));
+
+    let second = uses_bpmn("a");
+    bind(&mut a, &ws, &|p| (p == "j.bpmn").then(|| second.clone()));
+    assert_eq!(uses(&a), ["a"], "stale targets kept");
+    assert!(
+        a.model.diagnostics.iter().all(|d| d.code != Code::L407),
+        "{:?}",
+        a.model.diagnostics
+    );
+    let rels: Vec<&str> = a
+        .model
+        .relations
+        .iter()
+        .filter(|r| r.derived.is_some())
+        .map(|r| r.to.as_str())
+        .collect();
+    assert_eq!(rels, ["a"]);
+
+    // The same result as a first bind against the new file.
+    let mut fresh = analyze(&ws);
+    bind(&mut fresh, &ws, &|p| {
+        (p == "j.bpmn").then(|| second.clone())
+    });
+    assert_eq!(a.model.to_json(), fresh.model.to_json());
+}

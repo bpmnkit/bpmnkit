@@ -2,9 +2,13 @@
 // `build()` is pure (no writes) so the drift test can compare it with the checked-in assets.
 import { mkdirSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import { build as esbuild, transform } from "esbuild"
+import { build as esbuild, version as esbuildVersion, transform } from "esbuild"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
+// Sidecar (not a comment in viewer.js, which would change the embedded HTML) so the drift test can
+// tell an esbuild upgrade from a real source change.
+export const VERSION_FILE = `${root}esbuild-version.txt`
+export { esbuildVersion }
 const assets = fileURLToPath(new URL("../../../crates/landkit/assets/", import.meta.url))
 
 export async function build() {
@@ -35,6 +39,7 @@ export async function build() {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const { js, css } = await build()
+	writeFileSync(VERSION_FILE, `${esbuildVersion}\n`)
 	mkdirSync(`${root}dist`, { recursive: true })
 	mkdirSync(assets, { recursive: true })
 	for (const dir of [`${root}dist/`, assets]) {

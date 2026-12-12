@@ -250,6 +250,29 @@ fn l004_has_quote_fix() {
 }
 
 #[test]
+fn l004_three_unquoted_values() {
+    let p = parse(0, "system a \"A\" {\n  tech: Rust, Go, C\n}\n");
+    assert_eq!(p.diagnostics.len(), 1, "{:?}", p.diagnostics);
+    let d = &p.diagnostics[0];
+    assert_eq!(d.code, landkit_core::Code::L004);
+    assert_eq!(d.fix.as_ref().unwrap().text, "\"Rust, Go, C\"");
+}
+
+#[test]
+fn l003_single_quote_fix_keeps_escaped_double_quote() {
+    // Value is `say "hi"`; naively escaping `"` again would leave `\\"` and end the string early.
+    let p = parse(0, "system a 'say \\\"hi\\\"'\n");
+    let d = &p.diagnostics[0];
+    assert_eq!(d.code, landkit_core::Code::L003);
+    assert_eq!(d.fix.as_ref().unwrap().text, "\"say \\\"hi\\\"\"");
+    let p = parse(0, "system a 'a\\\\b \"q\" it\\'s'\n");
+    assert_eq!(
+        p.diagnostics[0].fix.as_ref().unwrap().text,
+        "\"a\\\\b \\\"q\\\" it's\""
+    );
+}
+
+#[test]
 fn error_line_does_not_hide_next_statement() {
     let p = parse(0, "@@ junk here\nsystem a \"A\"\n% oops\na -> b\n");
     assert_eq!(p.diagnostics.len(), 2);

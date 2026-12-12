@@ -330,6 +330,17 @@ impl<'a> P<'a> {
                         Stmt::Ok
                     }
                     (_, Some(T::Colon)) if in_block => self.property(),
+                    // `tech: Rust, Go, C`: with no arrow on the line this is a third bare value,
+                    // not a relation list.
+                    (_, Some(T::Comma | T::Dot))
+                        if l004.is_some()
+                            && !self.text[start..]
+                                .split('\n')
+                                .next()
+                                .is_some_and(|l| l.contains("->")) =>
+                    {
+                        self.stray(in_block, l004)
+                    }
                     (_, Some(T::Arrow | T::BiArrow | T::Comma | T::Dot)) => self.relation(),
                     _ => self.stray(in_block, l004),
                 }
@@ -583,7 +594,7 @@ impl<'a> P<'a> {
             } else {
                 inner
             };
-            let inner = inner.replace("\\'", "'").replace('"', "\\\"");
+            let inner = requote(inner);
             let idx = self.diag(Code::L003, start, end, "strings use double quotes");
             let d = self.diags.remove(idx);
             self.diags.push(d.with_fix(format!("\"{inner}\"")));
@@ -728,4 +739,26 @@ impl<'a> P<'a> {
             self.junk(true, None);
         }
     }
+}
+
+/// Single-quoted body to double-quoted body with the same value: `\'` loses its escape, a bare
+/// `"` gains one, and every other escape pair (including `\"`) is kept as written.
+fn requote(inner: &str) -> String {
+    let mut out = String::with_capacity(inner.len());
+    let mut cs = inner.chars();
+    while let Some(c) = cs.next() {
+        match c {
+            '\\' => match cs.next() {
+                Some('\'') => out.push('\''),
+                Some(n) => {
+                    out.push('\\');
+                    out.push(n);
+                }
+                None => out.push_str("\\\\"),
+            },
+            '"' => out.push_str("\\\""),
+            c => out.push(c),
+        }
+    }
+    out
 }

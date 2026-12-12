@@ -309,7 +309,7 @@ pub type Props = IndexMap<String, serde_json::Value>;   // string, bool, number 
 </svg>
 ```
 
-- One arrowhead `<marker id="lk-arrow-{view id slug}">` per svg in `<defs>`.
+- One arrowhead `<marker id="lk-arrow-{view id slug}">` per svg in `<defs>`; the slug keeps ASCII letters, digits and `-` and writes every other char as `_<hex>_`, so distinct view ids never share a marker id.
 - All colour comes from `VIEW_CSS` on these classes with `var(--bpmnkit-*, <hex>)` (§9 table); no
   `style=` or `fill=` attribute for brand colours. Attribute values are XML-escaped.
 - State classes, set only by the viewer and styled in `VIEW_CSS`: `lk-selected`, `lk-dim`,

@@ -2,8 +2,10 @@
 
 /// `--- a/path` / `+++ b/path` (`/dev/null` for a new file) and its hunks; empty when equal.
 pub fn unified(path: &str, old: Option<&str>, new: &str) -> String {
-    let a: Vec<&str> = old.map(|o| o.lines().collect()).unwrap_or_default();
-    let b: Vec<&str> = new.lines().collect();
+    let a: Vec<&str> = old
+        .map(|o| o.split_inclusive('\n').collect())
+        .unwrap_or_default();
+    let b: Vec<&str> = new.split_inclusive('\n').collect();
     let ops = lines(&a, &b);
     let changed: Vec<usize> = (0..ops.len()).filter(|&i| ops[i].0 != ' ').collect();
     if changed.is_empty() {
@@ -36,12 +38,23 @@ pub fn unified(path: &str, old: Option<&str>, new: &str) -> String {
         ));
         for (c, l) in &ops[s..e] {
             out.push(*c);
-            out.push_str(l);
+            // Lines keep their terminator so newline-only edits (final newline, LF vs CRLF)
+            // are visible; a missing one gets GNU diff's marker.
+            match l.strip_suffix('\n') {
+                Some(body) => out.push_str(body),
+                None => out.push_str(&format!("{l}\n\\ No newline at end of file")),
+            }
             out.push('\n');
         }
         i = j + 1;
     }
     out
+}
+
+/// The LCS table has (n+1)*(m+1) cells, so that is what the guard must bound (n=4M, m=1 is
+/// 8M cells although n*m is small).
+fn too_big(n: usize, m: usize) -> bool {
+    (n + 1).saturating_mul(m + 1) > 4_000_000
 }
 
 fn lines<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(char, &'a str)> {
@@ -54,19 +67,21 @@ fn lines<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(char, &'a str)> {
         .count();
     let (ma, mb) = (&a[p..a.len() - s], &b[p..b.len() - s]);
     let mut out: Vec<(char, &str)> = a[..p].iter().map(|l| (' ', *l)).collect();
-    if ma.len().saturating_mul(mb.len()) > 4_000_000 {
+    if too_big(ma.len(), mb.len()) {
         out.extend(ma.iter().map(|l| ('-', *l)));
         out.extend(mb.iter().map(|l| ('+', *l)));
     } else {
         // LCS lengths of suffixes, then a forward walk.
         let (n, m) = (ma.len(), mb.len());
-        let mut d = vec![vec![0u32; m + 1]; n + 1];
+        // One flat table: per-row Vecs cost a header each, which dominates when m is tiny.
+        let w = m + 1;
+        let mut d = vec![0u32; (n + 1) * w];
         for x in (0..n).rev() {
             for y in (0..m).rev() {
-                d[x][y] = if ma[x] == mb[y] {
-                    d[x + 1][y + 1] + 1
+                d[x * w + y] = if ma[x] == mb[y] {
+                    d[(x + 1) * w + y + 1] + 1
                 } else {
-                    d[x + 1][y].max(d[x][y + 1])
+                    d[(x + 1) * w + y].max(d[x * w + y + 1])
                 };
             }
         }
@@ -76,7 +91,7 @@ fn lines<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(char, &'a str)> {
                 out.push((' ', ma[x]));
                 x += 1;
                 y += 1;
-            } else if y == m || (x < n && d[x + 1][y] >= d[x][y + 1]) {
+            } else if y == m || (x < n && d[(x + 1) * w + y] >= d[x * w + y + 1]) {
                 out.push(('-', ma[x]));
                 x += 1;
             } else {
@@ -91,7 +106,32 @@ fn lines<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(char, &'a str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::unified;
+    use super::{too_big, unified};
+
+    #[test]
+    fn final_newline_changes_show() {
+        assert_eq!(
+            unified("f", Some("a\n"), "a"),
+            "--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-a\n+a\n\\ No newline at end of file\n"
+        );
+        assert_eq!(
+            unified("f", Some("a"), "a\n"),
+            "--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-a\n\\ No newline at end of file\n+a\n"
+        );
+    }
+
+    #[test]
+    fn line_ending_changes_show() {
+        let d = unified("f", Some("a\nb\n"), "a\r\nb\r\n");
+        assert!(d.contains("-a\n-b\n+a\r\n+b\r\n"), "{d:?}");
+    }
+
+    #[test]
+    fn lcs_guard_uses_table_size() {
+        assert!(too_big(4_000_000, 1));
+        assert!(too_big(1, 4_000_000));
+        assert!(!too_big(100, 100));
+    }
 
     #[test]
     fn hunks_with_context() {

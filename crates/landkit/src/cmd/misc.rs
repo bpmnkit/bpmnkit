@@ -27,7 +27,9 @@ const MAIN: &str = r#"# landkit: describe your systems; `landkit guide` explains
 # customer -> shop.web: browses
 # shop.api -> psp: charge card { tech: REST }
 
-A -> B
+actor user "User"
+system example "Example system"
+user -> example: uses
 "#;
 
 const AI_MARK: &str = "## landkit";

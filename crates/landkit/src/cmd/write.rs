@@ -11,6 +11,17 @@ use crate::cli::WriteFlags;
 
 pub fn fmt(ctx: &Ctx, check: bool, only: &[String]) -> Res {
     let ws = ctx.workspace()?;
+    // A typo'd path must not look like "nothing to format" (`fmt --check typo.land` exiting 0).
+    for o in only {
+        let o = o.trim_start_matches("./");
+        if !ws.files.iter().any(|f| f.path == o) {
+            return Err(fail(
+                2,
+                "unknown-file",
+                format!("no .land file `{o}` in the workspace"),
+            ));
+        }
+    }
     let mut changed = vec![];
     let mut staged: Vec<(String, String)> = vec![];
     for f in &ws.files {
@@ -138,9 +149,19 @@ fn edit_fail(e: EditError) -> Fail {
     }
 }
 
+/// `key=value` with a key shaped like a property key. A title such as `Rate = high` merely
+/// contains `=`, so it stays a title.
+fn looks_like_prop(s: &str) -> bool {
+    s.split_once('=').is_some_and(|(k, _)| {
+        !k.is_empty()
+            && k.chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    })
+}
+
 pub fn add(ctx: &Ctx, kind: String, id: String, rest: Vec<String>, w: &WriteFlags) -> Res {
     let (title, pairs) = match rest.split_first() {
-        Some((t, tail)) if !t.contains('=') => (Some(t.clone()), tail.to_vec()),
+        Some((t, tail)) if !looks_like_prop(t) => (Some(t.clone()), tail.to_vec()),
         _ => (None, rest),
     };
     run(

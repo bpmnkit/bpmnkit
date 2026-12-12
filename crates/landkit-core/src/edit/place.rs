@@ -535,3 +535,97 @@ impl Doc<'_> {
         self.roots[file as usize]
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lex::lex;
+    use serde_json::json;
+
+    #[test]
+    fn quote_round_trips_through_the_lexer() {
+        // A raw CR or LF inside a string is an unterminated-string error, so both must be escaped.
+        for s in [
+            "a\rb",
+            "a\nb",
+            "a\tb",
+            "say \"hi\"",
+            "back\\slash",
+            "\r\n\"\\\t",
+        ] {
+            let q = quote(s);
+            let toks = lex(0, &q);
+            assert_eq!(toks.len(), 1, "{q:?}");
+            assert_eq!(toks[0].kind, T::String, "{q:?}");
+            assert_eq!(unquote(&q), s);
+        }
+    }
+
+    #[test]
+    fn scalar_text_quotes_only_when_needed() {
+        assert_eq!(scalar_text("plain value"), "plain value");
+        for s in ["", " pad", "a, b", "a]", "#x", "[x", "a #c", "a\tb", "{x}"] {
+            assert!(scalar_text(s).starts_with('"'), "{s:?}");
+        }
+        // Commas are fine in labels, not in list items.
+        assert_eq!(label_text("a, b"), "a, b");
+        assert_eq!(label_text("a\nb"), "\"a\\nb\"");
+    }
+
+    #[test]
+    fn want_and_render() {
+        assert_eq!(want("k", &json!(true)).unwrap(), Want::One("true".into()));
+        assert_eq!(want("k", &json!(3)).unwrap(), Want::One("3".into()));
+        let l = want("k", &json!(["a", "b c", "d,e"])).unwrap();
+        assert_eq!(render(&l), "[a, b c, \"d,e\"]");
+        assert!(want("k", &json!({"a": 1})).is_err());
+        assert!(want("k", &json!([[1]])).is_err());
+        assert!(want("bad key", &json!("x")).is_err());
+        assert!(want("meta.ok", &json!("x")).is_ok());
+    }
+
+    #[test]
+    fn prop_lines_gather_meta_and_reject_title() {
+        let mut p = Props::new();
+        p.insert("owner".into(), json!("team"));
+        p.insert("meta.a".into(), json!("1"));
+        p.insert("meta.b".into(), json!("x y"));
+        assert_eq!(
+            prop_lines(&p).unwrap(),
+            vec![
+                "owner: team".to_string(),
+                "meta { a: 1, b: x y }".to_string()
+            ]
+        );
+        let mut t = Props::new();
+        t.insert("title".into(), json!("T"));
+        assert!(prop_lines(&t).is_err());
+    }
+
+    #[test]
+    fn cat_orders_root_and_block_statements() {
+        let e = || What::Elem(String::new());
+        assert!(cat(&What::Landscape, true) < cat(&e(), true));
+        assert!(cat(&e(), true) < cat(&What::Relation, true));
+        assert!(cat(&What::Relation, true) < cat(&What::Process(String::new()), true));
+        assert!(cat(&What::Meta, false) < cat(&e(), false));
+        assert!(cat(&e(), false) < cat(&What::Relation, false));
+    }
+
+    #[test]
+    fn line_helpers_handle_crlf_and_indent() {
+        let t = "a\r\n  b\r\nc";
+        assert_eq!(line_start(t, 6), 3);
+        assert_eq!(line_start(t, 1), 0);
+        assert_eq!(eol(t, 0), 1);
+        assert_eq!(eol(t, 3), 6);
+        assert_eq!(eol(t, 8), t.len());
+        assert_eq!(next_line(t, 0), 3);
+        assert_eq!(next_line(t, 8), t.len());
+        assert_eq!(indent_at(t, 6), "  ");
+        assert_eq!(indent_at(t, 0), "");
+        assert_eq!(indented("a\n\nb", "  "), "  a\n\n  b");
+        assert!(blank("a\n  \nb", 2));
+        assert!(!blank("a\nb", 2));
+    }
+}

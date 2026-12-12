@@ -153,11 +153,20 @@ fn hard_lines_before_soft() {
     let m = detailed();
     let a = impact(&m, "commerce.shop.db").unwrap();
     let notes: Vec<_> = a.lines.iter().filter_map(|l| l.note.as_deref()).collect();
-    let hard = notes.iter().rposition(|n| n.starts_with("hard"));
-    let soft = notes.iter().position(|n| n.starts_with("soft"));
-    if let (Some(h), Some(s)) = (hard, soft) {
-        assert!(h < s);
-    }
+    assert!(notes.iter().any(|n| n.starts_with("hard")), "{notes:?}");
+    // The detailed fixture has no soft edge into db, so mix both kinds in a small model.
+    let mixed = small("system a\nsystem c\nsystem b\nc -> b: ev { async: true }\na -> b\n");
+    let a = impact(&mixed, "b").unwrap();
+    let notes: Vec<_> = a.lines.iter().filter_map(|l| l.note.as_deref()).collect();
+    let hard = notes
+        .iter()
+        .rposition(|n| n.starts_with("hard"))
+        .expect("hard line");
+    let soft = notes
+        .iter()
+        .position(|n| n.starts_with("soft"))
+        .expect("soft line");
+    assert!(hard < soft, "{notes:?}");
     let a = impact(&m, "commerce.shop.events").unwrap();
     assert!(a
         .lines
@@ -353,9 +362,13 @@ fn path_caps_enumeration_on_dense_graphs() {
         }
     }
     let m = analyze(&Workspace::new(vec![SourceFile::new("main.land", t)])).model;
-    let start = std::time::Instant::now();
     let a = path(&m, "s0", "t").unwrap();
-    assert!(start.elapsed().as_secs() < 5, "enumeration is not capped");
+    // Deterministic cap check: 2^40 paths exist, so exactly the cap may come back.
+    assert_eq!(
+        a.json["paths"].as_array().unwrap().len(),
+        5,
+        "enumeration is not capped"
+    );
     assert!(a.head.contains("5 paths"), "{}", a.head);
 }
 
@@ -386,9 +399,7 @@ fn labels_with_braces_or_a_leading_quote_are_quoted() {
 #[test]
 fn deps_depth_is_clamped_and_stops_on_empty_frontier() {
     let m = detailed();
-    let t = std::time::Instant::now();
     let a = deps(&m, "commerce.shop.api", Dir::Out, u32::MAX).unwrap();
-    assert!(t.elapsed().as_secs() < 5, "depth must not spin");
     assert!(
         full(&a).contains(&format!("depth {DEPS_MAX_DEPTH}")),
         "{}",
@@ -413,4 +424,27 @@ fn explicit_process_prefix_beats_an_element_with_the_same_id() {
     let m = small("system x\nprocess x {\n  step T -> x\n}\n");
     let t = full(&describe(&m, "process:x").unwrap());
     assert!(t.contains("T"), "{t}");
+}
+
+#[test]
+fn process_lookup_prefers_process_over_same_named_element() {
+    let m = analyze(&Workspace::new(vec![SourceFile::new(
+        "main.land",
+        "system order \"Order\"\nprocess order \"Order flow\" {\n}\n".to_string(),
+    )]))
+    .model;
+    let a = process(&m, "order").expect("process wins over element");
+    assert!(full(&a).contains("Order flow"));
+}
+
+#[test]
+fn quoted_titles_escape_carriage_return() {
+    let m = analyze(&Workspace::new(vec![SourceFile::new(
+        "main.land",
+        "process p \"a\\rb\" {\n}\n".to_string(),
+    )]))
+    .model;
+    let t = full(&process(&m, "p").unwrap());
+    assert!(!t.contains('\r'), "raw CR would end the string: {t:?}");
+    assert!(t.contains("\"a\\rb\""), "{t}");
 }

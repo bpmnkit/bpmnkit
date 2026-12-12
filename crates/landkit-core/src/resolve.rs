@@ -374,6 +374,17 @@ impl<'a> R<'a> {
         let top = matches!(scope, Scope::Root);
         let src = self.src(c.span);
         match c.kind {
+            // Elements nest only in elements; in a process/team/view block they would otherwise
+            // land at the root unnoticed.
+            K::Element if matches!(scope, Scope::Process(_) | Scope::Other) => {
+                let kw = first_token(c, T::Ident).map_or(c.span, |t| t.span);
+                let word = kw_text(kw, src);
+                self.diag(
+                    Code::L104,
+                    kw,
+                    format!("`{word}` elements can only be declared at the top level or inside an element"),
+                );
+            }
             K::Element => self.element(c, scope),
             K::Team | K::Process | K::View | K::Landscape if !top => {
                 let kw = first_token(c, T::Ident).map_or(c.span, |t| t.span);

@@ -8,7 +8,7 @@ pub const VIEW_CSS: &str = r#"
 .lk-node:not(.lk-compound) text{text-anchor:middle}
 .lk-node{cursor:pointer;transition:opacity 150ms}
 .lk-node:focus{outline:none}
-.lk-shape{fill:color-mix(in srgb,var(--lk-card) var(--lk-tone,100%),var(--bpmnkit-surface,#ffffff));stroke:color-mix(in srgb,var(--lk-card) 75%,black);stroke-width:1}
+.lk-shape{fill:color-mix(in srgb,var(--lk-card) var(--lk-tone,100%),var(--bpmnkit-surface,#ffffff));stroke:color-mix(in srgb,var(--lk-card) 75%,var(--bpmnkit-fg,#1a1a2e));stroke-width:1}
 .lk-kind-actor{--lk-card:var(--bpmnkit-teal,#0d9488)}
 .lk-external{--lk-card:color-mix(in srgb,var(--bpmnkit-fg-muted,#6666a0) 55%,var(--bpmnkit-surface,#ffffff));--lk-on:var(--bpmnkit-fg,#1a1a2e)}
 .lk-glyph{fill:none;stroke:var(--lk-on);stroke-width:1.5}
