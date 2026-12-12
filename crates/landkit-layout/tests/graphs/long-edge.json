@@ -1,0 +1,3 @@
+{ "direction": "down",
+  "nodes": [["a", "component"], ["b", "component"], ["c", "component"], ["d", "store"], ["e", "component"]],
+  "edges": [["a", "b"], ["b", "c"], ["c", "d"], ["a", "d", "long way"], ["a", "e"], ["e", "c"]] }

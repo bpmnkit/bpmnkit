@@ -1,0 +1,4 @@
+{ "direction": "down",
+  "nodes": [["g", "group"], ["g.s", "system", "g"], ["g.s.api", "component", "g.s"], ["g.s.db", "store", "g.s"],
+            ["g.t", "system", "g"], ["x", "system"]],
+  "edges": [["g.s.api", "g.s.db"], ["g.s.api", "x", "pays"], ["x", "g.s.db"], ["g.t", "g.s.api"]] }
