@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-12 — landkit S10: CLI
+
+`landkit` crate: every §3 command except `serve`, `mcp`, `export html` (S11 stubs exit 2 in
+`cmd/misc.rs` / `cmd/export.rs`). Global `--root --json --max-tokens`; stdout = result, stderr =
+human diagnostics; `--json` prints one document, errors as `{ "error": { kind, message, … } }`
+(`unknown` carries `suggest`). Write commands print `{ ok, changed, dryRun, files, diff, before,
+after, diagnostics }` (built here: `EditResult`/`EditError` are not `Serialize`); `Referenced` and
+`AddsErrors` exit 1, `Unknown`/`Invalid`/usage/IO exit 2. Reads and exports use the BPMN-bound model
+(`load::analysis`); `export svg -o dir` writes one file per view (`:` → `-`), `layout` always prints
+JSON. `guide` (≈ 3 KB, three `land` examples checked in a test), `schema`, `init [--ai]` idempotent.
+Deviation: `lib.rs` `run()` now delegates to `cmd::dispatch` (S0 file, one hunk).
+
 ## 2026-12-12 — landkit S5: edit
 
 `landkit_core::edit::apply(ws, ops, opts)`: all ten ops on the lossless tree, each an "ensure"
