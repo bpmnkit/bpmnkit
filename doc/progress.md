@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-12 — landkit: renderer and viewer polish
+
+Cards are C4-style: kind, title, tech and description centred, the middle block centred
+vertically; text is inset by shape (queue loses `h/3` per side, store its 20 px cap) and the
+footer is cut with `…`. Smaller fixed sizes (leaf 240×112, system 280×120). The kind label names
+non-live status, `external` and `implicit` (`SYSTEM · DEPRECATED`, `EXTERNAL SYSTEM`), so the
+deprecated border explains itself. Fixed: `.lk-view text` outranked `.lk-title` (every label was
+12 px); the store cap was a hole. Dark theme mixes cards 58 % toward the surface for contrast;
+external nodes under a lens hue get light text. Viewer: fit scales up to 1.25 with a 48 px
+margin, summary counts use singular/plural and wrap whole, process steps put the target on its own
+line, the command row wraps. Layout snapshots re-blessed. Screenshots: `doc/landkit/img/`.
+Not done: edge routing through compounds (layout rewrite).
+
 ## 2026-12-12 — landkit S11: serve, MCP, HTML export
 
 `export html`: one self-contained page (viewer.css tokens+chrome, `VIEW_CSS`, viewer.js, payload in

@@ -2,7 +2,7 @@ use bpmnkit_xml::{parse_xml, XmlElement};
 use landkit_core::model::{Direction, Kind, Status};
 use landkit_core::{VEdge, VNode, ViewGraph};
 use landkit_layout::{
-    layout_json, render_svg, EdgePath, LabelBox, Layout, NodeBox, SvgOptions, VIEW_CSS,
+    layout_json, mono_width, render_svg, EdgePath, LabelBox, Layout, NodeBox, SvgOptions, VIEW_CSS,
 };
 
 fn node(id: &str, kind: Kind, title: &str) -> VNode {
@@ -277,7 +277,8 @@ fn title_and_desc_wrap_with_ellipsis() {
         .split("</text>")
         .next()
         .unwrap();
-    assert_eq!(desc.matches("<tspan").count(), 3);
+    // Cards stay compact: at most two description lines.
+    assert_eq!(desc.matches("<tspan").count(), 2);
     assert!(desc.contains('…'));
     assert!(s.contains(">rust</text>"));
 }
@@ -336,4 +337,94 @@ fn write_standalone_sample() {
     if let Ok(p) = std::env::var("LANDKIT_SVG_OUT") {
         std::fs::write(p, render_svg(&g, &l, &SvgOptions { standalone: true })).unwrap();
     }
+}
+
+fn text_of<'a>(s: &'a str, class: &str) -> &'a str {
+    s.split(&format!("class=\"{class}\""))
+        .nth(1)
+        .unwrap()
+        .split("</text>")
+        .next()
+        .unwrap()
+}
+
+#[test]
+fn eyebrow_names_status_external_and_implicit() {
+    let mut a = node("a", Kind::System, "A");
+    a.status = Status::Deprecated;
+    let mut b = node("b", Kind::System, "B");
+    b.external = true;
+    let mut c = node("c", Kind::Component, "C");
+    c.implicit = true;
+    let g = ViewGraph {
+        id: "v".into(),
+        title: "v".into(),
+        direction: Direction::Down,
+        nodes: vec![a, b, c],
+        edges: vec![],
+    };
+    let l = Layout {
+        width: 900,
+        height: 200,
+        nodes: vec![
+            bx("a", 24, 24, 280, 120),
+            bx("b", 324, 24, 280, 120),
+            bx("c", 624, 24, 240, 112),
+        ],
+        edges: vec![],
+    };
+    let s = svg(&g, &l);
+    let eyebrows: Vec<&str> = s
+        .split("class=\"lk-eyebrow\"")
+        .skip(1)
+        .map(|t| t.split('>').nth(1).unwrap().trim_end_matches("</text"))
+        .collect();
+    assert_eq!(
+        eyebrows,
+        [
+            "SYSTEM · DEPRECATED",
+            "EXTERNAL SYSTEM",
+            "COMPONENT · IMPLICIT"
+        ]
+    );
+}
+
+#[test]
+fn text_stays_inside_queue_store_and_card() {
+    let mut q = node("q", Kind::Queue, "Order events");
+    q.owner = Some("a-very-long-owner-team-name-indeed".into());
+    q.features = 12;
+    q.processes = 3;
+    let g = ViewGraph {
+        id: "v".into(),
+        title: "v".into(),
+        direction: Direction::Down,
+        nodes: vec![q, node("s", Kind::Store, "Orders DB")],
+        edges: vec![],
+    };
+    let l = Layout {
+        width: 600,
+        height: 200,
+        nodes: vec![bx("q", 24, 24, 240, 112), bx("s", 300, 24, 240, 112)],
+        edges: vec![],
+    };
+    let s = svg(&g, &l);
+    // Text is centred; the footer is cut to the queue's straight middle (240 - 2 * 112/3 px).
+    let foot = text_of(&s, "lk-foot");
+    assert!(foot.ends_with('…'), "{foot}");
+    let shown = foot.split('>').nth(1).unwrap().chars().count() as i32;
+    assert!(mono_width(shown as usize, 10) <= 240 - 2 * (112 / 3));
+    assert!(foot.contains("x=\"144\""), "centred: {foot}");
+    // The store's eyebrow sits below its 20 px cap.
+    let store = s.split("data-id=\"s\"").nth(1).unwrap();
+    let y: i32 = text_of(store, "lk-eyebrow")
+        .split("y=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(y >= 24 + 20 + 12, "eyebrow y {y}");
 }

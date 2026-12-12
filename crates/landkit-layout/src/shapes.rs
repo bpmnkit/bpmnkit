@@ -7,11 +7,12 @@ use landkit_core::Kind;
 /// them from the shape.
 pub fn shape(kind: Kind, x: i32, y: i32, w: i32, h: i32) -> String {
     match kind {
+        // The cap is a whole ellipse wound like the body, so non-zero fill keeps it solid.
         Kind::Store => {
             let ry = 10;
             let rx = (w + 1) / 2;
             format!(
-                "<path class=\"lk-shape\" d=\"M{x} {t} A{rx} {ry} 0 0 1 {r} {t} V{b} A{rx} {ry} 0 0 1 {x} {b} Z M{x} {t} A{rx} {ry} 0 0 0 {r} {t}\"/>",
+                "<path class=\"lk-shape\" d=\"M{x} {t} A{rx} {ry} 0 0 1 {r} {t} V{b} A{rx} {ry} 0 0 1 {x} {b} Z M{x} {t} A{rx} {ry} 0 0 1 {r} {t} A{rx} {ry} 0 0 1 {x} {t}\"/>",
                 t = y + ry,
                 r = x + w,
                 b = y + h - ry,

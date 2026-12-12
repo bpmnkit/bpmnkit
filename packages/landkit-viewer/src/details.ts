@@ -28,6 +28,8 @@ function section(title: string, body: Node): HTMLElement {
 	return h("section", {}, h("h3", {}, title), body)
 }
 
+const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
+
 export function commandFor(id: string): string {
 	return `landkit describe ${id}`
 }
@@ -59,8 +61,13 @@ export function renderDetails(ctx: DetailsCtx): HTMLElement {
 			h("h2", {}, m.landscape.title ?? "Landscape"),
 			h(
 				"p",
-				{ class: "lkv-meta" },
-				`${Object.keys(m.elements).length} elements · ${Object.keys(m.processes).length} processes · ${Object.keys(m.teams).length} teams · ${errors} errors`,
+				{ class: "lkv-meta lkv-stats" },
+				...[
+					count(Object.keys(m.elements).length, "element"),
+					count(Object.keys(m.processes).length, "process", "processes"),
+					count(Object.keys(m.teams).length, "team"),
+					count(errors, "error"),
+				].map((t) => h("span", {}, t)),
 			),
 			h("p", { class: "lkv-hint" }, "Select a node to see its details."),
 		)

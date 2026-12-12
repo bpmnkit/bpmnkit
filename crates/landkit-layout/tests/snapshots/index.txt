@@ -1,19 +1,19 @@
 crossings 0
-size 742 1400
-node customer 181 24 240 120
-node commerce 30 240 443 448
-node commerce.shop 161 280 280 140
-node commerce.billing 62 516 280 140
-node psp 24 784 280 140
-node wms 347 1020 280 140
-node events 352 794 240 120
-node warehouse 367 1256 240 120
-edge customer->commerce.shop 301,144 301,280 label 271 182 60 20
-edge commerce.shop->commerce.billing 254,420 202,516 label 191 458 74 20
-edge commerce.billing->psp 155,656 194,688 117,784 label 105 726 103 20
-edge commerce.shop->events 347,420 366,516 366,688 472,784 472,794
-edge events->wms 472,914 472,924 487,1020 label 428 962 103 20
-edge wms->warehouse 487,1160 487,1256
-edge wms->wms 627,1066 651,1066 651,1113 627,1113 label 651 1079 67 20
-edge commerce->commerce.shop 301,240 301,280
-edge psp->commerce.billing 210,784 210,688 248,656
+size 742 1304
+node customer 181 24 240 112
+node commerce 30 232 443 408
+node commerce.shop 161 272 280 120
+node commerce.billing 62 488 280 120
+node psp 24 736 280 120
+node wms 347 952 280 120
+node events 352 740 240 112
+node warehouse 367 1168 240 112
+edge customer->commerce.shop 301,136 301,272 label 271 174 60 20
+edge commerce.shop->commerce.billing 254,392 202,488 label 191 430 74 20
+edge commerce.billing->psp 155,608 194,640 117,736 label 105 678 103 20
+edge commerce.shop->events 347,392 366,488 366,640 472,736 472,740
+edge events->wms 472,852 472,856 487,952 label 428 894 103 20
+edge wms->warehouse 487,1072 487,1168
+edge wms->wms 627,992 651,992 651,1032 627,1032 label 651 1002 67 20
+edge commerce->commerce.shop 301,232 301,272
+edge psp->commerce.billing 210,736 210,640 248,608

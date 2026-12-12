@@ -37,8 +37,8 @@ pub struct LabelBox {
     pub h: i32,
 }
 
-pub const LEAF: (i32, i32) = (240, 120);
-pub const SYSTEM: (i32, i32) = (280, 140);
+pub const LEAF: (i32, i32) = (240, 112);
+pub const SYSTEM: (i32, i32) = (280, 120);
 pub const PAD: i32 = 32;
 pub const TITLE_BAND: i32 = 40;
 pub const RANK_GAP: i32 = 96;
@@ -59,10 +59,10 @@ mod tests {
 
     #[test]
     fn leaf_sizes() {
-        assert_eq!(leaf_size(Kind::System), (280, 140));
-        assert_eq!(leaf_size(Kind::Group), (280, 140));
+        assert_eq!(leaf_size(Kind::System), (280, 120));
+        assert_eq!(leaf_size(Kind::Group), (280, 120));
         for k in [Kind::Component, Kind::Store, Kind::Queue, Kind::Actor] {
-            assert_eq!(leaf_size(k), (240, 120));
+            assert_eq!(leaf_size(k), (240, 112));
         }
     }
 }
