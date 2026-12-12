@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-12 — landkit S4: queries
+
+`landkit-core`: `query::{summary, describe, find, deps, impact, path, process, impact_set}` and
+`answer::{Answer, Line, render}`. Every line is valid `.land` (declarations, relations, comments;
+`process id {}` / `team id` stand in for blocks). `render` cuts to bytes/4, always prints one line,
+reserves the trailer, cursor = key of the last printed line. Choices: ids accept FQN, `process:<id>`,
+process id or a unique path suffix; declared steps count as `process:<id> -> target` edges when `bind`
+has not derived them; impact = reverse closure (hard over sync edges, soft = rest), edges into
+descendants count, teams = owners of target and dependents (not processes); `path` is forward only,
+up to 5 shortest. Snapshots are plain `tests/snapshots/query-*.txt` (`UPDATE_SNAPSHOTS=1`), not insta:
+no dev-dependency added to the shared `Cargo.toml`.
+
 ## 2026-12-12 — landkit S2: model
 
 `landkit-core`: `resolve::analyze` (all files → §4 model in three passes: literal FQNs, declarations,

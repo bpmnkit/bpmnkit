@@ -1,0 +1,7 @@
+# process order-to-cash: 3 steps, 0 unlinked
+process order-to-cash "Order to cash" {                 # owner payments, processes/order-to-cash.b…
+  step Task_PlaceOrder -> commerce.shop.api.place-order  # land
+  step Task_Review -> backoffice: manual check above 1000 EUR  # land
+  step Task_Ship -> wms.ship                            # land
+}
+# truncated: 0 more
