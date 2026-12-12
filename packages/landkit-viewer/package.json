@@ -12,7 +12,7 @@
 		}
 	},
 	"scripts": {
-		"build": "tsc",
+		"build": "tsc && node scripts/build.mjs",
 		"typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
 		"check": "biome check .",
 		"test": "vitest run"

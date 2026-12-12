@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-12 — landkit S9: viewer
+
+`@bpmnkit/landkit-viewer`: `mount(el, payload)` over the §2.7 payload, no framework, one plain store.
+Swaps view SVGs and toggles state classes only; click focus/dim, drill (dblclick/Enter, history),
+breadcrumb, Esc up, URL state, search (id > title > tag > tech), lenses (owner, status, tag, process
+step walk, impact = TS mirror of `impact_set`, equal to `lens-cases.json`), details panel with copyable
+`landkit describe`, arrow-key edge walk, live reload over SSE. Own pan/zoom (`pan.ts`): the canvas
+`ViewportController` needs an SVG-internal `<g>`. `scripts/build.mjs` writes `viewer.js` (24 KB) and
+`viewer.css` (tokens + chrome) to `crates/landkit/assets/`; a test fails on drift. Chrome CSS adds a
+dark scope for `--bpmnkit-ds-*` (the ui tokens define none).
+
 ## 2026-12-12 — landkit S8: SVG renderer
 
 `landkit-layout`: `render_svg` (plan §2.7 DOM, byte-stable, integers only, `standalone` adds xmlns +
