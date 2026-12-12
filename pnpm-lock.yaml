@@ -858,9 +858,6 @@ importers:
 
   packages/landkit-viewer:
     dependencies:
-      '@bpmnkit/canvas':
-        specifier: workspace:^
-        version: link:../canvas
       '@bpmnkit/ui':
         specifier: workspace:^
         version: link:../ui

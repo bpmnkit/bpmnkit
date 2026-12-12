@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-12 — landkit v1: docs, agent-first help, cleanup (S12)
+
+User guide (`guides/landkit.md`: DSL, CLI, MCP setup, BPMN links, viewer), `doc/features.md`, `doc/roadmap.md` (v1 ticked, v1.x open), README paragraph, docspack rebuilt (`npx bpmnkit-docs ask "landkit impact"` hits it). Every `landkit` subcommand and argument now has help text (test `every_subcommand_has_help_text`). `views::visible` takes the view id instead of finding it by pointer. `@bpmnkit/landkit-viewer` lost its unused `@bpmnkit/canvas` dependency; it stays private, so no published-package steps.
+
 ## 2026-12-12 — landkit S11: serve, MCP, HTML export
 
 `export html`: one self-contained page (viewer.css tokens+chrome, `VIEW_CSS`, viewer.js, payload in
