@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ImpactCase, Payload } from "../src/contract.js"
+import { applyLens, impactSet } from "../src/lens.js"
+import { mount } from "../src/mount.js"
+import { search } from "../src/search.js"
+import { formatHash, parseHash } from "../src/url.js"
+import { crumbs } from "../src/views.js"
+import { detailedPayload, fixture, tick } from "./helpers.js"
+
+let host: HTMLElement
+let viewer: ReturnType<typeof mount> | undefined
+beforeEach(() => {
+	location.hash = ""
+	document.body.innerHTML = '<div id="lk-app"></div>'
+	host = document.getElementById("lk-app") as HTMLElement
+})
+afterEach(() => {
+	viewer?.destroy()
+	viewer = undefined
+	vi.unstubAllGlobals()
+})
+
+const node = (id: string): Element => host.querySelector(`.lk-node[data-id="${id}"]`) as Element
+const click = (el: Element): void =>
+	void el.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+const key = (el: Element | Window, k: string, init: KeyboardEventInit = {}): void =>
+	void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...init }))
+const up = (): void => key(host.querySelector(".lk-node") as Element, "Escape")
+const open = (p: Payload = detailedPayload()): void => {
+	viewer = mount(host, p)
+}
+
+describe("mount and select", () => {
+	it("renders the index view from the sample payload", () => {
+		open(fixture<Payload>("sample-payload.json"))
+		expect(host.querySelector("svg.lk-view")?.getAttribute("data-view")).toBe("index")
+		expect(host.querySelectorAll(".lk-node").length).toBe(3)
+	})
+
+	it("click selects and dims unrelated nodes and edges", () => {
+		open()
+		click(node("psp"))
+		expect(node("psp").classList.contains("lk-selected")).toBe(true)
+		expect(node("commerce").classList.contains("lk-dim")).toBe(false)
+		expect(node("wms").classList.contains("lk-dim")).toBe(true)
+		expect(
+			host.querySelector('.lk-edge[data-id="wms=>commerce"]')?.classList.contains("lk-dim"),
+		).toBe(true)
+		expect(
+			host.querySelector('.lk-edge[data-id="commerce=>psp"]')?.classList.contains("lk-dim"),
+		).toBe(false)
+		click(host.querySelector(".lkv-canvas") as Element)
+		expect(host.querySelectorAll(".lk-dim").length).toBe(0)
+	})
+
+	it("hovering an edge highlights it and both ends", () => {
+		open()
+		host
+			.querySelector(".lk-edge-line")
+			?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }))
+		expect(host.querySelectorAll(".lk-hover").length).toBe(3)
+	})
+})
+
+describe("navigation", () => {
+	it("double-click and Enter drill, push history, breadcrumb, Esc goes up", () => {
+		open()
+		const before = history.length
+		node("commerce").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))
+		expect(host.querySelector("svg")?.getAttribute("data-view")).toBe("commerce")
+		expect(location.hash).toBe("#view=commerce")
+		expect(history.length).toBe(before + 1)
+		key(node("commerce.shop"), "Enter")
+		expect(host.querySelector("svg")?.getAttribute("data-view")).toBe("commerce.shop")
+		const labels = [...host.querySelectorAll(".lkv-crumbs button")].map((b) =>
+			b.getAttribute("data-view"),
+		)
+		expect(labels).toEqual(["index", "commerce", "commerce.shop"])
+		up()
+		expect(host.querySelector("svg")?.getAttribute("data-view")).toBe("commerce")
+		up()
+		expect(host.querySelector("svg")?.getAttribute("data-view")).toBe("index")
+	})
+
+	it("Enter on a node without drill selects it", () => {
+		open()
+		key(node("psp"), "Enter")
+		expect(viewer?.store.get().select).toBe("psp")
+	})
+
+	it("breadcrumb click navigates", () => {
+		open()
+		node("commerce").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))
+		;(host.querySelector('.lkv-crumbs [data-view="index"]') as HTMLElement).click()
+		expect(host.querySelector("svg")?.getAttribute("data-view")).toBe("index")
+	})
+
+	it("crumbs chain follows element ancestry", () => {
+		expect(crumbs(detailedPayload(), "commerce.shop").map((c) => c.id)).toEqual([
+			"index",
+			"commerce",
+			"commerce.shop",
+		])
+	})
+
+	it("URL round-trip: view, select, lens", () => {
+		const s = { view: "commerce.shop", select: "commerce.shop.db", lens: "tag:pci" } as const
+		expect(parseHash(formatHash(s))).toEqual(s)
+		expect(parseHash("#lens=bogus&view=x")).toEqual({ view: "x" })
+		location.hash = formatHash({ view: "commerce", select: "psp", lens: "owner" })
+		open()
+		expect(viewer?.store.get()).toMatchObject({ view: "commerce", select: "psp", lens: "owner" })
+		click(node("commerce.billing"))
+		expect(location.hash).toBe("#view=commerce&select=commerce.billing&lens=owner")
+	})
+})
+
+describe("search", () => {
+	it("ranks id > title > tag > tech", () => {
+		const m = detailedPayload().model
+		const r = search(m, "shop")
+		expect(r[0]?.id).toBe("commerce.shop")
+		expect(r.map((x) => x.rank)).toEqual([...r.map((x) => x.rank)].sort())
+		expect(search(m, "rust")[0]?.id).toBe("commerce.shop.api") // tech
+		expect(search(m, "pci")[0]?.id).toBe("commerce.shop") // tag
+		const byTitle = search(m, "warehouse")
+		expect(byTitle[0]).toMatchObject({ id: "wms", rank: 1 })
+		expect(search(m, "")).toEqual([])
+	})
+
+	it("jumps to the best view and selects", () => {
+		open()
+		const input = host.querySelector(".lkv-search") as HTMLInputElement
+		key(window as unknown as Element, "/")
+		input.value = "orders db"
+		input.dispatchEvent(new Event("input", { bubbles: true }))
+		expect(host.querySelectorAll(".lkv-results li").length).toBeGreaterThan(0)
+		key(input, "Enter")
+		expect(host.querySelector("svg")?.getAttribute("data-view")).toBe("commerce.shop")
+		expect(viewer?.store.get().select).toBe("commerce.shop.db")
+	})
+})
+
+describe("lenses", () => {
+	const classesOf = (lens: string, select?: string, step = 0): Map<string, string[]> =>
+		applyLens(detailedPayload(), "index", lens as never, select, step).classes
+
+	it("owner lens: one hue per team", () => {
+		const c = classesOf("owner")
+		expect(c.get("wms")).toEqual(["lk-lens-hue-0"]) // logistics sorts first
+		expect(c.get("psp")).toEqual(["lk-lens-hue-1"])
+		expect(c.has("backoffice")).toBe(false)
+	})
+
+	it("status lens dims live nodes", () => {
+		const r = applyLens(detailedPayload(), "index", "status", undefined, 0)
+		expect([...(r.dim ?? [])].sort()).toEqual(["backoffice", "commerce", "psp"])
+	})
+
+	it("tag lens lights the tag's nodes through collapsed ancestors", () => {
+		const r = applyLens(detailedPayload(), "index", "tag:pci", undefined, 0)
+		expect(r.classes.get("commerce")).toEqual(["lk-lens-hard"])
+		expect(r.dim && [...r.dim].sort()).toEqual(["backoffice", "psp", "wms"])
+	})
+
+	it("impact lens marks hard and soft", () => {
+		const r = applyLens(detailedPayload(), "index", "impact", "psp", 0)
+		expect(r.classes.get("psp")).toEqual(["lk-selected"])
+		expect(r.classes.get("commerce")).toEqual(["lk-lens-hard"])
+		const events = applyLens(
+			detailedPayload(),
+			"commerce.shop",
+			"impact",
+			"commerce.shop.events",
+			0,
+		)
+		expect(events.classes.get("commerce.shop.events")).toEqual(["lk-selected"])
+	})
+
+	it("impact lens equals every lens-cases.json case", () => {
+		const model = detailedPayload().model
+		for (const c of fixture<ImpactCase[]>("lens-cases.json")) {
+			expect(impactSet(model, c.impact), c.impact).toEqual(c)
+		}
+	})
+
+	it("process lens: touched nodes lit, arrow keys walk the steps", () => {
+		open()
+		viewer?.store.set({ lens: "process:order-to-cash" })
+		expect(node("commerce").classList.contains("lk-lens-step")).toBe(true)
+		expect(node("wms").classList.contains("lk-lens-step")).toBe(true)
+		expect(node("psp").classList.contains("lk-dim")).toBe(true)
+		key(node("commerce"), "ArrowRight")
+		expect(viewer?.store.get().step).toBe(1)
+		expect(node("backoffice").classList.contains("lk-selected")).toBe(true)
+		key(node("commerce"), "ArrowLeft")
+		key(node("commerce"), "ArrowLeft")
+		expect(viewer?.store.get().step).toBe(0)
+		const cur = host.querySelector('.lkv-steps [aria-current="step"]')
+		expect(cur?.textContent).toBe("Task_PlaceOrder")
+	})
+})
+
+describe("details and keys", () => {
+	it("panel has headings, relations and the copyable command", () => {
+		open()
+		document.body.focus()
+		click(node("commerce"))
+		const panel = host.querySelector(".lkv-details") as HTMLElement
+		expect(panel.querySelector("h2")?.textContent).toBe("Commerce")
+		expect(panel.querySelectorAll("h3").length).toBeGreaterThan(0)
+		expect(panel.textContent).toContain("landkit describe commerce")
+		const writeText = vi.fn(() => Promise.resolve())
+		vi.stubGlobal("navigator", { clipboard: { writeText } })
+		;(panel.querySelector("[data-copy]") as HTMLElement).click()
+		expect(writeText).toHaveBeenCalledWith("landkit describe commerce")
+	})
+
+	it("shop details list features, processes and source", () => {
+		open()
+		viewer?.store.set({ select: "commerce.shop.api" })
+		const t = host.querySelector(".lkv-details")?.textContent ?? ""
+		expect(t).toContain("Place order")
+		expect(t).toContain("Order to cash: Task_PlaceOrder")
+		expect(t).toMatch(/main\.land:\d+/)
+		expect(t).toContain("Relations out")
+	})
+
+	it("arrow keys move along edges and back", () => {
+		open()
+		click(node("wms"))
+		key(node("wms"), "ArrowRight")
+		expect(viewer?.store.get().select).toBe("commerce")
+		key(node("commerce"), "ArrowRight")
+		expect(viewer?.store.get().select).toBe("psp")
+		key(node("psp"), "ArrowLeft")
+		expect(viewer?.store.get().select).toBe("commerce")
+	})
+
+	it("Esc clears the selection before going up", () => {
+		open()
+		click(node("commerce"))
+		up()
+		expect(viewer?.store.get().select).toBeUndefined()
+	})
+
+	it("a11y: nodes focusable, aside labelled", () => {
+		open()
+		for (const n of host.querySelectorAll(".lk-node")) expect(n.getAttribute("tabindex")).toBe("0")
+		expect(host.querySelector("aside")?.getAttribute("aria-label")).toBe("Details")
+		expect(host.querySelector("nav")?.getAttribute("aria-label")).toBe("Breadcrumb")
+	})
+})
+
+describe("live", () => {
+	it("refetches on reload and keeps state", async () => {
+		const listeners: Record<string, () => void> = {}
+		class FakeEs {
+			constructor(public url: string) {}
+			addEventListener(t: string, f: () => void): void {
+				listeners[t] = f
+			}
+			close(): void {}
+		}
+		vi.stubGlobal("EventSource", FakeEs)
+		const next = detailedPayload(true)
+		const psp = next.model.elements.psp
+		if (psp) psp.title = "PSP renamed"
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(() => Promise.resolve({ json: () => Promise.resolve(next) })),
+		)
+		open(detailedPayload(true))
+		click(node("psp"))
+		listeners.reload?.()
+		await tick()
+		await tick()
+		expect(fetch).toHaveBeenCalledWith("/data.json")
+		expect(viewer?.store.get().select).toBe("psp")
+		expect(host.querySelector(".lkv-details h2")?.textContent).toBe("PSP renamed")
+	})
+})
