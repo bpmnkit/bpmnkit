@@ -1,0 +1,5 @@
+system shop "Shop" { component api "API" }
+system billing "Billing" { component api "API" }
+shop.api -> billing.api
+billing -> shop
+api -> shop

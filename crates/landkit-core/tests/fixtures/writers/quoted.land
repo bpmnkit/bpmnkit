@@ -1,0 +1,57 @@
+# writer variant: every scalar value double-quoted
+landscape "Acme retail" {
+  strict: "true"
+  require: ["owner"]
+}
+
+team payments "Payments" { contact: "#payments" }
+team logistics "Logistics"
+
+group commerce "Commerce" {
+  system shop "Web shop" {
+    owner: "payments"
+    tags: ["pci"]
+    repo: "https://github.com/acme/shop"
+    component api "Shop API" {
+      tech: "Rust"
+      feature place-order "Place order"
+      feature refund "Refund order" { status: "planned" }
+    }
+    store db "Orders DB" { tech: "Postgres" }
+    queue events "Order events" { tech: "Kafka" }
+    api -> db
+    api -> events: "OrderPlaced" { async: "true" }
+  }
+  system billing "Billing" {
+    owner: "payments"
+    feature charge "Charge card" { job: "charge-card" }
+    feature invoice "Create invoice" { job: ["create-invoice", "send-invoice"] }
+    -> psp: "charge" { tech: "REST" }
+  }
+}
+
+system wms "Warehouse" {
+  owner: "logistics"
+  status: "deprecated"
+  meta { replaced-by: "wms2", sunset: "2027-06" }
+  feature ship "Create shipment"
+  -> commerce.shop.events: "consumes" { async: "true" }
+}
+system psp "Payment provider" { external: "true", owner: "payments" }
+actor backoffice "Back office"
+
+process order-to-cash "Order to cash" {
+  bpmn: "processes/order-to-cash.bpmn#Process_OrderToCash"
+  owner: "payments"
+  step Task_PlaceOrder -> commerce.shop.api.place-order
+  step Task_Review -> backoffice: "manual check above 1000 EUR"
+  step Task_Ship -> wms.ship
+  # Task_Charge and Task_Invoice bind through their job types (billing.charge, billing.invoice)
+}
+
+view payments-scope "What payments owns" {
+  include: ["owner=payments", "psp"]
+  exclude: ["status=retired"]
+  depth: "2"
+  direction: "right"
+}

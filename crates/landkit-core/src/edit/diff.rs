@@ -1,0 +1,1 @@
+//! Unified diff (S5).

@@ -1,0 +1,4 @@
+system shop "Shop"
+system psp "PSP"
+shop -> psp
+shop -> pspp

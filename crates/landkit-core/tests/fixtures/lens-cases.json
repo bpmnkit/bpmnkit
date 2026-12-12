@@ -1,0 +1,66 @@
+[
+  {
+    "impact": "psp",
+    "hard": [
+      "commerce.billing"
+    ],
+    "soft": [],
+    "processes": [],
+    "teams": [
+      "payments"
+    ]
+  },
+  {
+    "impact": "commerce.shop.db",
+    "hard": [
+      "commerce.shop.api"
+    ],
+    "soft": [],
+    "processes": [
+      "order-to-cash"
+    ],
+    "teams": [
+      "payments"
+    ]
+  },
+  {
+    "impact": "commerce.shop.events",
+    "hard": [],
+    "soft": [
+      "commerce.shop.api",
+      "wms"
+    ],
+    "processes": [
+      "order-to-cash"
+    ],
+    "teams": [
+      "logistics",
+      "payments"
+    ]
+  },
+  {
+    "impact": "commerce.shop",
+    "hard": [],
+    "soft": [
+      "wms"
+    ],
+    "processes": [
+      "order-to-cash"
+    ],
+    "teams": [
+      "logistics",
+      "payments"
+    ]
+  },
+  {
+    "impact": "wms",
+    "hard": [],
+    "soft": [],
+    "processes": [
+      "order-to-cash"
+    ],
+    "teams": [
+      "logistics"
+    ]
+  }
+]

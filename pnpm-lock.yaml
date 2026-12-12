@@ -358,6 +358,8 @@ importers:
         specifier: ^2.6.2
         version: 2.6.2
 
+  apps/cloud: {}
+
   apps/demo:
     dependencies:
       '@bpmnkit/canvas':
@@ -680,6 +682,8 @@ importers:
 
   crates/bpmnkit-builder: {}
 
+  crates/bpmnkit-c8-types: {}
+
   crates/bpmnkit-cli: {}
 
   crates/bpmnkit-codegen: {}
@@ -703,6 +707,8 @@ importers:
   crates/bpmnkit-layout: {}
 
   crates/bpmnkit-lint: {}
+
+  crates/bpmnkit-process-rt: {}
 
   crates/bpmnkit-profiles: {}
 
@@ -784,6 +790,8 @@ importers:
 
   packages/cli-win32-x64: {}
 
+  packages/compile-wasm: {}
+
   packages/connector-gen:
     dependencies:
       yaml:
@@ -847,6 +855,15 @@ importers:
       '@bpmnkit/worker-client':
         specifier: workspace:^
         version: link:../worker-client
+
+  packages/landkit-viewer:
+    dependencies:
+      '@bpmnkit/canvas':
+        specifier: workspace:^
+        version: link:../canvas
+      '@bpmnkit/ui':
+        specifier: workspace:^
+        version: link:../ui
 
   packages/markdown:
     dependencies:

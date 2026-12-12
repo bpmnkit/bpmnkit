@@ -343,6 +343,27 @@ URL state: `#view=<id>&select=<fqn>&lens=<owner|status|tag:<t>|process:<id>|impa
 | `lens-cases.json` | `[{ "impact": "psp", "hard": [...], "soft": [...], "processes": [...], "teams": [...] }, …]` for `detailed` (5 cases) | S4, S9 |
 | `sample-view.svg`, `sample-payload.json` | hand-written to 2.7 for the `mid` index view | S8 (shape check), S9 |
 
+### 2.9 S0 decisions and deviations (2026-12-12, frozen with the contracts)
+
+| Topic | Decision |
+|---|---|
+| JSON output | `None` omitted, lists and maps always written (the §4 example abbreviates teams, processes and views); maps and `meta` sorted by key; `Model::to_json` = serde pretty, 2-space indent, trailing newline. `Diagnostic` deserialises by hand (`name` derived from `code`) |
+| `ownerFrom` | only when the owner is inherited; absent when declared on the element |
+| Columns | 1-based, counted in chars (`SourceFile::line_col`) |
+| Codes | `Code::ALL`, `name()` kebab names (L4xx: `bpmn-unreadable`, `bpmn-process-missing`, `step-id-unknown`, `step-target-unknown`, `service-task-unlinked`, `job-type-conflict`, `links-differ`); `L407` warning, `L406` error |
+| `landkit` crate | `src/lib.rs` is the crate root (all modules, `run()`); `src/main.rs` and `src/bin/bpmnkit-land.rs` call it, since one `main.rs` in two `[[bin]]` targets makes cargo warn. S10/S11 add modules under `lib.rs` and `cmd.rs` (S0 files hold the `mod` lines) |
+| Helpers added | `Diagnostic::new/with_hint/with_fix`, `sort_diagnostics`, `Counts::of`, `Report::new(diags, strict)`, `Kind::{ALL, as_str, parse}`, `graph::lifted_edge_id`, `geometry::MARGIN`, `text::{clamp_label, LABEL_MAX_CHARS}` (cut = 27 chars + `…`); `leaf_size(Group)` = `SYSTEM` |
+| Automatic element views | only for elements with a non-feature child (detailed: `commerce`, `commerce.shop`); visible = scope, its children, then outside neighbours collapsed to the child of the lowest common ancestor, each block in source order; features never listed. Index title = landscape title, else `index` |
+| Explicit view `depth` | counts levels from the scope (root level = 1); `payments-scope` = `[commerce.shop, commerce.billing, psp]`, no added ancestors |
+| `require` (L301) | applies to `system component store queue` at the root or directly in a group; not to `group`/`actor` (else §2.1 detailed fails its own strict mode) |
+| L303 | an element counts as related when it or a descendant is a relation endpoint or a step target |
+| `detailed.model.json` | no BPMN binding: `bpmn.found = false`, steps `origin: land` without name/type/order, no derived relations, no L4xx; `diagnostics: []`. S2 compares with `views.*.elements` of non-index views blanked until S3 lands; message/hint text of `tiny.model.json` (two L101) may be reworded by S2, code and position may not |
+| `errors/*.json` | `[{ code, severity, line, col }]` (position of the start; no message). Choices: L202 = a root-level name that matches several nested elements and no root element; L102 replaces L101 for the same id; L002 at the opening keyword; L210 at the first element's keyword; L205 = relation to a team |
+| `writers/*.land` | the round-3 outputs were not kept; four variants reconstructed from the §12.1 notes (`quoted`, `spacing`, `feature-source`, `flat`) |
+| `lens-cases.json` | over the unbound `detailed.model.json`; all arrays sorted; descendants count for the impacted element; edges inside the impacted subtree ignored; soft = reached through at least one async edge; processes = steps touching any impacted/affected subtree; teams = owners of the element and of hard + soft |
+| `contract.ts` | JSON imports widen string unions, so the Vitest check validates `sample-payload.json` at runtime against the exported enum arrays (`KINDS`, `STATUSES`, …) instead of a compile-time assignment |
+| `detailed.land` | also copied to `detailed/main.land` (test asserts equal) so `processes/order-to-cash.bpmn` resolves relative to it |
+
 ## 3. CLI and MCP surface (S10, S11)
 
 Exactly §7. Details the design leaves open:

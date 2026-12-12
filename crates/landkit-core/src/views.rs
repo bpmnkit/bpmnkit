@@ -1,0 +1,1 @@
+//! View computation (S3).

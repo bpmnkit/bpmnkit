@@ -1,0 +1,218 @@
+{
+  "landkit": 1,
+  "landscape": {
+    "strict": false,
+    "require": []
+  },
+  "teams": {
+    "payments": {
+      "title": "Payments team",
+      "tags": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        1
+      ]
+    }
+  },
+  "elements": {
+    "customer": {
+      "kind": "actor",
+      "title": "Customer",
+      "children": [],
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        3
+      ]
+    },
+    "psp": {
+      "kind": "system",
+      "title": "Payment provider",
+      "children": [],
+      "tags": [],
+      "status": "live",
+      "external": true,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        12
+      ]
+    },
+    "shop": {
+      "kind": "system",
+      "title": "Web shop",
+      "children": [
+        "shop.web",
+        "shop.api",
+        "shop.db"
+      ],
+      "owner": "payments",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        4
+      ]
+    },
+    "shop.api": {
+      "kind": "component",
+      "title": "Shop API",
+      "parent": "shop",
+      "children": [],
+      "tech": "Rust",
+      "owner": "payments",
+      "ownerFrom": "shop",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        7
+      ]
+    },
+    "shop.db": {
+      "kind": "store",
+      "title": "Orders DB",
+      "parent": "shop",
+      "children": [],
+      "tech": "Postgres",
+      "owner": "payments",
+      "ownerFrom": "shop",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        8
+      ]
+    },
+    "shop.web": {
+      "kind": "component",
+      "title": "Storefront",
+      "parent": "shop",
+      "children": [],
+      "tech": "Next.js",
+      "owner": "payments",
+      "ownerFrom": "shop",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        6
+      ]
+    }
+  },
+  "relations": [
+    {
+      "id": "shop.web->shop.api#place-order",
+      "from": "shop.web",
+      "to": "shop.api",
+      "label": "place order",
+      "async": false,
+      "tags": [],
+      "src": [
+        "main.land",
+        9
+      ]
+    },
+    {
+      "id": "shop.api->shop.db",
+      "from": "shop.api",
+      "to": "shop.db",
+      "async": false,
+      "tags": [],
+      "src": [
+        "main.land",
+        10
+      ]
+    },
+    {
+      "id": "customer->shop.web#browses",
+      "from": "customer",
+      "to": "shop.web",
+      "label": "browses",
+      "async": false,
+      "tags": [],
+      "src": [
+        "main.land",
+        14
+      ]
+    },
+    {
+      "id": "shop.api->psp#charge-card",
+      "from": "shop.api",
+      "to": "psp",
+      "label": "charge card",
+      "async": false,
+      "tech": "REST",
+      "tags": [],
+      "src": [
+        "main.land",
+        15
+      ]
+    }
+  ],
+  "processes": {},
+  "views": {
+    "index": {
+      "auto": true,
+      "title": "index",
+      "include": [],
+      "exclude": [],
+      "depth": 1,
+      "direction": "down",
+      "elements": [
+        "customer",
+        "shop",
+        "psp"
+      ]
+    },
+    "shop": {
+      "auto": true,
+      "title": "Web shop",
+      "of": "shop",
+      "include": [],
+      "exclude": [],
+      "depth": 1,
+      "direction": "down",
+      "elements": [
+        "shop",
+        "shop.web",
+        "shop.api",
+        "shop.db",
+        "customer",
+        "psp"
+      ]
+    }
+  },
+  "diagnostics": []
+}
