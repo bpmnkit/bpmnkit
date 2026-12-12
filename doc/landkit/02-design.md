@@ -2,7 +2,8 @@
 
 Date: 2026-12-12. Base: `01-research.md` (facts re-checked, see its section 11). This document
 decides every open question. No code yet. Decisions were taken by the worker session without owner
-input; each has its rationale, and section 12 lists what round 3 must measure or confirm.
+input; each has its rationale. Round 3 measured and confirmed the open items of section 12 and
+changed D15, D33, D34, D35 and the grammar notes (marked "round 3"); the plan is `03-plan.md`.
 
 **One line:** a `.land` text file (`A -> B` is a complete one) → Rust core (parse, check, query,
 edit, fmt, layout, SVG) → one binary `landkit` (CLI + MCP) → a static HTML viewer. Agents read and
@@ -26,7 +27,7 @@ write through the same small language; BPMN processes and tasks link to systems 
 | D12 | Features | `feature` is a child of a system/component and a valid relation and step target | ArchiMate's service indirection: processes bind to what a system offers, not to the box |
 | D13 | Owners | `team` elements; `owner: team-id`; inherited down the tree; `require: [owner]` makes it mandatory | Backstage's rule, opt-in so sketches stay light |
 | D14 | Tags, status, metadata | `tags: [..]`, `status: planned\|live\|deprecated\|retired`, `external: true`, free keys only inside `meta { }` | unknown top-level keys are errors with a did-you-mean fix, so invented keys surface |
-| D15 | Relation semantics | arrow = "initiator depends on target"; `async: true` marks a soft dependency; identity = (from, to, label) | one meaning makes `impact` computable; identity makes `connect` idempotent |
+| D15 | Relation semantics | arrow = "initiator depends on target"; `async: true` marks a soft dependency; identity = (from, to, label), label compared unquoted and case-insensitive; a feature at either end also counts for its parent (round 3) | one meaning makes `impact` computable; identity makes `connect` idempotent |
 | D16 | Where relations live | in the model, anywhere; names resolve lexically (enclosing blocks outward, then root) | one graph for all views and queries; perspectives become lenses (D18) |
 | D17 | Views | automatic: `index`, one per element with children, one per process; explicit `view` is optional and declarative (`include` minus `exclude`, no order semantics) | default render with zero view code |
 | D18 | Lenses | viewer overlays on any view: owner, tag, status, process, impact | Ilograph's perspectives without a second relation set |
@@ -44,9 +45,9 @@ write through the same small language; BPMN processes and tasks link to systems 
 | D30 | Rendering | Rust emits the SVG per view; the viewer injects it and adds interaction on `data-id` | one renderer; SVG export needs no browser; mirrors `bpmnkit-render` / `bpmnkit-viewer` |
 | D31 | Viewer stack | framework-free TypeScript package on `@bpmnkit/ui` tokens and theme, pan/zoom from `@bpmnkit/canvas`; Preact only where an app (studio) hosts it | matches `packages/canvas` and `packages/ui`; embeds in a single HTML file |
 | D32 | Viewer delivery | `export html` (single file, all views precomputed, no WASM, no server) and `serve` (watch + reload) | "a viewer that needs a server" was an avoid |
-| D33 | Repo layout | `crates/landkit-core`, `-layout`, `-bpmn`, `landkit` (bin); `packages/landkit-viewer`; all `publish = false` / private in v1 | follows the root Cargo workspace; publishing waits for a stable format |
-| D34 | CLI entry | binary `landkit`; `bpmnkit land …` forwards to the same library | own identity, one implementation |
-| D35 | Formatter | `fmt` fixes whitespace, quoting and aliases; never reorders statements | source order is author intent and seeds layout |
+| D33 | Repo layout | `crates/landkit-core`, `-layout`, `-bpmn`, `landkit` (bin); `packages/landkit-viewer` (npm name `@bpmnkit/landkit-viewer`: unscoped `landkit` is taken on npm, round 3); all `publish = false` / private in v1 | follows the root Cargo workspace; publishing waits for a stable format |
+| D34 | CLI entry | binary `landkit`; the crate also builds the same `main` as `bpmnkit-land`, which `bpmnkit land …` finds through its subprocess-plugin rule (`bpmnkit-<name>` on PATH) (round 3) | own identity, one implementation; the published `bpmnkit-cli` cannot depend on a `publish = false` crate |
+| D35 | Formatter | `fmt` fixes whitespace, single quotes and aliases; never reorders statements and never removes quotes a writer chose (round 3) | source order is author intent and seeds layout |
 
 ## 2. Language
 
@@ -181,6 +182,10 @@ COMMENT    = "#" (* at line start or after whitespace, to NL *) ;
 NL         = "\n" | "\r\n" ;
 ```
 
+Round 3 notes (from the writing experiment, section 12): spaces around `:`, `->`, `<->` and `,` are
+free (`a -> b : "label"` equals `a -> b: label`); a quoted scalar and the same bare scalar are one
+value (`repo: "https://x"` = `repo: https://x`, `tech: "Rust"` = `tech: Rust`).
+
 Disambiguation: a line whose first token is a keyword followed by an id, string or `{` is that
 statement; a line whose first path is followed by `,`, `->` or `<->` is a relation, so `team -> x`
 works and no word is reserved. Reserved for v1.x as leading keywords: `kind`, `capability`, `data`.
@@ -218,8 +223,8 @@ at any level declares `api` inside `shop` (D9). Implicit elements (D7) are `syst
 Aliases are accepted and rewritten by `fmt`. Any other key is `L110` with a fix.
 
 **Relations.** `a -> b` means a initiates and depends on b. `<->` is two relations. A label and
-props on a chain or list apply to every edge it creates. A relation whose target is a feature also
-counts as a relation to the feature's parent. Two relations with the same (from, to, label) are a
+props on a chain or list apply to every edge it creates. A relation with a feature at either end also
+counts as a relation of the feature's parent (round 3: writers put `wms.ship -> …` for "wms consumes"). Two relations with the same (from, to, label) are a
 duplicate (`L203`). Endpoints: structural elements, features, processes.
 
 **Processes.** `step X -> t1, t2` says BPMN element `X` of the referenced process uses the targets
@@ -369,7 +374,9 @@ global: --root <dir>  --json  --max-tokens <n>
 `bpmn scan` lists processes and tasks found in `.bpmn` files with suggested `process` blocks.
 `export mermaid` emits a flowchart for places that render Mermaid.
 
-MCP (`landkit mcp`, stdio, hand-rolled JSON-RPC as in `apps/proxy-rs`):
+MCP (`landkit mcp`, stdio, hand-rolled JSON-RPC as in `apps/proxy-rs/src/mcp_server.rs`: a blocking
+loop over stdin lines, no async runtime). `serve` uses `std::net` and mtime polling, so v1 adds no
+new external crate (round 3):
 
 | Tool | Maps to |
 |---|---|
@@ -478,13 +485,46 @@ declared stable, so the crates stay out of the lockstep release group, like `con
 | Risk | Mitigation / round 3 action |
 |---|---|
 | Own layout looks worse than Graphviz or ELK on dense graphs | views stay small through drill-down and lifting; compare against LikeC4 on three real landscapes before the viewer is built |
-| A new DSL raises LLM error rates | prior-shaped syntax, `guide`, fixes in diagnostics; **measure** tokens and error rate against LikeC4, Structurizr and YAML (research §8) |
+| A new DSL raises LLM error rates | prior-shaped syntax, `guide`, fixes in diagnostics. **Measured in round 3** (section 12.1): no syntax error in 6 `.land` outputs, about half the tokens of LikeC4. Structurizr and YAML not measured |
 | BPMN element ids change when a model is redrawn | `L403` with a rename hint by task name; prefer `job` binding, which survives |
 | Text width estimates differ from the browser font | fixed card sizes with slack; mono for every label; clamp with ellipsis |
 | Lens logic exists in Rust and TypeScript | shared fixtures now; replace with the WASM build in v1.x |
-| Viewer bundle embedded in a Rust crate couples two builds | checked-in generated file plus `--check` script (a CI change: own PR, owner approval) |
+| Viewer bundle embedded in a Rust crate couples two builds | checked-in generated file; the generator lives in `packages/landkit-viewer/scripts/` and a Vitest test in that package fails on drift, so no file under root `scripts/**` or `.github/**` changes (no `R-ci`) (round 3) |
 | Scope creep toward an EA suite | closed kind set, section 11, v1 cut below |
-| Unverified assumptions | `ViewportController` is BPMN-independent; `orthogonal.rs` is reusable; `bpmnkit-bpmn` exposes `zeebe:properties`; the names `landkit` (crates.io, npm) are free |
+| Assumptions | verified in round 3, section 12.2 |
+
+### 12.1 Writing experiment (round 3)
+
+Setup: haiku and sonnet subagents, no tools, one prompt each: a language reference (section 2.2 + 2.3
+without the examples for `.land`; a one-page LikeC4 reference) and the three intents in prose. One run
+per cell. Errors judged by reading against the grammar (no parser yet); tokens estimated as bytes / 4.
+
+| | `.land` haiku | `.land` sonnet | LikeC4 haiku | LikeC4 sonnet |
+|---|---|---|---|---|
+| Tokens: tiny / mid / detailed (est.) | 12 / 120 / 440 | 2 / 100 / 410 | 30 / 160 / 830 | 40 / 225 / 830 |
+| Syntax or reference errors | 0 | 0 | 2 (view predicates on wrong FQNs, `*.*`) | 0 |
+| Intent lost or approximated | 1 (feature as relation source) | 0 | 11 | 10 |
+
+LikeC4 losses are the concepts it lacks: strict, required owner, owner (written twice: metadata and
+`owns` relations), status, job types, external, BPMN file and step links (fake elements), a view by
+owner (hand-listed), depth. Sonnet's `.land` detailed output equals section 2.1 except statement order.
+Limits: n = 1 per cell, LikeC4 is in the training data and `.land` is not, the `.land` reference was
+twice as long. Enough to keep the grammar; not a benchmark.
+
+What it changed: free spaces around `:`; quoted = bare values, `fmt` keeps quotes (both models quoted
+URLs and `file.bpmn#Id`); feature endpoints count for the parent on both sides (D15). Not changed:
+haiku declared `system a` / `system b` for the tiny intent, which is valid.
+
+### 12.2 Repo assumptions (round 3)
+
+| Assumption | Finding | Consequence |
+|---|---|---|
+| `ViewportController` is BPMN-independent | yes: `packages/canvas/src/viewport.ts` imports only the `ViewportState` type; constructor `(host, svg, group, gridPattern \| null, onChanged)`. But `@bpmnkit/canvas` exports only `"."` and depends on `@bpmnkit/core` | import from `@bpmnkit/canvas`, bundle with esbuild tree-shaking, size budget 60 KB min; over budget → own pan/zoom in the viewer package |
+| `orthogonal.rs` is reusable | generic in shape (`OrthogonalRequest { from, to: Vec<Port>, obstacles: Vec<Bounds> }`, needs only `crate::js` and `types`), but `f64` and inside `bpmnkit-layout`, which pulls `bpmnkit-bpmn` and `bpmnkit-dmn` | not used in v1 (polylines, section 8); v1.x extracts it or depends on the crate |
+| `bpmnkit-bpmn` exposes `zeebe:properties` | yes: `ZeebeExtensions { task_definition: Option<ZeebeTaskDefinition>, properties: Option<ZeebeProperties> }`, `ZeebePropertyEntry { name, value }`, `parse_bpmn` | `landkit-bpmn` uses the typed model, no XML of its own |
+| names are free | crates.io: `landkit`, `landkit-core` free. npm: `landkit` is taken (a theme, 2.0.0); `@bpmnkit/landkit-viewer` free | npm packages are scoped (D33) |
+| extra: `bpmnkit land` | `bpmnkit-cli` is published; it runs `bpmnkit-<name>` from PATH as a plugin | D34 changed: second bin name, no change in `bpmnkit-cli` |
+| extra: release tooling | `publish = false` crates exist (`bpmnkit-gateway`, `-runner`, `-fuzz`); workspace members are `crates/*`, so `Cargo.lock` changes | new crates need no release wiring; commit the lock file |
 
 ## 13. v1 scope
 

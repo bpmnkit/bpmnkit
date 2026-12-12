@@ -1,5 +1,14 @@
 # Progress
 
+## 2026-12-12 — landkit: plan (round 3)
+
+`doc/landkit/03-plan.md`: v1 in 13 streams (S0 contracts first, then parallel waves), each with
+files, shared interfaces (Rust types, JSON, CLI/MCP, SVG/DOM contract), TDD list, acceptance, model
+and dependencies; gates; one PR to main. `02-design.md`: section 12 resolved — writing experiment
+(haiku + sonnet, `.land` vs LikeC4: 0 syntax errors in `.land`, about half the tokens) and four repo
+assumptions verified; D15, D33, D34, D35 and grammar notes changed (npm `landkit` is taken →
+scoped name; `bpmnkit land` through a `bpmnkit-land` bin; `fmt` keeps quotes). Plan only, no code.
+
 ## 2026-12-12 — landkit: design (round 2)
 
 `doc/landkit/02-design.md`: 35 decisions with rationale, `.land` grammar (EBNF) and three examples,
