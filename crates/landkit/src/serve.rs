@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -52,11 +52,20 @@ pub fn start(root: PathBuf, port: u16) -> io::Result<u16> {
             }
         });
     }
+    let live = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
-        for conn in listener.incoming().flatten() {
-            let (root, version) = (root.clone(), version.clone());
+        for mut conn in listener.incoming().flatten() {
+            // One thread per connection (SSE holds its thread), so bound them: past the cap
+            // the connection is refused instead of spawning without limit.
+            if live.fetch_add(1, Ordering::SeqCst) >= MAX_CONNS {
+                live.fetch_sub(1, Ordering::SeqCst);
+                let _ = respond(&mut conn, "503 Service Unavailable", "text/plain", "busy\n");
+                continue;
+            }
+            let (root, version, live) = (root.clone(), version.clone(), live.clone());
             thread::spawn(move || {
                 let _ = handle(conn, &root, &version, port);
+                live.fetch_sub(1, Ordering::SeqCst);
             });
         }
     });
@@ -89,6 +98,11 @@ fn host_ok(host: &str, port: u16) -> bool {
     p == port.to_string() && matches!(name, "localhost" | "127.0.0.1" | "[::1]")
 }
 
+/// Concurrent connections served at once.
+const MAX_CONNS: usize = 64;
+/// Header lines read before the request is dropped.
+const MAX_HEADERS: usize = 100;
+
 /// Cap per request/header line; the read timeout alone does not bound memory.
 const MAX_HEAD: u64 = 16 << 10;
 
@@ -98,7 +112,7 @@ fn handle(mut s: TcpStream, root: &Path, version: &AtomicU64, port: u16) -> io::
     let mut line = String::new();
     (&mut r).take(MAX_HEAD).read_line(&mut line)?;
     let mut host_good = false;
-    loop {
+    for _ in 0..MAX_HEADERS {
         let mut h = String::new();
         if (&mut r).take(MAX_HEAD).read_line(&mut h)? == 0 || h == "\r\n" || h == "\n" {
             break;

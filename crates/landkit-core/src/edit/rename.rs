@@ -42,6 +42,10 @@ impl Doc<'_> {
                     return Ok(());
                 }
                 self.fresh(seg, self.m.elements.contains_key(&new), &new)?;
+                self.no_capture(seg, parent_of(&old))?;
+                if self.m.processes.contains_key(seg) {
+                    return Err(invalid(format!("`{seg}` is already a process id")));
+                }
                 let k = old.split('.').count();
                 for p in self.paths() {
                     let Some(r) = p.target.as_deref().filter(|r| in_sub(r, &old)) else {
@@ -89,6 +93,10 @@ impl Doc<'_> {
             Tgt::Process(old) => {
                 let to = to.strip_prefix("process:").unwrap_or(to);
                 self.fresh(to, self.m.processes.contains_key(to), to)?;
+                // Bare step targets prefer elements, so a shared segment would retarget them.
+                if self.m.elements.keys().any(|k| last_seg(k) == to) {
+                    return Err(invalid(format!("`{to}` is already an element id")));
+                }
                 self.decl_name(&What::Process(old.clone()), to, ed);
                 let me = format!("process:{old}");
                 for p in self.paths() {
@@ -106,6 +114,22 @@ impl Doc<'_> {
                 self.decl_name(&What::View(old), to, ed);
             }
             Tgt::Rel(_) => return Err(invalid("a relation id follows its endpoints and label")),
+        }
+        Ok(())
+    }
+
+    /// A new segment `seg` under `parent` must not shadow, or be shadowed by, an element of
+    /// the same name in an enclosing or nested scope: lexical lookup would silently retarget
+    /// references that are not rewritten.
+    fn no_capture(&self, seg: &str, parent: &str) -> Result<(), EditError> {
+        for k in self.m.elements.keys().filter(|k| last_seg(k) == seg) {
+            let kp = parent_of(k);
+            let anc = |a: &str, b: &str| a.is_empty() || in_sub(b, a);
+            if kp != parent && (anc(kp, parent) || anc(parent, kp)) {
+                return Err(invalid(format!(
+                    "`{seg}` would capture references to `{k}`; pick another name"
+                )));
+            }
         }
         Ok(())
     }

@@ -1011,6 +1011,11 @@ impl<'a> Doc<'a> {
     fn unset(&self, id: &str, keys: &[String], ed: &mut Edits) -> Result<(), EditError> {
         let t = self.target(id)?;
         let decls = self.decls(&t);
+        if matches!(t, Tgt::Rel(_)) && decls.iter().any(|&d| self.pairs(d).len() > 1) {
+            return Err(invalid(format!(
+                "relation `{id}` shares its statement with others; split it first"
+            )));
+        }
         let mut dels = vec![];
         for k in keys {
             if k == "title" {
@@ -1331,6 +1336,10 @@ impl<'a> Doc<'a> {
                 .map(|x| x.0)
                 .collect();
             if keep.is_empty() {
+                // A step with no target paths is only ours when the predicate names it.
+                if paths.is_empty() && !hit(p, el, None) {
+                    continue;
+                }
                 dels.push(i);
             } else if keep.len() < paths.len() {
                 let src = self.src(s.file);

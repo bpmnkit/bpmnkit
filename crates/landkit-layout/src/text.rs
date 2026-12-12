@@ -2,6 +2,8 @@
 
 use std::fmt::Write;
 
+use landkit_core::graph::VEdge;
+
 /// Edge labels show at most this many chars; longer ones end in `…` within the limit.
 pub const LABEL_MAX_CHARS: usize = 28;
 const LABEL_PX: i32 = 12;
@@ -32,6 +34,15 @@ pub fn edge_label_text(label: &str, count: u32) -> String {
         let _ = write!(t, "{}×{count}", if t.is_empty() { "" } else { " " });
     }
     t
+}
+
+/// Text a pill shows for an edge: its label, or an empty one when only the merged count shows.
+pub fn pill_label(e: &VEdge) -> Option<&str> {
+    match (e.label.as_deref(), e.count) {
+        (Some(l), _) => Some(l),
+        (None, n) if n > 1 => Some(""),
+        _ => None,
+    }
 }
 
 /// Pill size for [`edge_label_text`].

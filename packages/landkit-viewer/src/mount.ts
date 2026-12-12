@@ -45,7 +45,12 @@ function theme0(): "light" | "dark" {
 function sealed(p: Payload): Payload {
 	return {
 		...p,
-		model: { ...p.model, elements: Object.assign(Object.create(null), p.model.elements) },
+		model: {
+			...p.model,
+			elements: Object.assign(Object.create(null), p.model.elements),
+			processes: Object.assign(Object.create(null), p.model.processes),
+			teams: Object.assign(Object.create(null), p.model.teams),
+		},
 		views: Object.assign(Object.create(null), p.views),
 	}
 }
@@ -365,6 +370,10 @@ export function mount(el: HTMLElement, initial: Payload): Viewer {
 	const update = (next: Payload): void => {
 		p = sealed(next)
 		shownView = ""
+		// Hits point into the old model; re-run the query so Enter never jumps to a vanished id.
+		hits = c.search.value.trim() === "" ? [] : search(p.model, c.search.value)
+		hitIdx = Math.min(hitIdx, Math.max(0, hits.length - 1))
+		renderResults()
 		renderSelects()
 		renderStatus()
 		render()

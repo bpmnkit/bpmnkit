@@ -1,5 +1,11 @@
 # Progress
 
+## 2026-12-12 — landkit: PR #383 review fixes (round 6)
+
+- `rename` refuses names that would capture or be captured by an element of the same name in an enclosing or nested scope, and process/element id clashes (silent reference retargeting). `unset` refuses shared relation statements. `unlink` keeps unrelated target-less steps. `describe process:x` stays on the process when an element shares the id; `scalar` quotes leading `'`; typo search skips far-off/huge words.
+- `load` confines `.land` reads like writes; `serve` caps concurrent connections (64) and header lines; count-only merged edges get a pill; viewer: prototype-less `processes`/`teams`, search hits refreshed on live update, runtime deps moved to root devDependencies. Bundle rebuilt.
+- Tests seen failing first, except the `near` length guard (perf only, no behaviour change).
+
 ## 2026-12-12 — landkit: PR #383 review fixes (round 5)
 
 - Duplicate-relation check (L203) keys on `relation_id`, so labels differing only in case/punctuation/spacing no longer share an id undetected.

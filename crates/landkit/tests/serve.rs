@@ -111,3 +111,24 @@ fn foreign_host_header_is_forbidden() {
         assert!(req(&h).starts_with("HTTP/1.1 200"), "{h}");
     }
 }
+
+#[test]
+fn connections_are_capped() {
+    let d = detailed();
+    let port = landkit::serve::start(d.path().to_path_buf(), 0).unwrap();
+    // Idle sockets hold a handler thread each until the read timeout.
+    let held: Vec<TcpStream> = (0..80)
+        .map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap())
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let mut busy = 0;
+    for mut s in held {
+        s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+        if out.starts_with("HTTP/1.1 503") {
+            busy += 1;
+        }
+    }
+    assert!(busy > 0, "no connection was refused");
+}

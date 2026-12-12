@@ -634,3 +634,43 @@ fn prop_keys_that_are_not_identifiers_are_refused() {
         r#"{"op":"set","id":"a","props":{"tech":"x","meta.k-1":"v"}}"#,
     );
 }
+
+const PROC: &str = "system a\nsystem b2\nprocess b2 {\n  step T -> b2\n}\n";
+
+#[test]
+fn rename_rejects_collisions_that_retarget_references() {
+    // A process renamed onto an element id: the bare step target would resolve to the element.
+    let e = run(PROC, r#"{"op":"rename","id":"process:b2","to":"a"}"#).unwrap_err();
+    assert!(matches!(e, EditError::Invalid { .. }), "{e:?}");
+    // Inner scope: `s.y` renamed to `s.a` would capture references to the outer `a` made inside `s`.
+    let nested = "system a\nsystem s {\n  component y\n  component x\n  x -> a\n}\n";
+    let e = run(nested, r#"{"op":"rename","id":"s.y","to":"s.a"}"#).unwrap_err();
+    assert!(matches!(e, EditError::Invalid { .. }), "{e:?}");
+    // Outer rename onto a name an inner scope already uses.
+    let outer = "system s {\n  component a\n  component x\n  x -> y\n}\nsystem y\n";
+    let e = run(outer, r#"{"op":"rename","id":"y","to":"x"}"#).unwrap_err();
+    assert!(matches!(e, EditError::Invalid { .. }), "{e:?}");
+    // Sibling collision stays rejected; a name used only in an unrelated branch is fine.
+    let ok = "system s1 {\n  component p\n}\nsystem s2 {\n  component q\n}\n";
+    edit(ok, r#"{"op":"rename","id":"s1.p","to":"s1.q"}"#);
+}
+
+#[test]
+fn unset_refuses_shared_relation_statements() {
+    let src = "system a\nsystem b\nsystem c\na -> b, c: hi { tech: REST }\n";
+    let e = run(src, r#"{"op":"unset","id":"a->b#hi","keys":["tech"]}"#);
+    assert!(
+        matches!(
+            e,
+            Err(EditError::Invalid { .. }) | Err(EditError::Unknown { .. })
+        ),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn unlink_keeps_unrelated_targetless_steps() {
+    let src = "system a\nprocess p {\n  step s -> a\n}\nprocess q {\n  step t ->\n}\n";
+    let out = run(src, r#"{"op":"unlink","process":"p","element":"s"}"#).unwrap();
+    assert!(text_of(&out, "main.land").contains("step t"));
+}

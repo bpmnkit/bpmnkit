@@ -336,4 +336,24 @@ describe("live", () => {
 			host = document.getElementById("lk-app") as HTMLElement
 		}
 	})
+
+	it("process lens ids that name Object.prototype members show no process panel", () => {
+		location.hash = "#lens=process:constructor"
+		open()
+		expect(host.querySelector(".lkv-steps")).toBeNull()
+	})
+
+	it("live updates refresh search hits so Enter cannot jump to a removed element", () => {
+		open()
+		const input = host.querySelector(".lkv-search") as HTMLInputElement
+		input.value = "orders db"
+		input.dispatchEvent(new Event("input", { bubbles: true }))
+		const next = detailedPayload()
+		next.model.elements = Object.fromEntries(
+			Object.entries(next.model.elements).filter(([k]) => k !== "commerce.shop.db"),
+		)
+		viewer?.update(next)
+		key(input, "Enter")
+		expect(viewer?.store.get().select).not.toBe("commerce.shop.db")
+	})
 })

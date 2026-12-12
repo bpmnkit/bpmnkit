@@ -78,7 +78,7 @@ fn quoted(s: &str) -> String {
 fn scalar(s: &str) -> String {
     let plain = !s.is_empty()
         && s == s.trim()
-        && !s.starts_with('[')
+        && !s.starts_with(['[', '\''])
         && !s.contains([',', ']', '}', '{', '"', '#', '\n', '\\']);
     if plain {
         s.to_string()
@@ -378,7 +378,8 @@ pub fn summary(m: &Model, depth: u32) -> Answer {
 
 pub fn describe(m: &Model, id: &str) -> Result<Answer, QueryError> {
     let fqn = match resolve_id(m, id)? {
-        Target::Process(p) => return process(m, &p),
+        // Re-enter with the prefix: a bare id would resolve to an element that shares it.
+        Target::Process(p) => return process(m, &format!("process:{p}")),
         Target::Element(f) => f,
     };
     let e = &m.elements[&fqn];

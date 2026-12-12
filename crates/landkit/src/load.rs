@@ -50,8 +50,9 @@ pub fn load(root: &Path) -> Result<Workspace, LoadError> {
     }
     let mut files = vec![];
     for p in paths {
-        let text =
-            fs::read_to_string(root.join(&p)).map_err(|e| LoadError::Io(format!("{p}: {e}")))?;
+        // Reads follow the same confinement as writes: a symlink must not leave the root.
+        let abs = confine(root, &p, false).map_err(|e| LoadError::Io(format!("{p}: {e}")))?;
+        let text = fs::read_to_string(abs).map_err(|e| LoadError::Io(format!("{p}: {e}")))?;
         files.push(SourceFile::new(p, text));
     }
     Ok(Workspace::new(files))
@@ -187,6 +188,20 @@ mod tests {
         assert!(confine(&d, "link.land", true).is_err());
         assert!(confine(&d, "dir/x.land", true).is_err());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_refuses_land_symlinks_that_leave_the_root() {
+        let d = std::env::temp_dir().join(format!("lk-loadlink-{}", std::process::id()));
+        let out = std::env::temp_dir().join(format!("lk-loadlink-out-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("secret.land"), "system s\n").unwrap();
+        std::os::unix::fs::symlink(out.join("secret.land"), d.join("x.land")).unwrap();
+        assert!(matches!(super::load(&d), Err(super::LoadError::Io(_))));
+        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(&out).unwrap();
     }
 
     #[test]

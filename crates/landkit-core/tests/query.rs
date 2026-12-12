@@ -395,3 +395,22 @@ fn deps_depth_is_clamped_and_stops_on_empty_frontier() {
         full(&a)
     );
 }
+
+fn small(src: &str) -> Model {
+    analyze(&Workspace::new(vec![SourceFile::new("main.land", src)])).model
+}
+
+#[test]
+fn describe_quotes_values_that_start_with_an_apostrophe() {
+    let m = small("system a { tech: \"'x\" }\n");
+    let t = full(&describe(&m, "a").unwrap());
+    assert!(t.contains("\"'x\""), "{t}");
+    assert_valid(&t);
+}
+
+#[test]
+fn explicit_process_prefix_beats_an_element_with_the_same_id() {
+    let m = small("system x\nprocess x {\n  step T -> x\n}\n");
+    let t = full(&describe(&m, "process:x").unwrap());
+    assert!(t.contains("T"), "{t}");
+}

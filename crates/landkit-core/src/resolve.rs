@@ -195,6 +195,12 @@ pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
 
 /// A plausible typo: at most two edits, and at most half of the longer word.
 pub(crate) fn near(a: &str, b: &str) -> bool {
+    // The table is O(n*m) and the words come from untrusted input: a length gap above two,
+    // or a very long word, cannot be a plausible typo, so skip the table.
+    let (la, lb) = (a.chars().count(), b.chars().count());
+    if la.abs_diff(lb) > 2 || la.max(lb) > 128 {
+        return false;
+    }
     let d = levenshtein(a, b);
     d > 0 && d <= 2 && d * 2 <= a.chars().count().max(b.chars().count())
 }
@@ -1435,4 +1441,17 @@ fn bpmn_ref(land_path: &str, value: &str) -> Option<BpmnRef> {
         process_id: id.to_string(),
         found: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::near;
+
+    #[test]
+    fn near_skips_far_off_and_huge_words() {
+        let long = "q".repeat(100_000);
+        assert!(!near("abc", &long));
+        assert!(!near(&long, &format!("{long}z")));
+        assert!(near("tehc", "tech"));
+    }
 }

@@ -690,3 +690,17 @@ fn merged_edge_pill_fits_label_and_count() {
         "{b:?}"
     );
 }
+
+#[test]
+fn count_only_merged_edge_gets_a_pill() {
+    let mut e = edge("a", "b", None);
+    e.count = 3;
+    let g = graph(
+        Direction::Down,
+        vec![node("a", Kind::System, None), node("b", Kind::System, None)],
+        vec![e],
+    );
+    let l = layout(&g);
+    let b = l.edges[0].label.expect("count pill box");
+    assert!(b.w >= landkit_layout::mono_width(2, 12) + 16, "{b:?}");
+}

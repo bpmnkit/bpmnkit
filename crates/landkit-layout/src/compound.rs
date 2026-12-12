@@ -10,7 +10,7 @@ use landkit_core::{Direction, ViewGraph};
 use crate::geometry::{leaf_size, Layout, NodeBox, MARGIN, PAD, RANK_GAP, TITLE_BAND};
 use crate::layered::{self, Link};
 use crate::route;
-use crate::text::edge_label_size;
+use crate::text::{edge_label_size, pill_label};
 
 /// Clearance between an edge label and the rows above and below it.
 pub(crate) const LABEL_CLEAR: i32 = 16;
@@ -374,7 +374,7 @@ fn build(ctx: &Ctx, c: usize, size: &[(i32, i32)], boxed: &[Option<Boxed>]) -> B
                 ch.push(add(&mut items, &mut layers, ItemKind::Dummy, l));
             }
             ch.push(member_item[&v]);
-            if g.edges[e].label.is_some() {
+            if pill_label(&g.edges[e]).is_some() {
                 label_gap.insert(e, lu + (lv - lu - 1) / 2);
             }
             chains.push((e, ch));
@@ -451,7 +451,7 @@ fn build(ctx: &Ctx, c: usize, size: &[(i32, i32)], boxed: &[Option<Boxed>]) -> B
     // all of them.
     let mut stacked: BTreeMap<usize, (i32, i32)> = BTreeMap::new();
     for (&e, &l) in &label_gap {
-        if let Some(text) = &g.edges[e].label {
+        if let Some(text) = pill_label(&g.edges[e]) {
             let h = axes.swap(edge_label_size(text, g.edges[e].count)).1;
             let s = stacked.entry(l).or_insert((0, 0));
             s.0 += h;
