@@ -1,5 +1,13 @@
 # Progress
 
+## 2026-12-12 — landkit S1: syntax
+
+`landkit-core` lexer, lossless syntax tree, parser and formatter. `parse(file, text)` gives a tree
+whose tokens tile the input plus L001–L004 (recovery per line, single-quote fix for L003, quote fix
+for L004, unclosed blocks reported at the statement keyword). `fmt::format` is idempotent, keeps
+comments, order and quotes, rewrites `description`/`technology`, indents with two spaces and leaves
+files with syntax errors unchanged. Parser diagnostics have an empty `file`; S2 fills the path.
+
 ## 2026-12-12 — landkit S0: contracts
 
 Four new workspace crates (`landkit-core`, `landkit-layout`, `landkit-bpmn`, `landkit`; `publish =
