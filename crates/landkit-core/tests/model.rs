@@ -27,26 +27,12 @@ fn codes(m: &Model) -> Vec<Code> {
     m.diagnostics.iter().map(|d| d.code).collect()
 }
 
-/// Views other than `index` are S3's (`views::visible`); blanked on both sides until S3 lands.
-fn blank_views(mut m: Model) -> Model {
-    for (id, v) in m.views.iter_mut() {
-        if id != "index" {
-            v.elements.clear();
-        }
-    }
-    m
-}
-
 #[test]
 fn fixtures_give_their_expected_models() {
     for name in ["tiny", "mid", "detailed"] {
         let got = one(&read(&format!("{name}.land")));
         let want: Model = serde_json::from_str(&read(&format!("{name}.model.json"))).unwrap();
-        assert_eq!(
-            blank_views(got).to_json(),
-            blank_views(want).to_json(),
-            "{name}"
-        );
+        assert_eq!(got.to_json(), want.to_json(), "{name}");
     }
 }
 

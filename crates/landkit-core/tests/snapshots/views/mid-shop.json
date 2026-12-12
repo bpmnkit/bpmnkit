@@ -1,0 +1,128 @@
+{
+  "id": "shop",
+  "title": "Web shop",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "shop",
+      "kind": "system",
+      "title": "Web shop",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": true,
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "shop.web",
+      "parent": "shop",
+      "kind": "component",
+      "title": "Storefront",
+      "tech": "Next.js",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "shop.api",
+      "parent": "shop",
+      "kind": "component",
+      "title": "Shop API",
+      "tech": "Rust",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "shop.db",
+      "parent": "shop",
+      "kind": "store",
+      "title": "Orders DB",
+      "tech": "Postgres",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "customer",
+      "kind": "actor",
+      "title": "Customer",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "psp",
+      "kind": "system",
+      "title": "Payment provider",
+      "status": "live",
+      "external": true,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "shop.web->shop.api#place-order",
+      "from": "shop.web",
+      "to": "shop.api",
+      "label": "place order",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "shop.web->shop.api#place-order"
+      ]
+    },
+    {
+      "id": "shop.api->shop.db",
+      "from": "shop.api",
+      "to": "shop.db",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "shop.api->shop.db"
+      ]
+    },
+    {
+      "id": "customer->shop.web#browses",
+      "from": "customer",
+      "to": "shop.web",
+      "label": "browses",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "customer->shop.web#browses"
+      ]
+    },
+    {
+      "id": "shop.api->psp#charge-card",
+      "from": "shop.api",
+      "to": "psp",
+      "label": "charge card",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "shop.api->psp#charge-card"
+      ]
+    }
+  ]
+}

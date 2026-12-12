@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-12 — landkit S3: views and Mermaid
+
+`views::visible` / `view_graph` / `mermaid::to_mermaid` (design §2.3, S0 table §2.9). `visible` finds
+its own view id from the reference it is given (`ptr::eq` into `model.views`, equal-value fallback),
+so `index` and `process:<id>` no longer look alike and S2's stub and its blanked fixture comparison
+are gone; no shared file changed. Choices: process view = structural step targets (`uses`) plus
+their non-group ancestors, model order; explicit view with `of` shows the scope as frame, depth
+counts below it; a lifted or merged edge is `a=>b`, a single unlifted one keeps the relation id; a
+merged edge keeps a label only when all parts share it; `drill` is not set on a view's own scope;
+`processes` counts processes with a step target in the node or below. Mermaid: subgraphs for
+compound nodes, `-.->` for async, `×n` for merged. Snapshots are checked-in files
+(`tests/snapshots/views/`, `UPDATE_SNAPSHOTS=1`), as in S2.
+
 ## 2026-12-12 — landkit S4: queries
 
 `landkit-core`: `query::{summary, describe, find, deps, impact, path, process, impact_set}` and

@@ -1,0 +1,66 @@
+{
+  "id": "index",
+  "title": "index",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "customer",
+      "kind": "actor",
+      "title": "Customer",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "shop",
+      "kind": "system",
+      "title": "Web shop",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "drill": "shop",
+      "features": 0,
+      "processes": 0
+    },
+    {
+      "id": "psp",
+      "kind": "system",
+      "title": "Payment provider",
+      "status": "live",
+      "external": true,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "customer=>shop",
+      "from": "customer",
+      "to": "shop",
+      "label": "browses",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "customer->shop.web#browses"
+      ]
+    },
+    {
+      "id": "shop=>psp",
+      "from": "shop",
+      "to": "psp",
+      "label": "charge card",
+      "async": false,
+      "count": 1,
+      "rels": [
+        "shop.api->psp#charge-card"
+      ]
+    }
+  ]
+}
