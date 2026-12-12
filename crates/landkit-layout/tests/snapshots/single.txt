@@ -1,0 +1,3 @@
+crossings 0
+size 328 188
+node shop 24 24 280 140

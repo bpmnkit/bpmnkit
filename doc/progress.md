@@ -1,5 +1,16 @@
 # Progress
 
+## 2026-12-12 — landkit S7: layout engine
+
+`landkit_layout::compound::layout(&ViewGraph) -> Layout` (design §8): containers laid out bottom-up,
+each ranked by DFS cycle breaking (source order) and longest path, barycentre sweeps (best of 8,
+port-aware), median coordinates fitted by pool-adjacent-violators; integer only, no hash order.
+Edges crossing a container border get ports and dummy chains, so they enter through the border and
+never cross a sibling box; labels sit in their gap (gap widened to fit), end points spread along node
+sides; self loops and container→descendant edges handled. Tests: 8 fixture graphs with text
+snapshots incl. crossing counts (`LANDKIT_BLESS=1` rewrites), invariants on 30 generated graphs,
+determinism, stability, 200 nodes / 400 edges in release (`--ignored`). Builds for wasm32.
+
 ## 2026-12-12 — landkit S9: viewer
 
 `@bpmnkit/landkit-viewer`: `mount(el, payload)` over the §2.7 payload, no framework, one plain store.

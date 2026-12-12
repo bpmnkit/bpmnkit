@@ -12,6 +12,7 @@ pub mod css;
 pub mod shapes;
 pub mod svg;
 
+pub use compound::layout;
 pub use css::VIEW_CSS;
 pub use geometry::{
     leaf_size, EdgePath, LabelBox, Layout, NodeBox, LEAF, NODE_GAP, PAD, RANK_GAP, SYSTEM,
