@@ -1,1 +1,122 @@
-//! `export` commands (S10).
+//! `views`, `layout`, `export` (S10).
+
+use std::fs;
+use std::path::Path;
+
+use landkit_core::views::view_graph;
+use landkit_layout::{layout as run_layout, layout_json, render_svg, SvgOptions};
+use serde_json::json;
+
+use super::{fail, Ctx, Fail, Res};
+use crate::cli::Export;
+
+fn graph(a: &landkit_core::resolve::Analysis, id: &str) -> Result<landkit_core::ViewGraph, Fail> {
+    view_graph(&a.model, id).ok_or_else(|| {
+        let known: Vec<&str> = a.model.views.keys().map(String::as_str).collect();
+        fail(
+            2,
+            "unknown-view",
+            format!("unknown view `{id}`; views: {}", known.join(", ")),
+        )
+    })
+}
+
+fn write(path: &Path, text: &str) -> Result<(), Fail> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).map_err(|e| fail(2, "io", format!("{}: {e}", dir.display())))?;
+    }
+    fs::write(path, text).map_err(|e| fail(2, "io", format!("{}: {e}", path.display())))
+}
+
+pub fn views(ctx: &Ctx) -> Res {
+    let (_, a) = ctx.model()?;
+    let list: Vec<_> = a
+        .model
+        .views
+        .iter()
+        .map(|(id, v)| json!({ "id": id, "title": v.title, "auto": v.auto, "elements": v.elements.len() }))
+        .collect();
+    let text: String = a
+        .model
+        .views
+        .iter()
+        .map(|(id, v)| {
+            let kind = if v.auto { "auto" } else { "view" };
+            format!("{id}\t{kind}\t{} elements\t{}\n", v.elements.len(), v.title)
+        })
+        .collect();
+    ctx.out(&text, &json!(list));
+    Ok(0)
+}
+
+/// Integer geometry; always JSON (`--json` is accepted for symmetry).
+pub fn layout(ctx: &Ctx, view: &str) -> Res {
+    let (_, a) = ctx.model()?;
+    let g = graph(&a, view)?;
+    let value = layout_json(&g, &run_layout(&g));
+    println!("{}", serde_json::to_string_pretty(&value).expect("json"));
+    Ok(0)
+}
+
+fn file_name(view: &str, ext: &str) -> String {
+    let s: String = view
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    format!("{s}.{ext}")
+}
+
+pub fn export(ctx: &Ctx, what: Export) -> Res {
+    let (_, a) = ctx.model()?;
+    match what {
+        Export::Json { output } => {
+            let text = a.model.to_json();
+            match output {
+                Some(p) => write(&p, &text)?,
+                None => print!("{text}"),
+            }
+        }
+        Export::Svg { view, output } => {
+            let svg = |id: &str| -> Result<String, Fail> {
+                let g = graph(&a, id)?;
+                Ok(render_svg(
+                    &g,
+                    &run_layout(&g),
+                    &SvgOptions { standalone: true },
+                ))
+            };
+            match (view, output) {
+                (Some(v), Some(p)) => write(&p, &svg(&v)?)?,
+                (Some(v), None) => print!("{}", svg(&v)?),
+                (None, Some(dir)) => {
+                    for id in a.model.views.keys() {
+                        write(&dir.join(file_name(id, "svg")), &svg(id)?)?;
+                    }
+                }
+                (None, None) => print!("{}", svg("index")?),
+            }
+        }
+        Export::Mermaid { view, output } => {
+            let text = landkit_core::mermaid::to_mermaid(&graph(&a, &view)?);
+            match output {
+                Some(p) => write(&p, &text)?,
+                None => print!("{text}"),
+            }
+        }
+        Export::Html { .. } => {
+            let _ = ctx;
+            return Err(fail(
+                2,
+                "unsupported",
+                "export html is not available yet (landkit S11)",
+            ));
+        }
+    }
+    Ok(0)
+}

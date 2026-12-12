@@ -10,16 +10,8 @@ pub mod serve;
 
 use clap::Parser;
 
-#[derive(Parser)]
-#[command(
-    name = "landkit",
-    version,
-    about = "Check, query, edit and export .land system landscapes"
-)]
-struct Cli {}
-
 /// Entry point of both binaries; returns the process exit code.
 pub fn run() -> i32 {
-    Cli::parse();
-    0
+    // clap exits with 2 on usage errors and 0 on `--help` / `--version` by itself.
+    cmd::dispatch(cli::Cli::parse())
 }
