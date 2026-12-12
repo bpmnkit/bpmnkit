@@ -19,7 +19,6 @@
 		"smoke": "node scripts/smoke.mjs"
 	},
 	"dependencies": {
-		"@bpmnkit/canvas": "workspace:^",
 		"@bpmnkit/ui": "workspace:^"
 	},
 	"description": "Interactive viewer for landkit system landscapes: swaps pre-rendered SVG views, lenses and details over the embedded model",

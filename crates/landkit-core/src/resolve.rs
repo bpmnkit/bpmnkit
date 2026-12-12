@@ -1341,7 +1341,7 @@ impl<'a> R<'a> {
         }
         let ids: Vec<String> = self.model.views.keys().cloned().collect();
         for id in ids {
-            let els = views::visible(&self.model, &self.model.views[&id]);
+            let els = views::visible(&self.model, &id);
             self.model.views[&id].elements = els;
         }
     }

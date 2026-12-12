@@ -7,27 +7,18 @@ use crate::graph::{lifted_edge_id, VEdge, VNode, ViewGraph};
 use crate::model::{Kind, Model, ViewDef};
 use crate::select::select;
 
-/// Id of `view` inside `model.views`. `ViewDef` cannot tell `index` from `process:<id>` (both
-/// automatic, no scope), so the id comes from where the reference points; resolve passes
-/// `&model.views[id]`. A detached copy falls back to the first equal definition.
-fn view_id<'m>(model: &'m Model, view: &ViewDef) -> Option<&'m str> {
-    model
-        .views
-        .iter()
-        .find(|(_, v)| std::ptr::eq(*v, view))
-        .or_else(|| model.views.iter().find(|(_, v)| *v == view))
-        .map(|(k, _)| k.as_str())
-}
-
 /// Visible FQNs of a view, features never included.
-pub fn visible(model: &Model, view: &ViewDef) -> Vec<String> {
+pub fn visible(model: &Model, id: &str) -> Vec<String> {
+    let Some(view) = model.views.get(id) else {
+        return Vec::new();
+    };
     if !view.auto {
         return explicit(model, view);
     }
     if let Some(scope) = &view.of {
         return scoped(model, scope);
     }
-    match view_id(model, view).and_then(|id| id.strip_prefix("process:")) {
+    match id.strip_prefix("process:") {
         Some(pid) => process(model, pid),
         None => roots(model),
     }
@@ -165,7 +156,7 @@ fn explicit(model: &Model, view: &ViewDef) -> Vec<String> {
 /// ancestors and merged per (from, to).
 pub fn view_graph(model: &Model, view_id: &str) -> Option<ViewGraph> {
     let def = model.views.get(view_id)?;
-    let shown = visible(model, def);
+    let shown = visible(model, view_id);
     let set: HashSet<&str> = shown.iter().map(String::as_str).collect();
     let nearest = |f: &str| -> Option<String> {
         let mut cur = f;

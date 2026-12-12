@@ -512,3 +512,22 @@ fn empty_dir_end_to_end() {
     assert_eq!(run(p, &["export", "svg", "-o", out.to_str().unwrap()]).0, 0);
     assert!(out.join("index.svg").exists());
 }
+
+#[test]
+fn every_subcommand_has_help_text() {
+    use clap::CommandFactory;
+    fn walk(c: &clap::Command, path: &str, bad: &mut Vec<String>) {
+        for s in c.get_subcommands().filter(|s| s.get_name() != "help") {
+            let p = format!("{path} {}", s.get_name());
+            if s.get_about()
+                .is_none_or(|a| a.to_string().trim().is_empty())
+            {
+                bad.push(p.clone());
+            }
+            walk(s, &p, bad);
+        }
+    }
+    let mut bad = vec![];
+    walk(&landkit::cli::Cli::command(), "landkit", &mut bad);
+    assert!(bad.is_empty(), "no help: {bad:?}");
+}

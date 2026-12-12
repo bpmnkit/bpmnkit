@@ -41,6 +41,7 @@ pub struct WriteFlags {
 pub enum Command {
     /// Diagnostics of the workspace; exit 0 ok, 1 failing diagnostics, 2 usage or IO.
     Check {
+        /// Warnings fail too (exit 1).
         #[arg(long)]
         strict: bool,
     },
@@ -49,51 +50,77 @@ pub enum Command {
         /// Only list files that would change (exit 1 when any).
         #[arg(long)]
         check: bool,
+        /// Files to format (default: all).
         files: Vec<String>,
     },
+    /// Counts and top-level elements; `--depth` levels of children.
     Summary {
+        /// Child levels to show.
         #[arg(long, default_value_t = 1)]
         depth: u32,
+        /// Cursor from a truncated answer.
         #[arg(long)]
         after: Option<String>,
     },
+    /// One element: title, props, features, edges, children.
     Describe {
+        /// Element id (FQN).
         id: String,
+        /// Cursor from a truncated answer.
         #[arg(long)]
         after: Option<String>,
     },
     /// Selector or free text.
     Find {
+        /// Selector (`kind=service tech=Kafka`) or free text.
         query: String,
+        /// Cursor from a truncated answer.
         #[arg(long)]
         after: Option<String>,
     },
+    /// Dependencies of an element (`--in` dependents, `--out` dependencies, `--both`), `--depth` hops.
     Deps {
+        /// Element id (FQN).
         id: String,
+        /// Dependents only.
         #[arg(long = "in", conflicts_with_all = ["out", "both"])]
         in_: bool,
+        /// Dependencies only (default).
         #[arg(long, conflicts_with = "both")]
         out: bool,
+        /// Both directions.
         #[arg(long)]
         both: bool,
+        /// Hops to follow.
         #[arg(long, default_value_t = 1)]
         depth: u32,
+        /// Cursor from a truncated answer.
         #[arg(long)]
         after: Option<String>,
     },
+    /// Transitive dependents: what breaks when this element changes.
     Impact {
+        /// Element id (FQN).
         id: String,
+        /// Cursor from a truncated answer.
         #[arg(long)]
         after: Option<String>,
     },
+    /// Shortest dependency path between two elements.
     Path {
+        /// Start element.
         a: String,
+        /// End element.
         b: String,
+        /// Cursor from a truncated answer.
         #[arg(long)]
         after: Option<String>,
     },
+    /// A process: its steps and the elements each step links to.
     Process {
+        /// Element id (FQN).
         id: String,
+        /// Cursor from a truncated answer.
         #[arg(long)]
         after: Option<String>,
     },
@@ -106,67 +133,99 @@ pub enum Command {
         #[command(flatten)]
         w: WriteFlags,
     },
+    /// Set `k=v` props on an element.
     Set {
+        /// Element id (FQN).
         id: String,
+        /// `k=v` pairs.
         props: Vec<String>,
         #[command(flatten)]
         w: WriteFlags,
     },
+    /// Remove props by key from an element.
     Unset {
+        /// Element id (FQN).
         id: String,
+        /// Prop keys to remove.
         keys: Vec<String>,
         #[command(flatten)]
         w: WriteFlags,
     },
+    /// Add an edge `from -> to`, optional `--label` and `k=v` props.
     Connect {
+        /// Source element.
         from: String,
+        /// Target element.
         to: String,
+        /// Edge label.
         #[arg(long)]
         label: Option<String>,
+        /// `k=v` pairs.
         props: Vec<String>,
         #[command(flatten)]
         w: WriteFlags,
     },
+    /// Remove the edge `from -> to` (`--label` picks one of several).
     Disconnect {
+        /// Source element.
         from: String,
+        /// Target element.
         to: String,
+        /// Pick one edge when several exist.
         #[arg(long)]
         label: Option<String>,
         #[command(flatten)]
         w: WriteFlags,
     },
+    /// Link a process element (BPMN task id) to landscape targets, `--note` optional.
     Link {
+        /// Process id.
         process: String,
+        /// BPMN element id inside the process.
         element: String,
+        /// Landscape elements the step touches.
         #[arg(required = true)]
         targets: Vec<String>,
+        /// Free-text note on the link.
         #[arg(long)]
         note: Option<String>,
         #[command(flatten)]
         w: WriteFlags,
     },
+    /// Remove links from a process element to targets (all when none given).
     Unlink {
+        /// Process id.
         process: String,
+        /// BPMN element id inside the process.
         element: String,
+        /// Targets to unlink (default: all).
         targets: Vec<String>,
         #[command(flatten)]
         w: WriteFlags,
     },
+    /// Rename an element id and every reference to it.
     Rename {
+        /// Current id.
         id: String,
+        /// New id.
         new_id: String,
         #[command(flatten)]
         w: WriteFlags,
     },
     /// New parent, or `-` for the root.
     Move {
+        /// Element to move.
         id: String,
+        /// New parent id, or `-` for the root.
         parent: String,
         #[command(flatten)]
         w: WriteFlags,
     },
+    /// Delete an element; `--cascade` also its children and edges.
     Remove {
+        /// Element id (FQN).
         id: String,
+        /// Also delete children and their edges.
         #[arg(long)]
         cascade: bool,
         #[command(flatten)]
@@ -177,19 +236,28 @@ pub enum Command {
         #[command(flatten)]
         w: WriteFlags,
     },
+    /// List views (automatic and declared) with their element counts.
     Views,
+    /// Print the computed layout of one view.
     Layout {
+        /// View id (see `views`).
         view: String,
     },
+    /// Export the landscape: json, svg, html or mermaid.
     Export {
+        /// Output format.
         #[command(subcommand)]
         what: Export,
     },
+    /// BPMN integration: links found in `.bpmn` files.
     Bpmn {
+        /// Action.
         #[command(subcommand)]
         what: Bpmn,
     },
+    /// Live viewer over HTTP on 127.0.0.1; reloads when files change.
     Serve {
+        /// Port to listen on (0 = any free port).
         #[arg(long, default_value_t = 4270)]
         port: u16,
     },
@@ -197,6 +265,7 @@ pub enum Command {
     Guide,
     /// JSON schema of the model.
     Schema,
+    /// Create a starter `main.land` when none exists.
     Init {
         /// Append a landkit block to AGENTS.md / CLAUDE.md.
         #[arg(long)]
@@ -208,24 +277,33 @@ pub enum Command {
 
 #[derive(Subcommand)]
 pub enum Export {
+    /// The full model as JSON.
     Json {
+        /// Write here instead of stdout.
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Pre-rendered SVG per view.
     Svg {
+        /// Only this view.
         #[arg(long)]
         view: Option<String>,
         /// Directory (all views) or file (with `--view`).
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// One self-contained interactive HTML page.
     Html {
+        /// Write here instead of stdout.
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// A view as a Mermaid flowchart.
     Mermaid {
         #[arg(long, default_value = "index")]
+        /// View id.
         view: String,
+        /// Write here instead of stdout.
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
@@ -233,6 +311,11 @@ pub enum Export {
 
 #[derive(Subcommand)]
 pub enum Bpmn {
-    Links { file: String },
+    /// `.bpmn` links to landscape elements, and whether they resolve.
+    Links {
+        /// Path to the `.bpmn` file.
+        file: String,
+    },
+    /// Links of every `.bpmn` under the root.
     Scan,
 }

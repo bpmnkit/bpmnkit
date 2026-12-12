@@ -1098,6 +1098,20 @@ not code.
 - [ ] M4: Slack agent tool (generate, fix loop, manifest approval, deploy)
 - [x] Fly appliance M1 (`doc/wasm-workers/plan-fly.md`): image, `fly.toml`, `deploy.sh`, builder `/healthz`, `smoke.sh`, guide
 
+## landkit — system landscapes (`doc/landkit/`)
+
+- [x] v1: `.land` grammar, multi-file merge, `check` codes, `fmt`
+- [x] v1: read and edit commands, token budget, `guide`, `init --ai`, `apply`
+- [x] v1: BPMN bridge (`process`/`step`, job-type binding, `bpmn links|scan`)
+- [x] v1: JSON model + schema; `export json|svg|html|mermaid`; layout and automatic/explicit views
+- [x] v1: viewer, `serve` with live reload, MCP with 10 tools
+- [ ] v1.x: user kinds, `capability`, `data` on relations
+- [ ] v1.x: LSP and VS Code extension
+- [ ] v1.x: JSON → DSL import; LikeC4, Structurizr and Backstage importers
+- [ ] v1.x: BPMN push/pull of `landkit:uses`; BPMN pane and system badges in studio/editor
+- [ ] v1.x: PNG export, orthogonal routing, WASM build, playground, live editing
+- [ ] v1.x: studio integration, MCP over HTTP
+
 ## BPMN → Rust (`doc/bpmn-to-rust/plan.md`)
 
 - [x] Phase 8: external-job stubs, `compile --image`, `bpmnkit-c8-types::key`
