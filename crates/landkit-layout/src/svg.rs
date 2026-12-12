@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use landkit_core::{VEdge, VNode, ViewGraph};
+use landkit_core::{Kind, VEdge, VNode, ViewGraph};
 use serde_json::{json, Value};
 
 use crate::css::VIEW_CSS;
@@ -18,7 +18,9 @@ pub struct SvgOptions {
 }
 
 const PAD_X: i32 = 16;
-const TITLE_STEP: i32 = 18;
+const TITLE_STEP: i32 = 20;
+/// Height of a store's top ellipse (twice its `ry`).
+const STORE_CAP: i32 = 20;
 const LINE_STEP: i32 = 16;
 
 fn esc(s: &str) -> String {
@@ -56,11 +58,11 @@ fn depth(n: &VNode, by_id: &HashMap<&str, &VNode>) -> usize {
     d
 }
 
-fn title_lines(n: &VNode, w: i32) -> Vec<String> {
+fn title_lines(n: &VNode, b: &NodeBox) -> Vec<String> {
     if n.compound {
-        return vec![clamp_to(&n.title, chars_fit(w - 2 * PAD_X, 12))];
+        return vec![clamp_to(&n.title, chars_fit(b.w - 2 * PAD_X, 12))];
     }
-    wrap(&n.title, chars_fit(w - 2 * PAD_X, 16), 2)
+    wrap(&n.title, chars_fit(inset(n, b).1, 15), 2)
 }
 
 fn clamp_to(s: &str, max: usize) -> String {
@@ -151,52 +153,97 @@ fn compound_svg(n: &VNode, b: &NodeBox) -> String {
     let _ = write!(
         s,
         "<text class=\"lk-eyebrow\" x=\"{tx}\" y=\"{}\">{}</text><text class=\"lk-title\" x=\"{tx}\" y=\"{}\">{}</text></g>",
-        b.y + 16,
-        n.kind.as_str().to_uppercase(),
-        b.y + 32,
-        tspans(&title_lines(n, b.w), tx, TITLE_STEP),
+        b.y + 18,
+        esc(&eyebrow(n)),
+        b.y + 34,
+        tspans(&title_lines(n, b), tx, TITLE_STEP),
     );
     s
 }
 
-fn leaf_svg(n: &VNode, b: &NodeBox) -> String {
-    let tx = b.x + PAD_X;
-    let fit = |px| chars_fit(b.w - 2 * PAD_X, px);
-    let title = title_lines(n, b.w);
-    let mut y = b.y + 42 + TITLE_STEP * (title.len().max(1) as i32 - 1);
-    let title_y = b.y + 42;
-    let foot_y = b.y + b.h - 12;
-
-    let (tech_y, tech) = (
-        y + LINE_STEP,
-        n.tech.as_deref().map(|t| clamp_to(t, fit(11))),
-    );
-    if tech.is_some() {
-        y += LINE_STEP;
+/// Kind label above the title; non-default status and `external` read as words, so a coloured
+/// border never needs a legend.
+fn eyebrow(n: &VNode) -> String {
+    let mut s = String::new();
+    if n.external {
+        s.push_str("EXTERNAL ");
     }
-    let desc_y = y + LINE_STEP;
-    let room = ((foot_y - LINE_STEP - desc_y) / LINE_STEP + 1).clamp(0, 3) as usize;
+    s.push_str(&n.kind.as_str().to_uppercase());
+    let st = status_str(n);
+    if !st.is_empty() && st != "live" {
+        let _ = write!(s, " · {}", st.to_uppercase());
+    }
+    if n.implicit {
+        s.push_str(" · IMPLICIT");
+    }
+    s
+}
+
+/// Inner text box of a shape: queues lose their rounded ends, stores their top cap.
+fn inset(n: &VNode, b: &NodeBox) -> (i32, i32, i32) {
+    match n.kind {
+        Kind::Queue => (b.x + b.h / 3, b.w - 2 * (b.h / 3), b.y),
+        Kind::Store => (b.x + PAD_X, b.w - 2 * PAD_X, b.y + STORE_CAP),
+        _ => (b.x + PAD_X, b.w - 2 * PAD_X, b.y),
+    }
+}
+
+/// Centred card in the style of C4 tools: kind on top, footer at the bottom, and title, tech
+/// and description as one block centred in between.
+fn leaf_svg(n: &VNode, b: &NodeBox) -> String {
+    let (ix, iw, top) = inset(n, b);
+    let cx = ix + iw / 2;
+    let fit = |px| chars_fit(iw, px);
+    let eyebrow_y = top + 20;
+    let foot_text = clamp_to(&foot(n), fit(10));
+    let foot_y = b.y + b.h - 12;
+    // Middle band: below the eyebrow, above the footer (or the bottom padding when there is none).
+    let band_top = eyebrow_y + 8;
+    let band_bot = if foot_text.is_empty() {
+        b.y + b.h - 10
+    } else {
+        foot_y - 14
+    };
+
+    let title = title_lines(n, b);
+    let tech = n.tech.as_deref().map(|t| clamp_to(t, fit(11)));
+    let fixed = TITLE_STEP * title.len().max(1) as i32 + tech.as_ref().map_or(0, |_| LINE_STEP);
+    let room = ((band_bot - band_top - fixed - 4) / LINE_STEP).clamp(0, 2) as usize;
     let desc = n
         .desc
         .as_deref()
         .map(|d| wrap(d, fit(12), room))
         .unwrap_or_default();
+    let block = fixed
+        + if desc.is_empty() {
+            0
+        } else {
+            4 + LINE_STEP * desc.len() as i32
+        };
+    // Baselines sit ~4 px above the bottom of each line box.
+    let mut y = band_top + (band_bot - band_top - block) / 2;
+    let title_y = y + TITLE_STEP - 4;
+    y += TITLE_STEP * title.len().max(1) as i32;
+    let tech_y = y + LINE_STEP - 4;
+    if tech.is_some() {
+        y += LINE_STEP;
+    }
+    let desc_y = y + 4 + LINE_STEP - 4;
 
     let mut s = node_open(n, false);
     s.push_str(&shapes::shape(n.kind, b.x, b.y, b.w, b.h));
     let _ = write!(
         s,
-        "<text class=\"lk-eyebrow\" x=\"{tx}\" y=\"{}\">{}</text>\
-<text class=\"lk-title\" x=\"{tx}\" y=\"{title_y}\">{}</text>\
-<text class=\"lk-tech\" x=\"{tx}\" y=\"{tech_y}\">{}</text>\
-<text class=\"lk-desc\" x=\"{tx}\" y=\"{desc_y}\">{}</text>\
-<text class=\"lk-foot\" x=\"{tx}\" y=\"{foot_y}\">{}</text></g>",
-        b.y + 20,
-        n.kind.as_str().to_uppercase(),
-        tspans(&title, tx, TITLE_STEP),
+        "<text class=\"lk-eyebrow\" x=\"{cx}\" y=\"{eyebrow_y}\">{}</text>\
+<text class=\"lk-title\" x=\"{cx}\" y=\"{title_y}\">{}</text>\
+<text class=\"lk-tech\" x=\"{cx}\" y=\"{tech_y}\">{}</text>\
+<text class=\"lk-desc\" x=\"{cx}\" y=\"{desc_y}\">{}</text>\
+<text class=\"lk-foot\" x=\"{cx}\" y=\"{foot_y}\">{}</text></g>",
+        esc(&clamp_to(&eyebrow(n), fit(10))),
+        tspans(&title, cx, TITLE_STEP),
         esc(tech.as_deref().unwrap_or("")),
-        tspans(&desc, tx, LINE_STEP),
-        esc(&clamp_to(&foot(n), fit(10))),
+        tspans(&desc, cx, LINE_STEP),
+        esc(&foot_text),
     );
     s
 }
@@ -324,7 +371,7 @@ pub fn layout_json(g: &ViewGraph, l: &Layout) -> Value {
         .iter()
         .filter_map(|n| {
             let b = boxes.get(n.id.as_str())?;
-            Some(json!({ "id": n.id, "x": b.x, "y": b.y, "w": b.w, "h": b.h, "lines": title_lines(n, b.w) }))
+            Some(json!({ "id": n.id, "x": b.x, "y": b.y, "w": b.w, "h": b.h, "lines": title_lines(n, b) }))
         })
         .collect();
     let edges: Vec<Value> = g

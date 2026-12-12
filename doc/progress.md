@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-12 — landkit: renderer and viewer polish
+
+Cards are C4-style: kind, title, tech and description centred, the middle block centred
+vertically; text is inset by shape (queue loses `h/3` per side, store its 20 px cap) and the
+footer is cut with `…`. Smaller fixed sizes (leaf 240×112, system 280×120). The kind label names
+non-live status, `external` and `implicit` (`SYSTEM · DEPRECATED`, `EXTERNAL SYSTEM`), so the
+deprecated border explains itself. Fixed: `.lk-view text` outranked `.lk-title` (every label was
+12 px); the store cap was a hole. Dark theme mixes cards 58 % toward the surface for contrast;
+external nodes under a lens hue get light text. Viewer: fit scales up to 1.25 with a 48 px
+margin, summary counts use singular/plural and wrap whole, process steps put the target on its own
+line, the command row wraps. Layout snapshots re-blessed. Screenshots: `doc/landkit/img/`.
+Not done: edge routing through compounds (layout rewrite).
+
 ## 2026-12-12 — landkit v1: docs, agent-first help, cleanup (S12)
 
 User guide (`guides/landkit.md`: DSL, CLI, MCP setup, BPMN links, viewer), `doc/features.md`, `doc/roadmap.md` (v1 ticked, v1.x open), README paragraph, docspack rebuilt (`npx bpmnkit-docs ask "landkit impact"` hits it). Every `landkit` subcommand and argument now has help text (test `every_subcommand_has_help_text`). `views::visible` takes the view id instead of finding it by pointer. `@bpmnkit/landkit-viewer` lost its unused `@bpmnkit/canvas` dependency; it stays private, so no published-package steps.

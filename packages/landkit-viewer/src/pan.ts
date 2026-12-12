@@ -8,6 +8,8 @@ export interface Pan {
 
 const MIN = 0.1
 const MAX = 6
+// Small views fill more of the stage, but not so far that 12 px labels look like headings.
+const FIT_MAX = 1.25
 
 export function createPan(
 	stage: HTMLElement,
@@ -75,7 +77,7 @@ export function createPan(
 		fit() {
 			const { w, h } = size()
 			const r = rect()
-			scale = Math.min(MAX, Math.max(MIN, Math.min((r.w - 48) / w, (r.h - 48) / h, 1)))
+			scale = Math.min(MAX, Math.max(MIN, Math.min((r.w - 96) / w, (r.h - 96) / h, FIT_MAX)))
 			tx = (r.w - w * scale) / 2
 			ty = (r.h - h * scale) / 2
 			apply()

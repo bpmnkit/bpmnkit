@@ -3,19 +3,20 @@
 
 /// Styles for the classes of plan §2.7, including the viewer state classes.
 pub const VIEW_CSS: &str = r#"
-.lk-view{font-family:var(--bpmnkit-font,system-ui,-apple-system,sans-serif);color:var(--bpmnkit-fg,#1a1a2e);--lk-card:var(--bpmnkit-accent,#1a56db);--lk-on:var(--bpmnkit-accent-fg,#ffffff)}
-.lk-view text{font-size:12px;fill:var(--lk-on)}
+.lk-view{font-family:var(--bpmnkit-font,system-ui,-apple-system,sans-serif);font-size:12px;color:var(--bpmnkit-fg,#1a1a2e);--lk-card:var(--bpmnkit-accent,#1a56db);--lk-on:var(--bpmnkit-accent-fg,#ffffff)}
+.lk-view text{fill:var(--lk-on)}
+.lk-node:not(.lk-compound) text{text-anchor:middle}
 .lk-node{cursor:pointer;transition:opacity 150ms}
 .lk-node:focus{outline:none}
-.lk-shape{fill:var(--lk-card);stroke:color-mix(in srgb,var(--lk-card) 70%,black);stroke-width:1}
+.lk-shape{fill:color-mix(in srgb,var(--lk-card) var(--lk-tone,100%),var(--bpmnkit-surface,#ffffff));stroke:color-mix(in srgb,var(--lk-card) 75%,black);stroke-width:1}
 .lk-kind-actor{--lk-card:var(--bpmnkit-teal,#0d9488)}
 .lk-external{--lk-card:color-mix(in srgb,var(--bpmnkit-fg-muted,#6666a0) 55%,var(--bpmnkit-surface,#ffffff));--lk-on:var(--bpmnkit-fg,#1a1a2e)}
 .lk-glyph{fill:none;stroke:var(--lk-on);stroke-width:1.5}
-.lk-eyebrow{font-family:var(--bpmnkit-font-mono,ui-monospace,monospace);font-size:10px;letter-spacing:.08em;opacity:.8}
-.lk-title{font-size:16px;font-weight:600}
-.lk-tech{font-family:var(--bpmnkit-font-mono,ui-monospace,monospace);font-size:11px;opacity:.9}
-.lk-desc{font-size:12px;opacity:.8}
-.lk-foot{font-family:var(--bpmnkit-font-mono,ui-monospace,monospace);font-size:10px;opacity:.8}
+.lk-eyebrow{font-family:var(--bpmnkit-font-mono,ui-monospace,monospace);font-size:10px;letter-spacing:.08em;opacity:.7}
+.lk-title{font-size:15px;font-weight:600}
+.lk-tech{font-family:var(--bpmnkit-font-mono,ui-monospace,monospace);font-size:11px;opacity:.8}
+.lk-desc{font-size:12px;opacity:.85}
+.lk-foot{font-family:var(--bpmnkit-font-mono,ui-monospace,monospace);font-size:10px;opacity:.7}
 .lk-compound .lk-shape{fill:color-mix(in srgb,var(--bpmnkit-surface-2,#eeeef8) 60%,transparent);stroke:var(--bpmnkit-border,#d0d0e8)}
 .lk-compound .lk-eyebrow,.lk-compound .lk-title{fill:var(--bpmnkit-fg-muted,#6666a0)}
 .lk-compound .lk-title{font-family:var(--bpmnkit-font-mono,ui-monospace,monospace);font-size:12px;font-weight:600;text-transform:uppercase}
@@ -40,6 +41,7 @@ pub const VIEW_CSS: &str = r#"
 .lk-lens-hard .lk-shape{stroke:var(--bpmnkit-danger,#dc2626);stroke-width:2.5}
 .lk-lens-soft .lk-shape{stroke:var(--bpmnkit-warn,#d97706);stroke-width:2;stroke-dasharray:4 3}
 .lk-lens-step .lk-shape{stroke:var(--bpmnkit-teal,#0d9488);stroke-width:2.5}
+.lk-external[class*="lk-lens-hue-"]{--lk-on:var(--bpmnkit-accent-fg,#ffffff)}
 .lk-lens-hue-0{--lk-card:color-mix(in srgb,var(--bpmnkit-accent,#1a56db) 100%,transparent)}
 .lk-lens-hue-1{--lk-card:var(--bpmnkit-teal,#0d9488)}
 .lk-lens-hue-2{--lk-card:color-mix(in srgb,var(--bpmnkit-accent,#1a56db) 55%,var(--bpmnkit-teal,#0d9488))}

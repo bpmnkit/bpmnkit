@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use landkit_core::{Direction, Kind, Status, VEdge, VNode, ViewGraph};
 use landkit_layout::compound::layout;
-use landkit_layout::{Layout, NodeBox, PAD, RANK_GAP, TITLE_BAND};
+use landkit_layout::{Layout, NodeBox, LEAF, PAD, RANK_GAP, SYSTEM, TITLE_BAND};
 use serde_json::Value;
 
 // ---------------------------------------------------------------- graph building
@@ -373,9 +373,9 @@ fn single_node() {
     let l = layout(&load("single"));
     assert_eq!(
         (l.nodes[0].x, l.nodes[0].y, l.nodes[0].w, l.nodes[0].h),
-        (24, 24, 280, 140)
+        (24, 24, SYSTEM.0, SYSTEM.1)
     );
-    assert_eq!((l.width, l.height), (328, 188));
+    assert_eq!((l.width, l.height), (328, 24 + SYSTEM.1 + 24));
     assert!(l.edges.is_empty());
 }
 
@@ -487,7 +487,7 @@ fn compound_sized_by_content() {
     assert_eq!(a.y - s.y, TITLE_BAND);
     assert_eq!(s.x + s.w - (a.x + a.w), PAD);
     assert_eq!(s.y + s.h - (b.y + b.h), PAD);
-    assert_eq!(s.h, TITLE_BAND + 120 + RANK_GAP + 120 + PAD);
+    assert_eq!(s.h, TITLE_BAND + LEAF.1 + RANK_GAP + LEAF.1 + PAD);
 
     let mut g = g;
     g.direction = Direction::Right;

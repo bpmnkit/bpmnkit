@@ -216,6 +216,12 @@ describe("details and keys", () => {
 		expect(writeText).toHaveBeenCalledWith("landkit describe commerce")
 	})
 
+	it("landscape summary counts with singular and plural nouns", () => {
+		open()
+		const stats = [...host.querySelectorAll(".lkv-stats span")].map((s) => s.textContent)
+		expect(stats).toEqual(["14 elements", "1 process", "2 teams", "0 errors"])
+	})
+
 	it("shop details list features, processes and source", () => {
 		open()
 		viewer?.store.set({ select: "commerce.shop.api" })

@@ -3,6 +3,8 @@
 export const CHROME_CSS = `
 body:has(.lkv){margin:0}
 .lkv[data-theme="dark"]{--bpmnkit-ds-canvas:var(--bpmnkit-ds-dark-code,#0f1114);--bpmnkit-ds-surface:var(--bpmnkit-ds-dark,#14161a);--bpmnkit-ds-ink:var(--bpmnkit-ds-ink-on-dark,#f4f5f7);--bpmnkit-ds-ink-2:var(--bpmnkit-ds-ink-on-dark-2,#c8ccd2);--bpmnkit-ds-ink-3:var(--bpmnkit-ds-ink-muted,#9aa1aa);--bpmnkit-ds-ink-4:var(--bpmnkit-ds-ink-muted,#9aa1aa);--bpmnkit-ds-line:var(--bpmnkit-ds-line-dark,#2c3038);--bpmnkit-ds-line-soft:var(--bpmnkit-ds-line-dark,#2c3038);--bpmnkit-ds-line-strong:var(--bpmnkit-ds-ink-on-dark,#f4f5f7);--bpmnkit-ds-accent:var(--bpmnkit-ds-accent-on-dark,#c9755c);--bpmnkit-ds-accent-tint:var(--bpmnkit-ds-line-dark,#2c3038)}
+/* Dark: cards mix toward the surface so white text keeps contrast on the lighter dark-theme hues. */
+.lkv[data-theme="dark"] .lk-view{--lk-tone:58%}
 .lkv{display:flex;flex-direction:column;height:100vh;min-height:360px;background:var(--bpmnkit-ds-canvas,#fbfbfc);color:var(--bpmnkit-ds-ink,#14161a);font-family:var(--bpmnkit-ds-font-sans,system-ui,sans-serif);font-size:14px}
 .lkv *{box-sizing:border-box;border-radius:0}
 .lkv-top,.lkv-foot{display:flex;align-items:center;gap:12px;padding:6px 12px;background:var(--bpmnkit-ds-surface,#fff);font-family:var(--bpmnkit-ds-font-mono,ui-monospace,monospace);font-size:12px}
@@ -32,14 +34,21 @@ body:has(.lkv){margin:0}
 .lkv-details h2{margin:0 0 4px;font-size:18px;font-weight:600}
 .lkv-details h3{margin:16px 0 4px;font-family:var(--bpmnkit-ds-font-mono,ui-monospace,monospace);font-size:11px;font-weight:400;letter-spacing:.08em;text-transform:uppercase;color:var(--bpmnkit-ds-ink-3,#5c6470);border-top:1px solid var(--bpmnkit-ds-line-soft,#e4e6ea);padding-top:8px}
 .lkv-meta,.lkv-hint{margin:0;font-family:var(--bpmnkit-ds-font-mono,ui-monospace,monospace);font-size:12px;color:var(--bpmnkit-ds-ink-3,#5c6470)}
+.lkv-stats{display:flex;flex-wrap:wrap;gap:0 6px}
+.lkv-stats span{white-space:nowrap}
+.lkv-stats span:not(:last-child)::after{content:" ·"}
+.lkv-hint{margin-top:12px}
 .lkv-desc{margin:8px 0}
 .lkv-props{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:12px 0;font-size:12px}
 .lkv-props dt{font-family:var(--bpmnkit-ds-font-mono,ui-monospace,monospace);color:var(--bpmnkit-ds-ink-3,#5c6470)}
 .lkv-props dd{margin:0;word-break:break-word}
 .lkv-list,.lkv-steps{margin:0;padding:0 0 0 16px;font-size:13px}
 .lkv-list{list-style:none;padding:0}
-.lkv-cmd{display:flex;gap:8px;align-items:center;justify-content:space-between}
-.lkv-cmd code{font-family:var(--bpmnkit-ds-font-mono,ui-monospace,monospace);font-size:12px;word-break:break-all}
+.lkv-steps li{margin-bottom:6px}
+.lkv-steps .lkv-meta{display:block;word-break:break-all}
+.lkv-list li{padding:2px 0}
+.lkv-cmd{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.lkv-cmd code{font-family:var(--bpmnkit-ds-font-mono,ui-monospace,monospace);font-size:12px;overflow-wrap:anywhere}
 .lkv :focus-visible,.lkv-canvas .lk-node:focus-visible .lk-shape{outline:2px dashed var(--bpmnkit-ds-accent,#a8503a);outline-offset:2px}
 .lkv-canvas .lk-node:focus-visible{outline:none}
 .lkv-canvas .lk-node:focus-visible .lk-shape{outline:none;stroke:var(--bpmnkit-accent,#1a56db);stroke-width:2;stroke-dasharray:6 3}
