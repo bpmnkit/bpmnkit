@@ -96,8 +96,10 @@ system billing "Billing" {
 - `check`: an unknown `in` is `L201`; strict mode requires `in` and `create` (`L307`); one `env` twice in a
   system is `L308`. Anything in a `.land` or BPMN file that looks like a real credential (`sk_live_…`,
   `ghp_…`, `xoxb-…`, `AKIA…`, PEM blocks, JWTs, long high-entropy tokens), in a value, title, label or
-  comment, is error `L306`; it is masked as `REDACTED…`, never echoed and never reaches the model, an
-  export, an MCP result or the viewer.
+  comment, is error `L306` (escaped or entity-encoded forms included); it is masked as `REDACTED…` in
+  every output: CLI, export, MCP result, `serve` and the viewer. No write, even with `--force` or MCP
+  `force: true`, puts such a value into a `.land` file. The detector is a heuristic: a short password
+  or a custom token format is not recognised.
 - BPMN: connector refs `{{secrets.NAME}}` and FEEL `secrets.NAME` bind to the secret whose `env` (or id)
   is `NAME`, so `landkit impact stripe-key` lists the process steps; an unknown name is `L408`.
 - `landkit secrets [selector] [--format text|json|env]` prints the checklist per system (env, store,

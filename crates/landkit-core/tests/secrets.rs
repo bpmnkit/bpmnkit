@@ -187,6 +187,32 @@ fn credential_values_are_errors_that_never_echo_the_value() {
     }
 }
 
+/// The detector reads decoded strings: an escape before or inside a key hides nothing.
+#[test]
+fn escaped_credentials_are_l306_and_never_in_the_model() {
+    // Intentionally fake placeholders for the L306 detector test; not credentials.
+    for v in [
+        r#""a\nsk_live_FAKEFAKEZZ""#,
+        r#""a\tsk_live_FAKEFAKEZZ""#,
+        r#""a\"sk_live_FAKEFAKEZZ""#,
+        r#""a\\sk_live_FAKEFAKEZZ""#,
+        r#""sk_live_FA\KEFAKEZZ""#,
+        r#"'a\nsk_live_FAKEFAKEZZ'"#,
+    ] {
+        for src in [
+            format!("system pay {v} {{}}\n"),
+            format!("system s \"S\" {{ desc: {v} }}\n"),
+        ] {
+            let m = one(&src);
+            let d = m.diagnostics.iter().find(|d| d.code == Code::L306);
+            let d = d.unwrap_or_else(|| panic!("no L306 for {src}"));
+            assert_eq!((d.line, d.file.as_str()), (1, "main.land"));
+            let json = m.to_json();
+            assert!(!json.contains("FAKEFAKE"), "{json}");
+        }
+    }
+}
+
 #[test]
 fn ordinary_values_are_not_credentials() {
     for v in [

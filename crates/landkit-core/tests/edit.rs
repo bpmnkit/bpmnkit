@@ -709,3 +709,31 @@ fn secrets_add_set_and_rename_their_store() {
     .unwrap_err();
     assert!(!format!("{e:?}").contains("FAKEFAKE"), "{e:?}");
 }
+
+/// L306 is not an ordinary error: no `force` or dry run writes or echoes a credential.
+#[test]
+fn a_credential_is_never_written_even_forced() {
+    // Intentionally fake placeholders for the L306 guard; not credentials.
+    let writes = [
+        r#"{"op":"set","id":"a","props":{"desc":"sk_live_FAKEFAKEZZ"}}"#,
+        r#"{"op":"set","id":"a","props":{"title":"a\nsk_live_FAKEFAKEZZ"}}"#,
+        r#"{"op":"add","kind":"system","id":"b","title":"x\tsk_live_FAKEFAKEZZ"}"#,
+        r#"{"op":"connect","from":"a","to":"a","label":"sk_live_FAKEFAKEZZ"}"#,
+    ];
+    for w in writes {
+        for (force, dry_run) in [(false, false), (true, false), (true, true)] {
+            let opts = ApplyOptions {
+                force,
+                dry_run,
+                ..ApplyOptions::default()
+            };
+            let e = apply(&ws(&[("main.land", "system a \"A\"\n")]), &ops(w), &opts).expect_err(w);
+            assert!(matches!(e, EditError::Credential { .. }), "{w}: {e:?}");
+            assert!(!format!("{e} {e:?}").contains("FAKEFAKE"), "{w}: {e}");
+        }
+    }
+    // A credential already in the file is not added by an unrelated edit, so that edit runs.
+    let text = "system a \"A\" { desc: sk_live_FAKEFAKEZZ }\n";
+    let r = run(text, r#"{"op":"set","id":"a","props":{"tech":"Go"}}"#).unwrap();
+    assert!(r.changed);
+}

@@ -1,5 +1,13 @@
 # Progress
 
+## 2026-12-13 — landkit: PR #383 review fixes (round 12, decoded credentials, one sink)
+
+- Detector reads text as written (an escape such as `\n` or `\u000A` is a token boundary) and decoded (backslash escapes, XML character references and named entities), mapping hits back to source bytes: `"a\nsk_live_…"` in `.land` and `&#115;k_live_…` in BPMN are now L306 and masked. BPMN hits get an L306 at their line/column in the `.bpmn` file.
+- One output path: `landkit/src/out.rs` takes only `Redacted` (core `secret::Redacted`, built by redacting); stdout, stderr, MCP lines, `serve` responses and `/events`, export files and clap usage errors go through it; `tests/sinks.rs` fails on any other write.
+- L306 is not forceable: `EditError::Credential` (before `force`/dry run) and `load::write_all` refuse to add a credential-looking value to a `.land` file, value not echoed.
+- Detector: `xoxs-` `xoxa-` `xoxr-` `rk_live_` `rk_test_` `ghs_` `ghu_`, unsigned JWTs, prefixes after `_`/`-` (`key_sk_live_…`); long CamelCase ids are no longer flagged.
+- Tests: noecho covers 7 key shapes, escaped `.land` and entity-spelled BPMN, every write command (plain, `--force`, dry run), `apply`, MCP `land_edit` force, usage errors, `/events`. Docs (design, guide, features) state the guarantee and its limit.
+
 ## 2026-12-13 — landkit: PR #383 review fixes (round 11, never echo a credential)
 
 - One detector, `secret::credential_ranges`: `analyze` masks every hit in `.land` text before parsing (same-length `REDACTED___`, spans stay valid) and reports L306 for titles, labels, ids and comments too; BPMN is masked at its one parse entry (`parse_masked`) for bind, `links` and `scan`. `Diagnostic` constructors redact message, hint and fix; every sink redacts again: CLI stdout/stderr, export files, MCP responses, `serve` bodies, the viewer payload.

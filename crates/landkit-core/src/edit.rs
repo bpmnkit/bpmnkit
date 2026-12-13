@@ -41,10 +41,25 @@ pub struct EditResult {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EditError {
-    Unknown { id: String, suggest: Option<String> },
-    Referenced { id: String, by: Vec<String> },
-    AddsErrors { diagnostics: Vec<Diagnostic> },
-    Invalid { message: String },
+    Unknown {
+        id: String,
+        suggest: Option<String>,
+    },
+    Referenced {
+        id: String,
+        by: Vec<String>,
+    },
+    AddsErrors {
+        diagnostics: Vec<Diagnostic>,
+    },
+    Invalid {
+        message: String,
+    },
+    /// The edit would write a credential-looking value (L306) into `file`. Never forceable; the
+    /// value itself is not carried, so no error path can echo it.
+    Credential {
+        file: String,
+    },
 }
 
 impl fmt::Display for EditError {
@@ -64,6 +79,11 @@ impl fmt::Display for EditError {
                 write!(f, "the edit adds {} error(s)", diagnostics.len())
             }
             EditError::Invalid { message } => f.write_str(message),
+            EditError::Credential { file } => write!(
+                f,
+                "refused: the edit writes a credential-looking value into `{file}` (L306); \
+                 store it in a secret manager and describe it with a `secret` element"
+            ),
         }
     }
 }
@@ -97,6 +117,15 @@ pub fn apply(ws: &Workspace, ops: &[EditOp], opts: &ApplyOptions) -> Result<Edit
         .into_iter()
         .filter(|f| old(&f.path) != Some(f.text.as_str()))
         .collect();
+    // Before `force` and dry runs: L306 is the one error no flag may write.
+    if let Some(f) = files
+        .iter()
+        .find(|f| crate::secret::adds_credential(old(&f.path), &f.text))
+    {
+        return Err(EditError::Credential {
+            file: f.path.clone(),
+        });
+    }
     let added = added_errors(&before, &after);
     if !added.is_empty() && !opts.force {
         return Err(EditError::AddsErrors { diagnostics: added });

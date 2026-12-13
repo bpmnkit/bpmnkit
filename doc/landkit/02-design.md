@@ -286,12 +286,24 @@ system billing "Billing" {
 - `in` resolves lexically from the secret; an unknown name is `L201` (no implicit element), a team or
   process `L205`. The store counts as related (no `L303`); secrets themselves never get `L303`.
 - All source text (titles, labels, ids, values, comments) and every BPMN file is scanned for
-  credential shapes: prefixes `sk_live_` `sk_test_` `sk-` `ghp_` `gho_` `github_pat_` `glpat-` `npm_`
-  `AIza` `xoxb-` `xoxp-` `xapp-` followed by a token, `AKIA`/`ASIA` key ids, `-----BEGIN`, JWTs, and
-  tokens of 32+ chars (base64 `/` and `+` included) mixing cases and digits with entropy ≥ 4.2
-  bits/char. A hit is `L306` and is masked (`REDACTED___`, same length) before parsing, so the model,
-  diagnostics and exports never hold it; a property holding one is dropped. As a second line, every
-  output (stdout, stderr, export files, MCP responses, `serve` bodies, the viewer payload) is redacted.
+  credential shapes: prefixes `sk_live_` `sk_test_` `rk_live_` `rk_test_` `sk-` `ghp_` `gho_` `ghs_`
+  `ghu_` `github_pat_` `glpat-` `npm_` `AIza` `xoxb-` `xoxp-` `xoxs-` `xoxa-` `xoxr-` `xapp-` followed
+  by a token (after a non-alphanumeric char or an escape, so `key_sk_live_…` counts and `mask_live_…`
+  does not), `AKIA`/`ASIA` key ids, `-----BEGIN`, JWTs (unsigned too), and tokens of 32+ chars (base64
+  `/` and `+` included) mixing cases and digits with entropy ≥ 4.2 bits/char, except CamelCase
+  identifiers (lower-case runs of 3+ letters on average). The text is read as written, where an escape
+  (`\n`, `\u000A`) is a boundary, and decoded (backslash escapes, XML character references and named
+  entities), each hit mapped back to the bytes that spell it.
+- A hit in `.land` is `L306` at its place and is masked (`REDACTED___`, same length) before parsing, so
+  the model, diagnostics and exports never hold it; a property holding one is dropped. A hit in a bound
+  BPMN file is `L306` at its line and column in that file, masked before the XML is parsed.
+- Guarantees: (1) every byte the CLI, the MCP server and `serve` send (stdout, stderr, sockets, export
+  files, the viewer payload, diffs, usage errors that quote an argument) leaves through one module,
+  `out.rs`, whose functions only take a `Redacted` (built by redacting); `tests/sinks.rs` fails on any
+  other write. (2) No write adds a credential-looking value to a `.land` file: edits, `apply`, `fmt`,
+  `--force`, MCP `force: true` and dry runs all refuse it (`credential` error, value not echoed); one
+  already in a file stays until the user removes it. Limit: the detector is a heuristic, so a value of
+  no known shape (a short password, a custom token format) is neither reported nor masked.
 - BPMN: `{{secrets.NAME}}` and FEEL `secrets.NAME` in a task's io-mappings, headers and properties bind
   `NAME` to the secret with `env: NAME`, else the one whose id equals `NAME` ignoring case and `_`/`-`.
   The step uses the secret (origin `bpmn` when nothing else links it), so a derived relation makes

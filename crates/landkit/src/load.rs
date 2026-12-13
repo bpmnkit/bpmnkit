@@ -113,8 +113,17 @@ pub fn write_all(root: &Path, files: &[(String, String)]) -> Result<(), (&'stati
         }
     };
     let mut targets = vec![];
-    for (rel, _) in files {
-        targets.push(confine(root, rel, true).map_err(|m| ("path", m))?);
+    for (rel, text) in files {
+        let p = confine(root, rel, true).map_err(|m| ("path", m))?;
+        // L306 is never forceable: no caller can store a credential the file did not hold.
+        let old = fs::read_to_string(&p).ok();
+        if landkit_core::secret::adds_credential(old.as_deref(), text) {
+            return Err((
+                "credential",
+                format!("refused: `{rel}` would gain a credential-looking value (L306)"),
+            ));
+        }
+        targets.push(p);
     }
     for (i, ((rel, text), p)) in files.iter().zip(&targets).enumerate() {
         let io = |e: std::io::Error| ("io", format!("{rel}: {e}"));
@@ -219,6 +228,26 @@ mod tests {
         assert_eq!(std::fs::read_to_string(d.join("a.land")).unwrap(), "old");
         let left: Vec<_> = std::fs::read_dir(&d).unwrap().collect();
         assert_eq!(left.len(), 3, "temp files left behind: {left:?}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The last guard under every write path: no file gains a credential, whatever called it.
+    #[test]
+    fn write_all_never_adds_a_credential() {
+        let d = std::env::temp_dir().join(format!("lk-wcred-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        // Intentionally fake placeholder for the L306 guard; not a credential.
+        let key = "sk_live_FAKEFAKEZZ";
+        std::fs::write(d.join("a.land"), "old").unwrap();
+        let files = [("a.land".to_string(), format!("system a \"x\\n{key}\"\n"))];
+        let (kind, message) = super::write_all(&d, &files).unwrap_err();
+        assert_eq!(kind, "credential");
+        assert!(!message.contains("FAKE"), "{message}");
+        assert_eq!(std::fs::read_to_string(d.join("a.land")).unwrap(), "old");
+        // A credential the file already holds may stay through an unrelated edit.
+        std::fs::write(d.join("a.land"), format!("# {key}\n")).unwrap();
+        let files = [("a.land".to_string(), format!("# {key}\nsystem b\n"))];
+        assert!(super::write_all(&d, &files).is_ok());
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

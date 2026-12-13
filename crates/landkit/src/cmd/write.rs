@@ -139,6 +139,7 @@ fn edit_fail(e: EditError) -> Fail {
             )
         }
         EditError::Invalid { message } => (2, json!({ "kind": "invalid", "message": message })),
+        EditError::Credential { file } => (1, json!({ "kind": "credential", "file": file })),
     };
     let mut error = error;
     error["message"] = Value::String(e.to_string());

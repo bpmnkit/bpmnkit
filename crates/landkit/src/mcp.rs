@@ -4,7 +4,7 @@
 //! `land_edit` return compact JSON diagnostics, and `land_edit` is the only write tool
 //! (every op is an "ensure", so repeating a call is safe).
 
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Read};
 use std::path::Path;
 
 use landkit_core::answer::{render, Answer, Line};
@@ -12,6 +12,7 @@ use landkit_core::check::report;
 use landkit_core::edit::{apply, ApplyOptions, EditError};
 use landkit_core::query::{self, Dir, QueryError};
 use landkit_core::resolve::analyze;
+use landkit_core::secret::Redacted;
 use landkit_core::views::view_graph;
 use landkit_core::{EditOp, SourceFile, Workspace};
 use serde_json::{json, Map, Value};
@@ -51,7 +52,6 @@ fn err_json(v: Value) -> Result<Out, Rpc> {
 const MAX_LINE: u64 = 16 << 20;
 
 pub fn run(root: &Path) -> io::Result<()> {
-    let stdout = io::stdout();
     let mut stdin = io::stdin().lock();
     let mut buf = Vec::new();
     loop {
@@ -72,9 +72,8 @@ pub fn run(root: &Path) -> io::Result<()> {
             continue;
         }
         if let Some(r) = handle(root, &line) {
-            let mut o = stdout.lock();
-            writeln!(o, "{r}")?;
-            o.flush()?;
+            // `handle` redacted the values; this covers the serialized line as well.
+            crate::out::stdout(&Redacted::new(&format!("{r}\n")))?;
         }
     }
     Ok(())
@@ -525,6 +524,7 @@ fn edit(root: &Path, args: &Value) -> Result<Out, Rpc> {
                     json!({ "kind": "addsErrors", "diagnostics": diagnostics })
                 }
                 EditError::Invalid { message } => json!({ "kind": "invalid", "message": message }),
+                EditError::Credential { file } => json!({ "kind": "credential", "file": file }),
             };
             error["message"] = Value::String(e.to_string());
             err_json(json!({ "ok": false, "error": error }))

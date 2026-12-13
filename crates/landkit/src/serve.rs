@@ -3,13 +3,15 @@
 //! streams watch.
 
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
+
+use landkit_core::secret::Redacted;
 
 use crate::html::{page, payload, payload_json};
 use crate::load::{analysis, find_files, load};
@@ -78,21 +80,22 @@ pub fn start(root: PathBuf, port: u16) -> io::Result<u16> {
 /// Blocks forever (until the process is stopped).
 pub fn serve(root: PathBuf, port: u16) -> io::Result<()> {
     let port = start(root, port)?;
-    eprintln!("landkit: serving http://127.0.0.1:{port}  (Ctrl-C to stop)");
+    crate::out::stderr(&Redacted::new(&format!(
+        "landkit: serving http://127.0.0.1:{port}  (Ctrl-C to stop)\n"
+    )));
     loop {
         thread::park();
     }
 }
 
 /// Every HTTP body passes here, redacted like stdout.
+/// Redaction keeps byte lengths, so `Content-Length` holds for the masked body.
 fn respond(s: &mut TcpStream, status: &str, ctype: &str, body: &str) -> io::Result<()> {
-    let body = landkit_core::secret::redact(body);
-    write!(
-        s,
+    let text = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
         body.len()
-    )?;
-    s.flush()
+    );
+    crate::out::send(s, &Redacted::new(&text))
 }
 
 /// Only loopback names with our own port: a rebinding page reaches 127.0.0.1 under its own host.
@@ -206,10 +209,11 @@ fn payload_of(root: &Path) -> Result<serde_json::Value, String> {
 }
 
 fn events(mut s: TcpStream, version: &AtomicU64) -> io::Result<()> {
-    s.write_all(
-        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n: ok\r\n\r\n",
+    let send = |s: &mut TcpStream, text: &str| crate::out::send(s, &Redacted::new(text));
+    send(
+        &mut s,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n: ok\r\n\r\n",
     )?;
-    s.flush()?;
     let mut seen = version.load(Ordering::SeqCst);
     let mut idle = 0u32;
     loop {
@@ -218,15 +222,14 @@ fn events(mut s: TcpStream, version: &AtomicU64) -> io::Result<()> {
         if v != seen {
             seen = v;
             idle = 0;
-            write!(s, "event: reload\r\ndata: {v}\r\n\r\n")?;
+            send(&mut s, &format!("event: reload\r\ndata: {v}\r\n\r\n"))?;
         } else {
             idle += 1;
             // Heartbeat: also how a closed browser tab ends this thread.
             if idle.is_multiple_of(150) {
-                write!(s, ": ping\r\n\r\n")?;
+                send(&mut s, ": ping\r\n\r\n")?;
             }
         }
-        s.flush()?;
     }
 }
 

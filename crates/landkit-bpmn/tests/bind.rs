@@ -567,3 +567,48 @@ fn bpmn_text_never_echoes_a_credential() {
         m.diagnostics
     );
 }
+
+/// Entities hide nothing: the decoded names and values are checked, the hit is an L306 at its
+/// place in the `.bpmn` file, and nothing downstream echoes it.
+#[test]
+fn entity_spelled_bpmn_credentials_are_l306_and_never_echoed() {
+    let leak = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/leak/pay.bpmn");
+    let plain = fs::read_to_string(leak).unwrap();
+    for spelled in [
+        "&#10;&#115;k_live_FAKEFAKE",
+        "&#x73;k_live_FAKEFAKE",
+        "&quot;sk_live_FAKEFAKE",
+        "x&#10;sk_live_FAKEFAKE",
+    ] {
+        let dir =
+            std::env::temp_dir().join(format!("lk-ent-{}-{}", std::process::id(), spelled.len()));
+        fs::create_dir_all(&dir).unwrap();
+        let xml = plain.replace("sk_live_FAKEFAKE", spelled);
+        fs::write(dir.join("pay.bpmn"), &xml).unwrap();
+        let a = bound(
+            &[(
+                "main.land",
+                "system vault \"Vault\"\nprocess pay \"Pay\" {\n  bpmn: pay.bpmn#Process_Pay\n}\n",
+            )],
+            dir.clone(),
+        );
+        let m = &a.model;
+        // Line 4 is the process name.
+        let at = |d: &&landkit_core::Diagnostic| {
+            d.code == Code::L306 && d.file == "pay.bpmn" && d.line == 4
+        };
+        assert!(
+            m.diagnostics.iter().any(|d| at(&d)),
+            "{spelled}: {:?}",
+            m.diagnostics
+        );
+        let mut out = m.to_json();
+        out.push_str(&links(m, "pay.bpmn", &xml).to_string());
+        out.push_str(&landkit_bpmn::scan::scan(
+            m,
+            &[("pay.bpmn".into(), xml.clone())],
+        ));
+        assert!(!out.contains("k_live_FAKEFAKE"), "{spelled}: {out}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -74,6 +74,16 @@ impl Lines<'_> {
     }
 }
 
+/// 1-based line and column (in chars) of byte offset `at`.
+fn line_col(text: &str, at: usize) -> (u32, u32) {
+    let head = &text[..at];
+    let line_start = head.rfind('\n').map_or(0, |i| i + 1);
+    (
+        head.matches('\n').count() as u32 + 1,
+        head[line_start..].chars().count() as u32 + 1,
+    )
+}
+
 fn diag(file: &str, code: Code, p: Pos, msg: String) -> Diagnostic {
     Diagnostic::new(code, file, p.0, p.1, msg)
 }
@@ -195,6 +205,22 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
             ));
             continue;
         };
+        // Hits in the decoded names and values are reported where the XML spells them.
+        for (start, end) in landkit_core::secret::credential_ranges(&xml) {
+            diags.push(
+                Diagnostic::new(
+                    Code::L306,
+                    &bpmn.file,
+                    line_col(&xml, start),
+                    line_col(&xml, end),
+                    "this looks like a credential; it is masked in every output".to_string(),
+                )
+                .with_hint(
+                    "remove it from the BPMN; reference it as `{{secrets.NAME}}` and describe \
+                     it with a `secret` element",
+                ),
+            );
+        }
         let def = match crate::parse_masked(&xml) {
             Ok(def) => def,
             Err(e) => {

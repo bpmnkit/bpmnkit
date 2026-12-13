@@ -9,10 +9,16 @@ use assert_cmd::Command;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-/// Intentionally fake placeholders, one per detector path (token prefix; `/`+`+` base64 run).
-const KEYS: [&str; 2] = [
+/// Intentionally fake placeholders, one per detector path (token prefixes, `/`+`+` base64 run,
+/// AWS key id, JWT, PEM header); not credentials.
+const KEYS: [&str; 7] = [
     "sk_live_FAKEFAKE",
     "FAKEq8Zt3Vw9Lr2Kp/7Xy4Bn6Mj1Hc5G+d0Fs8EaTu3QFAKE",
+    "xoxb-FAKE-PLACEHOLDER",
+    "ghp_FAKEFAKEFAKEFAKEFAKE",
+    "AKIAFAKEFAKEFAKEFAKE",
+    "eyJFAKEFAKE.eyJFAKEFAKE.FAKEFAKEsig",
+    "-----BEGIN FAKE KEY-----",
 ];
 
 const LAND: &str = r#"landscape "Land {K}"
@@ -76,7 +82,7 @@ fn workspace(k: &str) -> TempDir {
 }
 
 fn assert_clean(k: &str, what: &str, out: &str) {
-    for bit in [k, &k[..12]] {
+    for bit in [k, &k[..12], &k[1..]] {
         assert!(!out.contains(bit), "{what} echoes `{bit}`:\n{out}");
     }
 }
@@ -223,4 +229,166 @@ fn served_page_and_payload_never_echo_a_credential() {
             assert_clean(k, path, &get(port, path));
         }
     }
+}
+
+/// `.land` strings with an escape before the key, and BPMN names and attributes that spell it
+/// (or the char before it) as an XML character reference.
+fn escaped_workspace(k: &str) -> TempDir {
+    let d = TempDir::new().unwrap();
+    let land = [r"a\n", r"a\t", r#"a\""#, r"a\\", r"\n"]
+        .iter()
+        .enumerate()
+        .map(|(i, e)| format!("system s{i} \"{e}{k}\" {{ desc: \"{e}{k}\" }}\n"))
+        .collect::<String>()
+        + "process p \"P\" {\n  bpmn: pay.bpmn#Process_Pay\n}\n";
+    fs::write(d.path().join("main.land"), land).unwrap();
+    let (first, rest) = k.split_at(1);
+    let c = u32::from(first.chars().next().unwrap());
+    let spell = [
+        format!("&#10;{k}"),
+        format!("&#{c};{rest}"),
+        format!("&#x{c:x};{rest}"),
+        format!("&quot;{k}"),
+        format!("&#10;&#{c};{rest}"),
+    ];
+    let bpmn = BPMN
+        .replace("name=\"Pay {K}\"", &format!("name=\"{}\"", spell[0]))
+        .replace("name=\"{K}\"", &format!("name=\"{}\"", spell[1]))
+        .replace("name=\"Charge {K}\"", &format!("name=\"{}\"", spell[2]))
+        .replace("value=\"{K}\"", &format!("value=\"{}\"", spell[3]))
+        .replace("name=\"Other {K}\"", &format!("name=\"{}\"", spell[4]))
+        .replace("{K}", "KEY");
+    fs::write(d.path().join("pay.bpmn"), bpmn).unwrap();
+    d
+}
+
+#[test]
+fn escaped_and_entity_spelled_credentials_never_echo() {
+    for k in KEYS {
+        let d = escaped_workspace(k);
+        let check = cli(d.path(), &["--json", "check"]);
+        assert!(check.contains("L306"), "{check}");
+        let runs: [&[&str]; 13] = [
+            &["check"],
+            &["export", "json"],
+            &["export", "html"],
+            &["describe", "s0"],
+            &["describe", "s3"],
+            &["describe", "p"],
+            &["summary", "--depth", "9"],
+            &["find", "a"],
+            &["process", "p"],
+            &["bpmn", "links", "pay.bpmn"],
+            &["bpmn", "links", "pay.bpmn", "--process", "p"],
+            &["bpmn", "scan"],
+            &["fmt"],
+        ];
+        for args in runs {
+            for json in [false, true] {
+                let mut a = if json { vec!["--json"] } else { vec![] };
+                a.extend(args);
+                assert_clean(k, &a.join(" "), &cli(d.path(), &a));
+            }
+        }
+        for c in [
+            json!({ "name": "land_summary", "arguments": { "depth": 9 } }),
+            json!({ "name": "land_describe", "arguments": { "id": "s0" } }),
+            json!({ "name": "land_describe", "arguments": { "id": "p" } }),
+            json!({ "name": "land_process", "arguments": { "id": "p" } }),
+            json!({ "name": "land_find", "arguments": { "query": "a" } }),
+            json!({ "name": "land_edit", "arguments": { "dry_run": true,
+                "ops": [{ "op": "set", "id": "s1", "props": { "tech": "Go" } }] } }),
+        ] {
+            assert_clean(k, &c.to_string(), &rpc(d.path(), "tools/call", c.clone()));
+        }
+    }
+}
+
+/// Every write command, forced or not, refuses a credential: nothing written, nothing echoed.
+#[test]
+fn no_write_stores_or_echoes_a_credential() {
+    for k in KEYS {
+        let d = TempDir::new().unwrap();
+        let main = d.path().join("main.land");
+        let start = "system a \"A\"\nsystem b \"B\"\nprocess p \"P\"\n";
+        fs::write(&main, start).unwrap();
+        let nl = format!("x\n{k}");
+        let set = format!("desc={k}");
+        let set_nl = format!("title={nl}");
+        let runs: [Vec<&str>; 8] = [
+            vec!["set", "a", &set],
+            vec!["set", "a", &set_nl],
+            vec!["add", "system", "x", k],
+            vec!["add", "system", "x", &nl],
+            vec!["connect", "a", "b", "--label", k],
+            vec!["rename", "a", k],
+            vec!["link", "p", "Task_A", "a", "--note", k],
+            vec!["move", k, "-"],
+        ];
+        for args in runs {
+            for flags in [&[][..], &["--force"], &["--force", "--dry-run"]] {
+                for json in [false, true] {
+                    let mut a = if json { vec!["--json"] } else { vec![] };
+                    a.extend(&args);
+                    a.extend(flags);
+                    assert_clean(k, &a.join(" "), &cli(d.path(), &a));
+                    assert_eq!(fs::read_to_string(&main).unwrap(), start, "{a:?}");
+                }
+            }
+        }
+        let op = json!({ "op": "set", "id": "a", "props": { "desc": format!("a\n{k}") } });
+        for flags in [&["apply"][..], &["apply", "--force"]] {
+            let o = Command::cargo_bin("landkit")
+                .unwrap()
+                .arg("--root")
+                .arg(d.path())
+                .args(flags)
+                .write_stdin(format!("{op}\n"))
+                .output()
+                .unwrap();
+            assert!(!o.status.success());
+            let out = format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            );
+            assert_clean(k, "apply", &out);
+            assert_eq!(fs::read_to_string(&main).unwrap(), start);
+        }
+        for force in [false, true] {
+            let c = json!({ "name": "land_edit", "arguments": { "force": force, "ops": [op] } });
+            let r = rpc(d.path(), "tools/call", c);
+            assert_clean(k, "land_edit", &r);
+            assert!(r.contains("credential"), "{r}");
+            assert_eq!(fs::read_to_string(&main).unwrap(), start);
+        }
+        // Arguments the parser rejects are echoed in its error, redacted like everything else.
+        assert_clean(k, "usage error", &cli(d.path(), &["describe", "a", k]));
+        assert_clean(k, "usage error", &cli(d.path(), &[k]));
+    }
+}
+
+#[test]
+fn the_event_stream_never_echoes_a_credential() {
+    let d = workspace(KEYS[0]);
+    let port = landkit::serve::start(d.path().to_path_buf(), 0).unwrap();
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_millis(400)))
+        .unwrap();
+    write!(s, "GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
+    fs::write(
+        d.path().join("more.land"),
+        format!("system z \"{}\"\n", KEYS[0]),
+    )
+    .unwrap();
+    let mut buf = vec![0; 4096];
+    let mut out = String::new();
+    while let Ok(n) = s.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        out.push_str(&String::from_utf8_lossy(&buf[..n]));
+    }
+    assert!(out.contains("text/event-stream"), "{out}");
+    assert_clean(KEYS[0], "/events", &out);
 }

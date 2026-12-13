@@ -9,6 +9,7 @@ pub mod write;
 use std::path::PathBuf;
 
 use landkit_core::resolve::Analysis;
+use landkit_core::secret::Redacted;
 use landkit_core::Workspace;
 use serde_json::{json, Value};
 
@@ -36,18 +37,16 @@ pub fn fail(code: i32, kind: &str, message: impl Into<String>) -> Fail {
 /// Writes to stdout; a closed pipe (`landkit … | head`) is the reader's choice, not a panic.
 /// Every stdout byte passes here, redacted: the last line of the never-echo invariant.
 pub fn put(text: &str) {
-    use std::io::Write;
-    let text = landkit_core::secret::redact(text);
-    if let Err(e) = std::io::stdout().lock().write_all(text.as_bytes()) {
+    if let Err(e) = crate::out::stdout(&Redacted::new(text)) {
         if e.kind() != std::io::ErrorKind::BrokenPipe {
-            eprintln!("error: stdout: {e}");
+            eput(&format!("error: stdout: {e}"));
         }
     }
 }
 
 /// stderr line, redacted like [`put`].
 pub fn eput(line: &str) {
-    eprintln!("{}", landkit_core::secret::redact(line));
+    crate::out::stderr(&Redacted::new(&format!("{line}\n")));
 }
 
 pub struct Ctx {
