@@ -12,6 +12,7 @@ Ask the tool; do not read files. Every command takes `--json`.
     landkit impact psp               # who breaks if psp breaks (hard = sync, soft = async)
     landkit path shop.web psp        # shortest relation paths
     landkit process order-to-cash    # steps and what they use
+    landkit secrets [shop]           # secrets checklist per system; --format env for .env.example
 
 Long answers end with `# truncated: N more; next: … --after <key>`; run that command.
 `--max-tokens n` sets the budget.
@@ -42,7 +43,7 @@ system shop "Web shop" {
 customer -> shop.api: orders
 ```
 
-Kinds: group actor system component store queue feature. Relation `a -> b: label { async: true }`,
+Kinds: group actor system component store queue feature secret. Relation `a -> b: label { async: true }`,
 `a <-> b`, `a -> b, c`. Props: `owner tech status tags external description`; `meta.k` for others.
 Names resolve lexically; `shop.api` works from anywhere. `#` starts a comment.
 
@@ -77,5 +78,16 @@ actor customer "Customer"
 system shop "Web shop" { feature checkout "Checkout" }
 customer -> shop.checkout: buys
 ```
+
+Secrets describe what a system needs, never the value (a value that looks like a key is error L306):
+
+```land
+system vault "Vault" { external: true }
+system shop "Web shop" {
+  secret stripe-key "Stripe key" { in: vault, path: kv/shop/stripe, env: STRIPE_API_KEY, create: "Stripe dashboard", rotate: 90d }
+}
+```
+
+Connector refs `{{secrets.STRIPE_API_KEY}}` in BPMN bind to the secret with that `env` (or id).
 
 Export: `landkit export svg -o out/`, `export json`, `export mermaid --view index`, `views`.

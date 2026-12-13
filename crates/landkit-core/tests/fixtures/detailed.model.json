@@ -44,7 +44,7 @@
       "meta": {},
       "src": [
         "main.land",
-        40
+        56
       ]
     },
     "commerce": {
@@ -72,7 +72,8 @@
       "parent": "commerce",
       "children": [
         "commerce.billing.charge",
-        "commerce.billing.invoice"
+        "commerce.billing.invoice",
+        "commerce.billing.stripe-key"
       ],
       "owner": "payments",
       "tags": [],
@@ -84,7 +85,7 @@
       "meta": {},
       "src": [
         "main.land",
-        24
+        31
       ]
     },
     "commerce.billing.charge": {
@@ -105,7 +106,7 @@
       "meta": {},
       "src": [
         "main.land",
-        26
+        33
       ]
     },
     "commerce.billing.invoice": {
@@ -127,7 +128,31 @@
       "meta": {},
       "src": [
         "main.land",
-        27
+        34
+      ]
+    },
+    "commerce.billing.stripe-key": {
+      "kind": "secret",
+      "title": "Stripe API key",
+      "parent": "commerce.billing",
+      "children": [],
+      "owner": "payments",
+      "ownerFrom": "commerce.billing",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "in": "vault",
+      "path": "kv/billing/stripe",
+      "env": "STRIPE_API_KEY",
+      "create": "Stripe dashboard > Developers > API keys (restricted key)",
+      "rotate": "90d",
+      "meta": {},
+      "src": [
+        "main.land",
+        36
       ]
     },
     "commerce.shop": {
@@ -137,6 +162,7 @@
       "children": [
         "commerce.shop.api",
         "commerce.shop.db",
+        "commerce.shop.db-url",
         "commerce.shop.events"
       ],
       "owner": "payments",
@@ -236,6 +262,30 @@
         19
       ]
     },
+    "commerce.shop.db-url": {
+      "kind": "secret",
+      "title": "Orders DB URL",
+      "parent": "commerce.shop",
+      "children": [],
+      "owner": "payments",
+      "ownerFrom": "commerce.shop",
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "in": "vault",
+      "path": "kv/shop/orders-db",
+      "env": "DATABASE_URL",
+      "create": "per-environment Postgres role, see the shop runbook",
+      "rotate": "90d",
+      "meta": {},
+      "src": [
+        "main.land",
+        20
+      ]
+    },
     "commerce.shop.events": {
       "kind": "queue",
       "title": "Order events",
@@ -253,7 +303,7 @@
       "meta": {},
       "src": [
         "main.land",
-        20
+        27
       ]
     },
     "psp": {
@@ -270,7 +320,25 @@
       "meta": {},
       "src": [
         "main.land",
-        39
+        54
+      ]
+    },
+    "vault": {
+      "kind": "system",
+      "title": "Secrets vault",
+      "children": [],
+      "tech": "HashiCorp Vault",
+      "owner": "payments",
+      "tags": [],
+      "status": "live",
+      "external": true,
+      "implicit": false,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        55
       ]
     },
     "wms": {
@@ -292,7 +360,7 @@
       },
       "src": [
         "main.land",
-        32
+        47
       ]
     },
     "wms.ship": {
@@ -311,7 +379,7 @@
       "meta": {},
       "src": [
         "main.land",
-        36
+        51
       ]
     }
   },
@@ -324,7 +392,7 @@
       "tags": [],
       "src": [
         "main.land",
-        21
+        28
       ]
     },
     {
@@ -336,7 +404,7 @@
       "tags": [],
       "src": [
         "main.land",
-        22
+        29
       ]
     },
     {
@@ -349,7 +417,18 @@
       "tags": [],
       "src": [
         "main.land",
-        28
+        35
+      ]
+    },
+    {
+      "id": "commerce.billing.charge->commerce.billing.stripe-key",
+      "from": "commerce.billing.charge",
+      "to": "commerce.billing.stripe-key",
+      "async": false,
+      "tags": [],
+      "src": [
+        "main.land",
+        43
       ]
     },
     {
@@ -361,7 +440,7 @@
       "tags": [],
       "src": [
         "main.land",
-        37
+        52
       ]
     }
   ],
@@ -402,7 +481,7 @@
       "meta": {},
       "src": [
         "main.land",
-        42
+        58
       ]
     }
   },
@@ -423,6 +502,20 @@
         "psp"
       ]
     },
+    "commerce.billing": {
+      "auto": true,
+      "title": "Billing",
+      "of": "commerce.billing",
+      "include": [],
+      "exclude": [],
+      "depth": 1,
+      "direction": "down",
+      "elements": [
+        "commerce.billing",
+        "commerce.billing.stripe-key",
+        "psp"
+      ]
+    },
     "commerce.shop": {
       "auto": true,
       "title": "Web shop",
@@ -435,6 +528,7 @@
         "commerce.shop",
         "commerce.shop.api",
         "commerce.shop.db",
+        "commerce.shop.db-url",
         "commerce.shop.events",
         "wms"
       ]
@@ -450,6 +544,7 @@
         "commerce",
         "wms",
         "psp",
+        "vault",
         "backoffice"
       ]
     },
@@ -468,7 +563,8 @@
       "elements": [
         "commerce.shop",
         "commerce.billing",
-        "psp"
+        "psp",
+        "vault"
       ]
     },
     "process:order-to-cash": {

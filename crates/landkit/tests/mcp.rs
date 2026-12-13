@@ -58,6 +58,7 @@ fn ten_tools_with_schemas() {
             "land_impact",
             "land_path",
             "land_process",
+            "land_secrets",
             "land_check",
             "land_edit",
             "land_view"
@@ -345,4 +346,22 @@ fn edit_bootstraps_an_empty_workspace() {
         json!({ "ops": ops, "file": "sub/a.land" }),
     );
     assert!(!e && d2.path().join("sub/a.land").exists());
+}
+
+#[test]
+fn land_secrets_lists_the_checklist() {
+    let d = detailed();
+    let (e, t) = call(d.path(), "land_secrets", json!({}));
+    assert!(!e && t.starts_with("# secrets: 2 secrets"), "{t}");
+    let (e, t) = call(
+        d.path(),
+        "land_secrets",
+        json!({ "selector": "commerce.shop", "format": "env" }),
+    );
+    assert!(
+        !e && t.contains("DATABASE_URL=") && !t.contains("STRIPE"),
+        "{t}"
+    );
+    let (e, _) = call(d.path(), "land_secrets", json!({ "selector": "nope" }));
+    assert!(e);
 }

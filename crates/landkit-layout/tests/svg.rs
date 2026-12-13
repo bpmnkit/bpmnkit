@@ -468,3 +468,30 @@ fn css_has_no_bare_colour_keywords() {
         assert!(!bare, "bare `{kw}` in VIEW_CSS");
     }
 }
+
+#[test]
+fn secret_is_a_small_card_with_a_key_glyph() {
+    use landkit_layout::geometry::{leaf_size, SECRET};
+    assert_eq!(leaf_size(Kind::Secret), SECRET);
+    assert!(SECRET.0 < 240 && SECRET.1 < 112);
+    let k = node("shop.stripe-key", Kind::Secret, "Stripe key");
+    let g = ViewGraph {
+        id: "shop".into(),
+        title: "Shop".into(),
+        direction: Direction::Down,
+        nodes: vec![k],
+        edges: vec![],
+    };
+    let l = Layout {
+        width: 300,
+        height: 200,
+        nodes: vec![bx("shop.stripe-key", 24, 24, SECRET.0, SECRET.1)],
+        edges: vec![],
+    };
+    let svg = render_svg(&g, &l, &SvgOptions { standalone: true });
+    assert!(svg.contains("lk-kind-secret"), "{svg}");
+    let node_xml = &svg[svg.find("data-id=\"shop.stripe-key\"").unwrap()..];
+    let node_xml = &node_xml[..node_xml.find("</g>").unwrap()];
+    assert!(node_xml.contains("class=\"lk-glyph lk-key\""), "{node_xml}");
+    assert!(VIEW_CSS.contains(".lk-kind-secret{"));
+}

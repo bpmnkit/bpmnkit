@@ -472,7 +472,8 @@ fn guide_is_short_and_its_examples_pass_check() {
         assert_eq!(c, 0, "{code}\n{err}");
         n += 1;
     }
-    assert_eq!(n, 3);
+    // Three language examples and the secrets one.
+    assert_eq!(n, 4);
 }
 
 #[test]
@@ -734,4 +735,57 @@ fn add_title_containing_equals_is_a_title_not_a_prop() {
     assert!(text.contains("system s1 \"Rate = high\""), "{text}");
     assert!(text.contains("system s2 \"Cost = low\""), "{text}");
     assert!(text.contains("external"), "{text}");
+}
+
+#[test]
+fn secrets_checklist_text_json_and_env() {
+    let d = detailed();
+    let (code, out, _) = run(d.path(), &["secrets"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.starts_with("# secrets: 2 secrets in 2 systems"),
+        "{out}"
+    );
+    assert!(out.contains("# system commerce.shop \"Web shop\""), "{out}");
+    assert!(out.contains("secret commerce.billing.stripe-key \"Stripe API key\" { in: vault,"));
+    assert!(out.contains("bpmn order-to-cash/Task_Charge"), "{out}");
+    let v = json(d.path(), &["secrets", "commerce.billing"]);
+    let items: Vec<&Value> = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i.get("id").is_some())
+        .collect();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["env"], "STRIPE_API_KEY");
+    assert_eq!(
+        items[0]["usedBy"],
+        serde_json::json!(["commerce.billing.charge"])
+    );
+    assert_eq!(items[0]["bpmn"][0]["step"], "Task_Charge");
+    let v2 = json(d.path(), &["secrets", "--format", "json"]);
+    assert_eq!(v2["head"], "secrets: 2 secrets in 2 systems");
+    let (code, env, _) = run(d.path(), &["secrets", "--format", "env"]);
+    assert_eq!(code, 0);
+    assert!(
+        env.contains("\nSTRIPE_API_KEY=\n") && env.contains("\nDATABASE_URL=\n"),
+        "{env}"
+    );
+    let (code, _, err) = run(d.path(), &["secrets", "nope"]);
+    assert_eq!(code, 2, "{err}");
+}
+
+#[test]
+fn credential_in_a_value_is_reported_without_the_value() {
+    let d = TempDir::new().unwrap();
+    fs::write(
+        d.path().join("main.land"),
+        "system a \"A\" { desc: ghp_FAKEFAKEFAKEFAKEFAKE }\n",
+    )
+    .unwrap();
+    let (code, out, err) = run(d.path(), &["--json", "check"]);
+    assert_eq!(code, 1);
+    assert!(out.contains("L306") && !out.contains("FAKEFAKE") && !err.contains("FAKEFAKE"));
+    let (_, out, _) = run(d.path(), &["export", "json"]);
+    assert!(!out.contains("FAKEFAKE"));
 }

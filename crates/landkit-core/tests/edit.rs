@@ -683,3 +683,29 @@ fn unlink_keeps_unrelated_targetless_steps() {
     let out = run(src, r#"{"op":"unlink","process":"p","element":"s"}"#).unwrap();
     assert!(text_of(&out, "main.land").contains("step t"));
 }
+
+#[test]
+fn secrets_add_set_and_rename_their_store() {
+    let src = "system vault \"Vault\"\nsystem shop \"Shop\" {\n  secret key \"Key\" { in: vault, env: KEY }\n}\nshop -> vault\n";
+    let out = edit(src, r#"{"op":"rename","id":"vault","to":"kms"}"#);
+    assert!(
+        out.contains("secret key \"Key\" { in: kms, env: KEY }"),
+        "{out}"
+    );
+    let out = edit(
+        src,
+        r#"{"op":"add","kind":"secret","id":"shop.db-pass","title":"DB password","props":{"in":"vault","env":"DB_PASS","rotate":"90d"}}"#,
+    );
+    let m = analyze(&ws(&[("main.land", &out)])).model;
+    assert_eq!(
+        m.elements["shop.db-pass"].stored_in.as_deref(),
+        Some("vault")
+    );
+    // A pasted credential is refused, and the refusal does not repeat it.
+    let e = run(
+        src,
+        r#"{"op":"set","id":"shop.key","props":{"path":"sk_live_FAKEFAKE"}}"#,
+    )
+    .unwrap_err();
+    assert!(!format!("{e:?}").contains("FAKEFAKE"), "{e:?}");
+}

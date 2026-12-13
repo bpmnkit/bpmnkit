@@ -3887,7 +3887,7 @@
 		{
 			"id": "guides.landkit",
 			"file": "chunks/guides.landkit.md",
-			"tokens": 264,
+			"tokens": 265,
 			"tags": [
 				"guides",
 				"landkit",
@@ -3912,7 +3912,7 @@
 		{
 			"id": "guides.landkit.mcp",
 			"file": "chunks/guides.landkit.mcp.md",
-			"tokens": 242,
+			"tokens": 244,
 			"tags": [
 				"guides",
 				"landkit",
@@ -3921,6 +3921,19 @@
 				"links"
 			],
 			"entities": []
+		},
+		{
+			"id": "guides.landkit.secrets",
+			"file": "chunks/guides.landkit.secrets.md",
+			"tokens": 427,
+			"tags": [
+				"guides",
+				"landkit",
+				"secrets"
+			],
+			"entities": [
+				"secrets.NAME"
+			]
 		},
 		{
 			"id": "guides.landkit.viewer-and-export",

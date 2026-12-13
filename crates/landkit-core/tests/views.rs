@@ -40,7 +40,7 @@ fn edge<'a>(g: &'a ViewGraph, from: &str, to: &str) -> &'a landkit_core::graph::
 fn index_of_detailed_lifts_with_counts() {
     let m = fixture("detailed");
     let v = g(&m, "index");
-    assert_eq!(ids(&v), ["commerce", "wms", "psp", "backoffice"]);
+    assert_eq!(ids(&v), ["commerce", "wms", "psp", "vault", "backoffice"]);
     assert!(v.nodes.iter().all(|n| n.parent.is_none()));
     let e = edge(&v, "commerce", "psp");
     assert_eq!((e.id.as_str(), e.count), ("commerce=>psp", 1));
@@ -54,7 +54,7 @@ fn index_and_process_views_differ() {
     let m = fixture("detailed");
     assert_eq!(
         m.views["index"].elements,
-        ["commerce", "wms", "psp", "backoffice"]
+        ["commerce", "wms", "psp", "vault", "backoffice"]
     );
     assert_eq!(
         m.views["process:order-to-cash"].elements,
@@ -72,6 +72,7 @@ fn element_view_is_children_plus_collapsed_neighbours() {
             "commerce.shop",
             "commerce.shop.api",
             "commerce.shop.db",
+            "commerce.shop.db-url",
             "commerce.shop.events",
             "wms"
         ]
@@ -102,7 +103,10 @@ fn process_view_has_no_process_node() {
 fn explicit_view_depth_include_exclude_direction() {
     let m = fixture("detailed");
     let v = g(&m, "payments-scope");
-    assert_eq!(ids(&v), ["commerce.shop", "commerce.billing", "psp"]);
+    assert_eq!(
+        ids(&v),
+        ["commerce.shop", "commerce.billing", "psp", "vault"]
+    );
     assert_eq!(v.direction, landkit_core::Direction::Right);
     assert_eq!(edge(&v, "commerce.billing", "psp").count, 1);
 
@@ -246,4 +250,16 @@ fn one_bad_selector_item_drops_only_itself() {
          view v { include: [a, nope, b]\n exclude: [bogus, c] }\n",
     );
     assert_eq!(ids(&g(&m, "v")), ["a", "b"]);
+}
+
+#[test]
+fn secrets_are_nodes_of_their_system_view() {
+    let m = model_of(
+        "system vault \"Vault\"\nsystem shop \"Shop\" {\n  component api \"API\"\n  secret key \"Key\" { in: vault, env: KEY }\n  api -> key\n}\nshop -> vault\n",
+    );
+    let v = g(&m, "shop");
+    assert_eq!(ids(&v), ["shop", "shop.api", "shop.key", "vault"]);
+    let n = v.nodes.iter().find(|n| n.id == "shop.key").unwrap();
+    assert_eq!(n.kind, landkit_core::Kind::Secret);
+    assert!(landkit_core::mermaid::to_mermaid(&v).contains("{{\"Key\"}}"));
 }

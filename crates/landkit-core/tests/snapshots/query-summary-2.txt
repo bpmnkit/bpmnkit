@@ -1,12 +1,13 @@
-# summary "Acme retail": 14 elements, 2 teams, 1 process; 0 errors, 0 warnings
-group commerce "Commerce"                 # 9 elements below
-system commerce.shop "Web shop"           # 5 elements below
-system commerce.billing "Billing"         # 2 elements below
+# summary "Acme retail": 17 elements, 2 teams, 1 process, 2 secrets; 0 errors, 0 warnings
+group commerce "Commerce"                 # 11 elements below
+system commerce.shop "Web shop"           # 6 elements below
+system commerce.billing "Billing"         # 3 elements below
 system wms "Warehouse"                    # 1 element below
 feature wms.ship "Create shipment"
 system psp "Payment provider"
+system vault "Secrets vault"
 actor backoffice "Back office"
-team payments "Payments"                  # owns 10
+team payments "Payments"                  # owns 13
 team logistics "Logistics"                # owns 2
 process order-to-cash "Order to cash" {}  # 3 steps
 # truncated: 0 more

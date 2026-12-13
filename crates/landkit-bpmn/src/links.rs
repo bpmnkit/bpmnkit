@@ -14,7 +14,8 @@ pub(crate) fn origin_str(o: Origin) -> &'static str {
     }
 }
 
-/// `{ process, tasks: [{ id, name, type, uses, origin }] }`. `process` is the landkit process id
+/// `{ process, tasks: [{ id, name, type, uses, origin, secrets? }] }` (`secrets`: connector
+/// secret names the task references, when any). `process` is the landkit process id
 /// bound to `bpmn_path` (workspace-relative), `null` when none is; the BPMN process is then the
 /// first in the file. Works on a bound or an unbound model: only `.land`-written steps count as
 /// declared. A file that does not parse gives no tasks and an `error` text.
@@ -66,13 +67,17 @@ pub fn links_for(model: &Model, bpmn_path: &str, xml: &str, process: Option<&str
             });
             let l = link(model, &jobs, t, declared);
             (t.activity || l.origin.is_some()).then(|| {
-                json!({
+                let mut o = json!({
                     "id": t.id,
                     "name": t.name,
                     "type": t.ty,
                     "uses": l.uses,
                     "origin": l.origin.map(origin_str),
-                })
+                });
+                if !t.secrets.is_empty() {
+                    o["secrets"] = json!(t.secrets);
+                }
+                o
             })
         })
         .collect();

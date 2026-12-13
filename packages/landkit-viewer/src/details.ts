@@ -34,6 +34,59 @@ export function commandFor(id: string): string {
 	return `landkit describe ${id}`
 }
 
+function secretsSection(ctx: DetailsCtx, id: string): HTMLElement | undefined {
+	const { model } = ctx.p
+	const el = model.elements[id]
+	if (!el) return undefined
+	const dl = h("dl", { class: "lkv-props" })
+	const row = (k: string, v: Node | string | undefined): void => {
+		if (v) dl.append(h("dt", {}, k), h("dd", {}, v))
+	}
+	const label = (sid: string): Node => {
+		const s = model.elements[sid]
+		return h("span", {}, link(ctx, sid, s?.title ?? sid), s?.env ? ` · ${s.env}` : "")
+	}
+	const ids = (xs: string[]): HTMLElement | undefined =>
+		xs.length ? list(xs.map((x) => label(x))) : undefined
+	if (el.kind === "secret") {
+		row("env", el.env)
+		row("stored in", el.in ? link(ctx, el.in) : undefined)
+		row("path", el.path)
+		row("create", el.create)
+		row("rotate", el.rotate)
+		row(
+			"owner",
+			el.owner
+				? (model.teams[el.owner]?.title ?? el.owner) +
+						(el.ownerFrom ? ` (from ${el.ownerFrom})` : "")
+				: undefined,
+		)
+		const users = [
+			...new Set(
+				model.relations
+					.filter((r) => r.to === id && !r.from.startsWith("process:"))
+					.map((r) => r.from),
+			),
+		]
+		row("used by", users.length ? list(users.map((u) => link(ctx, u))) : undefined)
+		const steps = Object.entries(model.processes).flatMap(([pid, pr]) =>
+			pr.steps
+				.filter((s) => s.origin === "bpmn" && s.uses.some((u) => within(u, id)))
+				.map((s) => h("span", {}, `${pid}: ${s.name ?? s.element}`)),
+		)
+		row("BPMN steps", steps.length ? list(steps) : undefined)
+	} else {
+		const all = Object.entries(model.elements).filter(([, e]) => e.kind === "secret")
+		const declared = all.filter(([sid]) => sid !== id && within(sid, id)).map(([sid]) => sid)
+		const stored = all
+			.filter(([sid, e]) => !declared.includes(sid) && e.in && within(e.in, id))
+			.map(([sid]) => sid)
+		row("declared", ids(declared))
+		row("stored here", ids(stored))
+	}
+	return dl.children.length ? section("Secrets", dl) : undefined
+}
+
 export function renderDetails(ctx: DetailsCtx): HTMLElement {
 	const { p } = ctx
 	const root = h("div", { class: "lkv-details-body" })
@@ -97,6 +150,8 @@ export function renderDetails(ctx: DetailsCtx): HTMLElement {
 		root.append(
 			section("Features", list(features.map((f) => link(ctx, f, p.model.elements[f]?.title ?? f)))),
 		)
+	const secrets = secretsSection(ctx, id)
+	if (secrets) root.append(secrets)
 	const out = p.model.relations.filter((r) => within(r.from, id))
 	const inn = p.model.relations.filter((r) => within(r.to, id) && !within(r.from, id))
 	const rel = (r: (typeof out)[number], dir: "out" | "in"): Node => {

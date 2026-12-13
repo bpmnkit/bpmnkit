@@ -87,7 +87,7 @@ fn detailed_binds_five_steps_in_flow_order() {
                 Some("Charge card"),
                 Some("serviceTask"),
                 Some(3),
-                vec!["commerce.billing.charge"],
+                vec!["commerce.billing.charge", "commerce.billing.stripe-key"],
                 "job"
             ),
             (
@@ -149,6 +149,11 @@ fn derived_relations_are_added_once() {
                 "order-to-cash",
                 "process:order-to-cash",
                 "commerce.billing.charge"
+            ),
+            (
+                "order-to-cash",
+                "process:order-to-cash",
+                "commerce.billing.stripe-key"
             ),
             (
                 "order-to-cash",
@@ -467,4 +472,66 @@ fn rebind_drops_targets_the_bpmn_no_longer_names() {
         (p == "j.bpmn").then(|| second.clone())
     });
     assert_eq!(a.model.to_json(), fresh.model.to_json());
+}
+
+const SECRETS_LAND: &str = r#"system vault "Vault"
+system billing "Billing" {
+  secret stripe-key "Stripe key" { in: vault, env: STRIPE_API_KEY, create: "Stripe dashboard" }
+}
+system chat "Chat" {
+  secret slack-token "Slack bot token" { in: vault, create: "Slack app settings" }
+}
+billing -> vault
+chat -> vault
+process pay "Pay" {
+  bpmn: pay.bpmn#Process_Pay
+}
+"#;
+
+fn secrets_bound() -> Analysis {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/secrets");
+    bound(&[("main.land", SECRETS_LAND)], dir)
+}
+
+#[test]
+fn connector_secret_refs_bind_to_secrets_by_env_or_id() {
+    let m = secrets_bound().model;
+    let p = &m.processes["pay"];
+    let charge = p.steps.iter().find(|s| s.element == "Task_Charge").unwrap();
+    assert_eq!(charge.uses, ["billing.stripe-key"]);
+    assert_eq!(charge.origin, landkit_core::model::Origin::Bpmn);
+    // FEEL `secrets.NAME` and the id fallback (`SLACK_TOKEN` ~ `slack-token`).
+    let notify = p.steps.iter().find(|s| s.element == "Task_Notify").unwrap();
+    assert_eq!(notify.uses, ["chat.slack-token"]);
+    // Derived relation, so impact reaches the process step.
+    assert!(m
+        .relations
+        .iter()
+        .any(|r| r.from == "process:pay" && r.to == "billing.stripe-key"));
+    assert_eq!(impact_set(&m, "billing.stripe-key").processes, ["pay"]);
+}
+
+#[test]
+fn unknown_connector_secret_is_l408() {
+    let m = secrets_bound().model;
+    let d: Vec<_> = m
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == Code::L408)
+        .collect();
+    assert_eq!(d.len(), 1, "{:?}", m.diagnostics);
+    assert_eq!(d[0].severity, Severity::Warning);
+    assert!(d[0].message.contains("PAGER_KEY") && d[0].message.contains("Task_Notify"));
+    assert_eq!(d[0].line, 11);
+    // `bpmn links` lists the secret targets too.
+    let xml = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/secrets/pay.bpmn"),
+    )
+    .unwrap();
+    let v = links(&m, "pay.bpmn", &xml);
+    assert_eq!(v["tasks"][0]["uses"], json!(["billing.stripe-key"]));
+    assert_eq!(
+        v["tasks"][1]["secrets"],
+        json!(["SLACK_TOKEN", "PAGER_KEY"])
+    );
 }

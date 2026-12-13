@@ -17,6 +17,7 @@ pub mod parse;
 
 pub mod check;
 pub mod resolve;
+pub mod secret;
 pub mod select;
 
 pub mod mermaid;

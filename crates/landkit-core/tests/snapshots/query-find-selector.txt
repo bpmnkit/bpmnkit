@@ -1,12 +1,15 @@
-# find owner=payments: 10 matches
+# find owner=payments: 13 matches
 system commerce.shop "Web shop"
 component commerce.shop.api "Shop API"
 feature commerce.shop.api.place-order "Place order"
 feature commerce.shop.api.refund "Refund order"
 store commerce.shop.db "Orders DB"
+secret commerce.shop.db-url "Orders DB URL"
 queue commerce.shop.events "Order events"
 system commerce.billing "Billing"
 feature commerce.billing.charge "Charge card"
 feature commerce.billing.invoice "Create invoice"
+secret commerce.billing.stripe-key "Stripe API key"
 system psp "Payment provider"
+system vault "Secrets vault"
 # truncated: 0 more

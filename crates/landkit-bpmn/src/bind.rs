@@ -1,4 +1,4 @@
-//! Binds process steps to BPMN files; fills steps, derived relations and L401–L407 (S6).
+//! Binds process steps to BPMN files; fills steps, derived relations and L401–L408 (S6).
 
 use std::collections::HashSet;
 
@@ -245,6 +245,21 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
                     format!("`landkit:uses` on `{}` names no element: `{raw}`", t.id),
                 ));
             }
+            for raw in &l.bad_secrets {
+                let mut x = diag(
+                    &file,
+                    Code::L408,
+                    here,
+                    format!(
+                        "connector secret `{raw}` on `{}` matches no `secret` (by `env` or id)",
+                        t.id
+                    ),
+                );
+                x.hint = Some(format!(
+                    "declare `secret <id> \"…\" {{ env: {raw}, in: <store> }}` in the system that runs it"
+                ));
+                diags.push(x);
+            }
             if l.differ {
                 let pos = if decl.is_some() { step_at(&at) } else { here };
                 diags.push(diag(
@@ -261,7 +276,12 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
                 .job
                 .as_ref()
                 .is_some_and(|j| jobs.get(j).is_some_and(|o| o.len() > 1));
-            if t.ty == "serviceTask" && l.uses.is_empty() && !conflict && l.bad.is_empty() {
+            if t.ty == "serviceTask"
+                && l.uses.is_empty()
+                && !conflict
+                && l.bad.is_empty()
+                && l.bad_secrets.is_empty()
+            {
                 let mut x = diag(
                     &file,
                     Code::L405,

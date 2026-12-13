@@ -124,6 +124,17 @@ pub enum Command {
         #[arg(long)]
         after: Option<String>,
     },
+    /// Secrets checklist per system: env, store, create, owner, rotate, users, BPMN refs. Never values.
+    Secrets {
+        /// Element id, process id or selector (`owner=payments`, `shop.**`); default all.
+        selector: Option<String>,
+        /// `text` (landkit), `json`, or `env` (a `.env.example` with empty values).
+        #[arg(long, value_parser = ["text", "json", "env"], default_value = "text")]
+        format: String,
+        /// Cursor from a truncated answer.
+        #[arg(long)]
+        after: Option<String>,
+    },
     /// `add <kind> <fqn> ["Title"] [k=v…]`
     Add {
         kind: String,

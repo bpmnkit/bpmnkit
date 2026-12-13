@@ -71,6 +71,22 @@ export function orderedSteps(
 	return steps.map(({ s }) => ({ element: s.element, uses: s.uses, label: s.name ?? s.element }))
 }
 
+/** Secrets a selection stands for: itself, those declared or stored in its subtree, those it uses. */
+export function secretSet(model: Model, select: string | undefined): Set<string> {
+	const secrets = Object.entries(model.elements).filter(([, e]) => e.kind === "secret")
+	if (!select) return new Set(secrets.map(([id]) => id))
+	if (model.elements[select]?.kind === "secret") return new Set([select])
+	const out = new Set<string>()
+	for (const [id, e] of secrets) {
+		if (within(id, select) || (e.in && within(e.in, select))) out.add(id)
+	}
+	for (const r of model.relations) {
+		if (r.from.startsWith("process:") || !within(r.from, select)) continue
+		if (model.elements[r.to]?.kind === "secret") out.add(r.to)
+	}
+	return out
+}
+
 export interface LensResult {
 	/** node id -> classes to add */
 	classes: Map<string, string[]>
@@ -95,7 +111,8 @@ export function applyLens(
 	const out: LensResult = { classes: new Map(), dim: null }
 	if (!lens || !view) return out
 	const add = (n: string, c: string): void => {
-		out.classes.set(n, [...(out.classes.get(n) ?? []), c])
+		const have = out.classes.get(n) ?? []
+		if (!have.includes(c)) out.classes.set(n, [...have, c])
 	}
 	const mark = (targets: string[], cls: string): Set<string> => {
 		const lit = new Set<string>()
@@ -129,6 +146,16 @@ export function applyLens(
 			for (const n of mark(r.soft, "lk-lens-soft")) lit.add(n)
 			dimExcept(lit)
 		}
+	} else if (lens === "secrets") {
+		const set = secretSet(p.model, select)
+		const lit = mark([...set], "lk-lens-secret")
+		const users = p.model.relations
+			.filter((r) => !r.from.startsWith("process:") && set.has(r.to))
+			.map((r) => r.from)
+		for (const n of mark(users, "lk-lens-uses")) lit.add(n)
+		const stores = [...set].flatMap((s) => p.model.elements[s]?.in ?? [])
+		for (const n of mark(stores, "lk-lens-store")) lit.add(n)
+		dimExcept(lit)
 	} else if (lens.startsWith("tag:")) {
 		const tag = lens.slice(4)
 		const ids = Object.entries(p.model.elements)

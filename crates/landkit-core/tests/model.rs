@@ -31,6 +31,9 @@ fn codes(m: &Model) -> Vec<Code> {
 fn fixtures_give_their_expected_models() {
     for name in ["tiny", "mid", "detailed"] {
         let got = one(&read(&format!("{name}.land")));
+        if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+            std::fs::write(fixtures().join(format!("{name}.model.json")), got.to_json()).unwrap();
+        }
         let want: Model = serde_json::from_str(&read(&format!("{name}.model.json"))).unwrap();
         assert_eq!(got.to_json(), want.to_json(), "{name}");
     }
@@ -254,6 +257,7 @@ fn views_become_view_defs() {
             "index",
             "commerce",
             "commerce.shop",
+            "commerce.billing",
             "process:order-to-cash",
             "payments-scope"
         ]

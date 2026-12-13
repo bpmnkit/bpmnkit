@@ -69,6 +69,7 @@ impl Doc<'_> {
                     }
                 }
                 self.selectors(&|x| path_map(x, &old, &new), ed);
+                self.secret_stores(&old, k, seg, ed);
             }
             Tgt::Team(old) => {
                 self.fresh(to, self.m.teams.contains_key(to), to)?;
@@ -150,6 +151,41 @@ impl Doc<'_> {
             if let Some(p) = child(s.node, K::Path) {
                 let (a, b) = (p.span.start as usize, p.span.end as usize);
                 ed.put(self.path(s.file), a, b, to);
+            }
+        }
+    }
+
+    /// Rewrites the segment `k` (1-based, of the renamed FQN) of every secret `in:` value that
+    /// resolves into the renamed subtree; relative values keep their form, as relation paths do.
+    fn secret_stores(&self, old: &str, k: usize, seg: &str, ed: &mut Edits) {
+        for s in &self.st {
+            if s.what != What::Prop("in".into()) {
+                continue;
+            }
+            let Some(What::Elem(secret)) = s.owner.map(|o| &self.st[o].what) else {
+                continue;
+            };
+            let Some(stored) = self
+                .m
+                .elements
+                .get(secret)
+                .and_then(|e| e.stored_in.as_deref())
+                .filter(|r| in_sub(r, old))
+            else {
+                continue;
+            };
+            let Some(v) = child(s.node, K::Value) else {
+                continue;
+            };
+            let Some(text) = scalar_of(v, self.src(s.file)) else {
+                continue;
+            };
+            let mut parts: Vec<&str> = text.split('.').collect();
+            let off = stored.split('.').count() - parts.len();
+            if k > off {
+                parts[k - 1 - off] = seg;
+                let (a, b) = (v.span.start as usize, v.span.end as usize);
+                ed.put(self.path(s.file), a, b, scalar_text(&parts.join(".")));
             }
         }
     }

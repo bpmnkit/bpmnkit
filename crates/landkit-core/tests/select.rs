@@ -36,6 +36,7 @@ fn paths_children_descendants() {
             "commerce.shop.api.place-order",
             "commerce.shop.api.refund",
             "commerce.shop.db",
+            "commerce.shop.db-url",
             "commerce.shop.events"
         ]
     );
@@ -48,7 +49,7 @@ fn key_value_items() {
     assert_eq!(sel(&m, &["tag=pci"]), ["commerce.shop"]);
     assert_eq!(sel(&m, &["owner=logistics"]), ["wms", "wms.ship"]);
     assert_eq!(sel(&m, &["status=planned"]), ["commerce.shop.api.refund"]);
-    assert_eq!(sel(&m, &["external=true"]), ["psp"]);
+    assert_eq!(sel(&m, &["external=true"]), ["psp", "vault"]);
     assert_eq!(sel(&m, &["tech=Kafka"]), ["commerce.shop.events"]);
     assert_eq!(
         sel(&m, &["process=order-to-cash"]),
@@ -59,7 +60,10 @@ fn key_value_items() {
 #[test]
 fn union_in_model_order_without_duplicates() {
     let m = detailed();
-    assert_eq!(sel(&m, &["psp", "external=true", "wms"]), ["wms", "psp"]);
+    assert_eq!(
+        sel(&m, &["psp", "external=true", "wms"]),
+        ["wms", "psp", "vault"]
+    );
 }
 
 #[test]

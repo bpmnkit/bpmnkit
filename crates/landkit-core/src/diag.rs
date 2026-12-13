@@ -36,6 +36,9 @@ pub enum Code {
     L303,
     L304,
     L305,
+    L306,
+    L307,
+    L308,
     L401,
     L402,
     L403,
@@ -43,13 +46,14 @@ pub enum Code {
     L405,
     L406,
     L407,
+    L408,
     L501,
     L502,
     L503,
 }
 
 impl Code {
-    pub const ALL: [Code; 33] = [
+    pub const ALL: [Code; 37] = [
         Code::L001,
         Code::L002,
         Code::L003,
@@ -73,6 +77,9 @@ impl Code {
         Code::L303,
         Code::L304,
         Code::L305,
+        Code::L306,
+        Code::L307,
+        Code::L308,
         Code::L401,
         Code::L402,
         Code::L403,
@@ -80,6 +87,7 @@ impl Code {
         Code::L405,
         Code::L406,
         Code::L407,
+        Code::L408,
         Code::L501,
         Code::L502,
         Code::L503,
@@ -110,6 +118,9 @@ impl Code {
             Code::L303 => "no-relations",
             Code::L304 => "depends-on-retired",
             Code::L305 => "team-owns-nothing",
+            Code::L306 => "credential-in-value",
+            Code::L307 => "secret-incomplete",
+            Code::L308 => "duplicate-env",
             Code::L401 => "bpmn-unreadable",
             Code::L402 => "bpmn-process-missing",
             Code::L403 => "step-id-unknown",
@@ -117,18 +128,21 @@ impl Code {
             Code::L405 => "service-task-unlinked",
             Code::L406 => "job-type-conflict",
             Code::L407 => "links-differ",
+            Code::L408 => "bpmn-secret-unknown",
             Code::L501 => "empty-view",
             Code::L502 => "unknown-selector-key",
             Code::L503 => "view-id-clash",
         }
     }
 
-    /// Severity outside strict mode; `L405` becomes a warning in strict mode (S6 decides that).
+    /// Severity outside strict mode; strict mode makes `L405` a warning and `L307` an error.
     pub fn default_severity(self) -> Severity {
         use Code::*;
         match self {
-            L101 | L210 | L303 | L305 | L401 | L405 => Severity::Info,
-            L102 | L110 | L112 | L203 | L204 | L304 | L407 | L501 => Severity::Warning,
+            L101 | L210 | L303 | L305 | L307 | L401 | L405 => Severity::Info,
+            L102 | L110 | L112 | L203 | L204 | L304 | L308 | L407 | L408 | L501 => {
+                Severity::Warning
+            }
             _ => Severity::Error,
         }
     }
@@ -306,9 +320,9 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(Code::ALL.len(), 33);
+        assert_eq!(Code::ALL.len(), 37);
         let names: HashSet<_> = Code::ALL.iter().map(|c| c.name()).collect();
-        assert_eq!(names.len(), 33);
+        assert_eq!(names.len(), 37);
         let mut sorted = Code::ALL;
         sorted.sort();
         assert_eq!(sorted, Code::ALL);
@@ -352,7 +366,10 @@ mod tests {
             .map(|c| c.default_severity())
             .collect();
         use Severity::*;
-        assert_eq!(sev, [Error, Error, Info, Warning, Info]);
+        assert_eq!(
+            sev,
+            [Error, Error, Info, Warning, Info, Error, Info, Warning]
+        );
     }
 
     #[test]
@@ -362,7 +379,10 @@ mod tests {
             .map(|c| c.default_severity())
             .collect();
         use Severity::*;
-        assert_eq!(sev, [Info, Error, Error, Error, Info, Error, Warning]);
+        assert_eq!(
+            sev,
+            [Info, Error, Error, Error, Info, Error, Warning, Warning]
+        );
     }
 
     #[test]

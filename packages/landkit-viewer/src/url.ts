@@ -8,7 +8,8 @@ export function parseHash(hash: string): UrlState {
 	const lens = p.get("lens")
 	if (view) out.view = view
 	if (select) out.select = select
-	if (lens && /^(owner|status|impact|tag:.+|process:.+)$/.test(lens)) out.lens = lens as Lens
+	if (lens && /^(owner|status|impact|secrets|tag:.+|process:.+)$/.test(lens))
+		out.lens = lens as Lens
 	return out
 }
 

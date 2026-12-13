@@ -27,7 +27,7 @@ pub fn parse(file: u32, text: &str) -> Parsed {
 /// Deepest block nesting the parser follows (`L005` beyond).
 const MAX_DEPTH: usize = 64;
 
-const ELEMENT_KINDS: [&str; 7] = [
+const ELEMENT_KINDS: [&str; 8] = [
     "group",
     "actor",
     "system",
@@ -35,6 +35,7 @@ const ELEMENT_KINDS: [&str; 7] = [
     "store",
     "queue",
     "feature",
+    "secret",
 ];
 
 enum Stmt {

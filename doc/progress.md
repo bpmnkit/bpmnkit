@@ -1,5 +1,14 @@
 # Progress
 
+## 2026-12-13 — landkit: `secret` element
+
+- New leaf kind `secret` (in systems and components) with `in`, `path`, `env`, `create`, `rotate`; `in` resolves like a reference but never creates an implicit element (L201), and `rename` rewrites it. Model JSON, schema, Mermaid (hexagon) and SVG (small key card, `SECRET` size) include secrets.
+- Diagnostics: L306 credential-shaped value on any property (error, value dropped and never echoed), L307 secret without `in`/`create` (info, error in strict), L308 duplicate `env` per system (warning), L408 unknown BPMN connector secret (warning).
+- BPMN: `{{secrets.NAME}}` / FEEL `secrets.NAME` in io-mappings, headers and properties bind to the secret by `env` or id; steps and derived relations make `impact <secret>` show process steps; `bpmn links` lists `secrets`.
+- `landkit secrets [selector] [--format text|json|env]`, MCP `land_secrets` (11 tools); `describe`/`summary` show secrets.
+- Viewer: `secret` kind, "Secrets" detail section, `secrets` lens (`lk-lens-secret/uses/store`); bundle rebuilt.
+- Acme retail fixture, writer variants, snapshots, landing example and design-doc examples gain `vault`, `commerce.shop.db-url` and `commerce.billing.stripe-key`; Task_Charge reads `{{secrets.STRIPE_API_KEY}}`. Docs: design §2.4, guide "Secrets", landing page, agent guide.
+
 ## 2026-12-12 — landkit: landing page with live example
 
 - New `/landkit` page on the landing site (`apps/landing/src/pages/landkit.astro`): what landkit is, a `.land` snippet, the four commands, and the viewer export of the "Acme retail" fixture embedded as an iframe (`public/landkit/example.html`, with an open-full-screen link). Linked from the Tools nav, footer, `llms.txt` and the guide.

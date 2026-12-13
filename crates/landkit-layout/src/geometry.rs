@@ -39,6 +39,8 @@ pub struct LabelBox {
 
 pub const LEAF: (i32, i32) = (240, 112);
 pub const SYSTEM: (i32, i32) = (280, 120);
+/// Secrets are needs, not parts: a smaller card.
+pub const SECRET: (i32, i32) = (208, 96);
 pub const PAD: i32 = 32;
 pub const TITLE_BAND: i32 = 40;
 pub const RANK_GAP: i32 = 96;
@@ -50,6 +52,7 @@ pub fn leaf_size(kind: Kind) -> (i32, i32) {
     match kind {
         Kind::System | Kind::Group => SYSTEM,
         Kind::Component | Kind::Store | Kind::Queue | Kind::Actor | Kind::Feature => LEAF,
+        Kind::Secret => SECRET,
     }
 }
 

@@ -258,7 +258,7 @@ describe("details and keys", () => {
 	it("landscape summary counts with singular and plural nouns", () => {
 		open()
 		const stats = [...host.querySelectorAll(".lkv-stats span")].map((s) => s.textContent)
-		expect(stats).toEqual(["14 elements", "1 process", "2 teams", "0 errors"])
+		expect(stats).toEqual(["17 elements", "1 process", "2 teams", "0 errors"])
 	})
 
 	it("shop details list features, processes and source", () => {

@@ -80,6 +80,7 @@ pub fn analyze(ws: &Workspace) -> Analysis {
             Deferred::Relation(n, scope) => r.relation(n, &scope),
             Deferred::Step(n, process) => r.step(n, &process),
             Deferred::ViewOf(view, path) => r.view_of(&view, path),
+            Deferred::SecretIn(fqn, v) => r.secret_in(&fqn, v),
         }
     }
     r.finish_tree(false);
@@ -92,7 +93,10 @@ pub fn analyze(ws: &Workspace) -> Analysis {
     } = r;
     check::run(&model, &idx, ws, &mut diags);
     if model.landscape.strict {
-        for d in diags.iter_mut().filter(|d| d.code == Code::L101) {
+        for d in diags
+            .iter_mut()
+            .filter(|d| matches!(d.code, Code::L101 | Code::L307))
+        {
             d.severity = Severity::Error;
         }
     }
@@ -112,6 +116,8 @@ enum Scope {
 
 enum Deferred<'a> {
     Relation(&'a Node, Scope),
+    /// A secret's `in` value, resolved once every element exists.
+    SecretIn(String, &'a Node),
     Step(&'a Node, String),
     ViewOf(String, &'a Node),
 }
@@ -128,6 +134,9 @@ const STRUCTURAL: [&str; 9] = [
 fn allowed_keys(target: &str) -> &'static [&'static str] {
     match target {
         "feature" => &["desc", "owner", "tags", "status", "links", "repo", "job"],
+        "secret" => &[
+            "desc", "owner", "tags", "status", "links", "in", "path", "env", "create", "rotate",
+        ],
         "system" | "component" => &[
             "desc", "tech", "owner", "tags", "status", "external", "links", "repo", "job",
         ],
@@ -152,10 +161,10 @@ fn canonical(key: &str) -> &str {
 pub(crate) fn contains(parent: Kind, child: Kind) -> bool {
     use Kind::*;
     match parent {
-        Group => child != Feature,
-        System => matches!(child, System | Component | Store | Queue | Feature),
-        Component => matches!(child, Component | Feature),
-        Actor | Store | Queue | Feature => false,
+        Group => !matches!(child, Feature | Secret),
+        System => matches!(child, System | Component | Store | Queue | Feature | Secret),
+        Component => matches!(child, Component | Feature | Secret),
+        Actor | Store | Queue | Feature | Secret => false,
     }
 }
 
@@ -498,6 +507,11 @@ impl<'a> R<'a> {
                     job: vec![],
                     links: vec![],
                     repo: None,
+                    stored_in: None,
+                    path: None,
+                    env: None,
+                    create: None,
+                    rotate: None,
                     meta: IndexMap::new(),
                     src: src_line,
                 },
@@ -676,6 +690,9 @@ impl<'a> R<'a> {
                     let Some(v) = child(p, K::Value) else {
                         continue;
                     };
+                    if self.leak(&key, v) {
+                        continue;
+                    }
                     self.prop(owner, &key, kt.span, v, src);
                 }
                 _ => {}
@@ -694,6 +711,9 @@ impl<'a> R<'a> {
             let Some(v) = child(p, K::Value) else {
                 continue;
             };
+            if self.leak(&format!("meta.{key}"), v) {
+                continue;
+            }
             let val = match child(v, K::List) {
                 Some(_) => serde_json::Value::from(
                     items(v, src).into_iter().map(|i| i.0).collect::<Vec<_>>(),
@@ -744,6 +764,11 @@ impl<'a> R<'a> {
                 | "depth"
                 | "direction"
                 | "async"
+                | "in"
+                | "path"
+                | "env"
+                | "create"
+                | "rotate"
         );
         if single && one.is_none() {
             return bad(self, format!("`{key}` takes one value, not a list"));
@@ -765,6 +790,14 @@ impl<'a> R<'a> {
         }
         if key == "owner" && !is_id(&text) {
             return bad(self, format!("owner `{text}` is not a team id"));
+        }
+        if key == "rotate" && !crate::secret::is_duration(&text) {
+            return bad(
+                self,
+                format!(
+                    "`rotate` is a duration such as `90d`, `12h`, `4w`, `6m` or `1y`, not `{text}`"
+                ),
+            );
         }
         let texts: Vec<String> = list.iter().map(|i| i.0.clone()).collect();
         match owner {
@@ -800,6 +833,10 @@ impl<'a> R<'a> {
                     "tech" => set_text(&mut e.tech, &text, first),
                     "repo" => set_text(&mut e.repo, &text, first),
                     "owner" => set_text(&mut e.owner, &text, first),
+                    "path" => set_text(&mut e.path, &text, first),
+                    "env" => set_text(&mut e.env, &text, first),
+                    "create" => set_text(&mut e.create, &text, first),
+                    "rotate" => set_text(&mut e.rotate, &text, first),
                     "status" => set_val(&mut e.status, status.expect("status"), first),
                     "external" => set_val(&mut e.external, ext.expect("bool"), first),
                     // Lists merge across declarations; never a conflict.
@@ -814,6 +851,9 @@ impl<'a> R<'a> {
                 }
                 if key == "owner" && first {
                     self.idx.owner.push((f.clone(), vsp));
+                }
+                if key == "in" && first {
+                    self.deferred.push(Deferred::SecretIn(f.clone(), v));
                 }
                 self.idx
                     .declared
@@ -903,6 +943,25 @@ impl<'a> R<'a> {
         }
     }
 
+    /// L306 when the value text of a property looks like a credential. The message names the
+    /// key only and the value is dropped, so no output ever repeats it.
+    fn leak(&mut self, key: &str, v: &Node) -> bool {
+        let src = self.src(v.span);
+        if !crate::secret::looks_like_credential(&src[v.span.start as usize..v.span.end as usize]) {
+            return false;
+        }
+        self.diag(
+            Code::L306,
+            v.span,
+            format!("the value of `{key}` looks like a credential; it is not shown or stored"),
+        )
+        .hint = Some(
+            "keep the value in a secret store and describe it with `secret … { in: <store>, env: … }`; rotate it if it was committed"
+                .into(),
+        );
+        true
+    }
+
     // ---- tree --------------------------------------------------------------------------
 
     /// Children lists and owner inheritance; with `report`, missing parents (L201) and
@@ -928,9 +987,10 @@ impl<'a> R<'a> {
                         self.diag(Code::L201, sp, format!("unknown parent `{p}` of `{f}`"));
                     }
                 },
-                None if report && kind == Kind::Feature => {
+                None if report && matches!(kind, Kind::Feature | Kind::Secret) => {
                     let sp = self.idx.elem[f];
-                    self.diag(Code::L104, sp, "a feature belongs to a system or component");
+                    let msg = format!("a {} belongs to a system or component", kind.as_str());
+                    self.diag(Code::L104, sp, msg);
                 }
                 None => {}
             }
@@ -981,6 +1041,18 @@ impl<'a> R<'a> {
 
     fn resolve(&mut self, pn: &Node, scope: &Scope) -> Option<Target> {
         let (segs, sp) = path_of(pn, self.src(pn.span));
+        self.resolve_segs(&segs, sp, scope, true)
+    }
+
+    /// `implicit`: an unknown single name declares an implicit element (relations, steps);
+    /// otherwise it is L201 with the nearest declared element as fix.
+    fn resolve_segs(
+        &mut self,
+        segs: &[String],
+        sp: Span,
+        scope: &Scope,
+        implicit: bool,
+    ) -> Option<Target> {
         let enclosing = match scope {
             Scope::Elem(e) => e.clone(),
             _ => String::new(),
@@ -1044,7 +1116,34 @@ impl<'a> R<'a> {
             .collect();
         let shown = segs.join(".");
         match nested.len() {
-            0 if segs.len() == 1 => Some(Target::Elem(self.implicit(name, &enclosing, sp))),
+            0 if segs.len() == 1 && implicit => {
+                Some(Target::Elem(self.implicit(name, &enclosing, sp)))
+            }
+            0 if segs.len() == 1 => {
+                let near = nearest(
+                    name,
+                    self.model
+                        .elements
+                        .iter()
+                        .filter(|(_, e)| !e.implicit)
+                        .map(|(f, _)| last_seg(f)),
+                )
+                .and_then(|n| {
+                    self.model
+                        .elements
+                        .iter()
+                        .find(|(f, e)| !e.implicit && last_seg(f) == n)
+                        .map(|(f, _)| f.clone())
+                });
+                let d = self.diag(Code::L201, sp, format!("unknown element `{name}`"));
+                if let Some(n) = near {
+                    *d = d
+                        .clone()
+                        .with_hint(format!("did you mean `{n}`?"))
+                        .with_fix(n);
+                }
+                None
+            }
             0 => {
                 self.diag(Code::L201, sp, format!("unknown element `{shown}`"));
                 None
@@ -1119,6 +1218,11 @@ impl<'a> R<'a> {
                 job: vec![],
                 links: vec![],
                 repo: None,
+                stored_in: None,
+                path: None,
+                env: None,
+                create: None,
+                rotate: None,
                 meta: IndexMap::new(),
                 src,
             },
@@ -1292,6 +1396,36 @@ impl<'a> R<'a> {
                 origin: Origin::Land,
             }),
         }
+    }
+
+    /// A secret's `in`: resolved lexically from the secret like a relation endpoint, but an
+    /// unknown name is an error, never an implicit element.
+    fn secret_in(&mut self, fqn: &str, v: &Node) {
+        let src = self.src(v.span);
+        let Some(text) = scalar(v, src) else { return };
+        let segs: Vec<String> = text.split('.').map(str::to_string).collect();
+        if !segs.iter().all(|s| is_id(s)) {
+            self.diag(
+                Code::L111,
+                v.span,
+                format!("`in` names an element, not `{text}`"),
+            );
+            return;
+        }
+        let scope = Scope::Elem(fqn.to_string());
+        let stored = match self.resolve_segs(&segs, v.span, &scope, false) {
+            Some(Target::Elem(f)) => Some(f),
+            Some(Target::Process(p)) => {
+                self.diag(
+                    Code::L205,
+                    v.span,
+                    format!("`{p}` is a process, not a store"),
+                );
+                None
+            }
+            None => None,
+        };
+        self.model.elements[fqn].stored_in = stored;
     }
 
     fn view_of(&mut self, view: &str, v: &Node) {

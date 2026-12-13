@@ -38,6 +38,7 @@
       "external": false,
       "implicit": false,
       "compound": false,
+      "drill": "commerce.billing",
       "features": 2,
       "processes": 0
     },

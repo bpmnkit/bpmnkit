@@ -18,7 +18,7 @@ system shop "Web shop" {
 customer -> shop.api: orders
 ```
 
-- Kinds: `group actor system component store queue feature`; teams own elements.
+- Kinds: `group actor system component store queue feature secret`; teams own elements.
 - Relations: `a -> b: label { async: true }`, `a <-> b`, `a -> b, c`. Sync relations are hard dependencies, async ones soft.
 - Props: `owner tech status tags external description`; `meta.k` for others. `#` starts a comment.
 - Names resolve lexically, and `shop.api` works from anywhere.

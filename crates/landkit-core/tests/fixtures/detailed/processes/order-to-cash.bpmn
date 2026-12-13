@@ -15,6 +15,9 @@
     <bpmn:serviceTask id="Task_Charge" name="Charge card">
       <bpmn:extensionElements>
         <zeebe:taskDefinition type="charge-card" />
+        <zeebe:ioMapping>
+          <zeebe:input source="{{secrets.STRIPE_API_KEY}}" target="apiKey" />
+        </zeebe:ioMapping>
       </bpmn:extensionElements>
       <bpmn:incoming>Flow_2</bpmn:incoming>
       <bpmn:outgoing>Flow_3</bpmn:outgoing>

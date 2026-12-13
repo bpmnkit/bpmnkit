@@ -40,6 +40,19 @@
       "processes": 0
     },
     {
+      "id": "vault",
+      "kind": "system",
+      "title": "Secrets vault",
+      "tech": "HashiCorp Vault",
+      "owner": "payments",
+      "status": "live",
+      "external": true,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
       "id": "backoffice",
       "kind": "actor",
       "title": "Back office",

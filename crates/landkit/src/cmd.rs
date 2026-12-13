@@ -110,6 +110,11 @@ pub fn dispatch(cli: Cli) -> i32 {
         Command::Impact { id, after } => read::impact(&ctx, &id, after),
         Command::Path { a, b, after } => read::path(&ctx, &a, &b, after),
         Command::Process { id, after } => read::process(&ctx, &id, after),
+        Command::Secrets {
+            selector,
+            format,
+            after,
+        } => read::secrets(&ctx, selector.as_deref(), &format, after),
         Command::Add { kind, id, rest, w } => write::add(&ctx, kind, id, rest, &w),
         Command::Set { id, props, w } => write::set(&ctx, id, props, &w),
         Command::Unset { id, keys, w } => write::unset(&ctx, id, keys, &w),

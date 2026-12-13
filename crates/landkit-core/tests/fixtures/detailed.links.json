@@ -24,9 +24,13 @@
       "name": "Charge card",
       "type": "serviceTask",
       "uses": [
-        "commerce.billing.charge"
+        "commerce.billing.charge",
+        "commerce.billing.stripe-key"
       ],
-      "origin": "job"
+      "origin": "job",
+      "secrets": [
+        "STRIPE_API_KEY"
+      ]
     },
     {
       "id": "Task_Invoice",

@@ -10,8 +10,8 @@ use crate::resolve::Index;
 use crate::select::select;
 use crate::source::{Span, Workspace};
 
-/// The `check` report; `strict` (CLI flag or `landscape { strict: true }`) makes `L101` an
-/// error, `L405` a warning, and fails on warnings.
+/// The `check` report; `strict` (CLI flag or `landscape { strict: true }`) makes `L101` and
+/// `L307` errors, `L405` a warning, and fails on warnings.
 pub fn report(model: &Model, strict: bool) -> Report {
     let mut diags = model.diagnostics.clone();
     if strict {
@@ -21,6 +21,7 @@ pub fn report(model: &Model, strict: bool) -> Report {
                 // The CLI flag reaches here too, not only `landscape { strict: true }`, which
                 // the BPMN binder already applied.
                 Code::L405 => d.severity = Severity::Warning,
+                Code::L307 => d.severity = Severity::Error,
                 _ => {}
             }
         }
@@ -84,10 +85,10 @@ pub(crate) fn run(m: &Model, idx: &Index, ws: &Workspace, out: &mut Vec<Diagnost
         }
     }
 
-    // L303 (features are offers of their parent, never reported).
+    // L303 (features are offers of their parent and secrets its needs, never reported).
     let related = related(m);
     for (f, e) in &m.elements {
-        if e.kind != Kind::Feature && !related.contains(f.as_str()) {
+        if !matches!(e.kind, Kind::Feature | Kind::Secret) && !related.contains(f.as_str()) {
             out.push(at(
                 Code::L303,
                 idx.elem[f],
@@ -95,6 +96,8 @@ pub(crate) fn run(m: &Model, idx: &Index, ws: &Workspace, out: &mut Vec<Diagnost
             ));
         }
     }
+
+    secrets(m, idx, ws, out);
 
     // L304: a live element depends on a retired one.
     for (r, sp) in m.relations.iter().zip(&idx.rel) {
@@ -162,6 +165,70 @@ pub(crate) fn run(m: &Model, idx: &Index, ws: &Workspace, out: &mut Vec<Diagnost
     }
 }
 
+/// L307 (strict needs `in` and `create`; raised by strict mode) and L308 (one `env` twice in a
+/// system: the second would shadow the first).
+fn secrets(m: &Model, idx: &Index, ws: &Workspace, out: &mut Vec<Diagnostic>) {
+    let mut envs: HashMap<(&str, &str), &str> = HashMap::new();
+    for (f, e) in m.elements.iter().filter(|(_, e)| e.kind == Kind::Secret) {
+        let declared = |k: &str| {
+            idx.declared
+                .get(f)
+                .is_some_and(|d| d.iter().any(|x| x == k))
+        };
+        let missing: Vec<String> = ["in", "create"]
+            .into_iter()
+            .filter(|k| !declared(k))
+            .map(|k| format!("`{k}`"))
+            .collect();
+        if !missing.is_empty() {
+            let d = diag_at(
+                ws,
+                Code::L307,
+                idx.elem[f],
+                format!("secret `{f}` has no {}", missing.join(" and ")),
+            );
+            out.push(
+                d.with_hint("say where the value lives (`in`) and how to create it (`create`)"),
+            );
+        }
+        if let Some(env) = &e.env {
+            let sys = secret_system(m, f);
+            match envs.get(&(sys, env.as_str())) {
+                Some(first) => {
+                    let d = diag_at(
+                        ws,
+                        Code::L308,
+                        idx.elem[f],
+                        format!("`{env}` is also the `env` of `{first}` in `{sys}`"),
+                    );
+                    out.push(d.with_hint("one name, one value per system: rename one `env`"));
+                }
+                None => {
+                    envs.insert((sys, env.as_str()), f);
+                }
+            }
+        }
+    }
+}
+
+/// The system whose environment holds a secret: its nearest `system` ancestor, else its
+/// top-most ancestor.
+pub fn secret_system<'a>(m: &'a Model, fqn: &'a str) -> &'a str {
+    let mut cur = fqn;
+    let mut top = fqn;
+    for _ in 0..=m.elements.len() {
+        let Some(p) = m.elements.get(cur).and_then(|e| e.parent.as_deref()) else {
+            break;
+        };
+        if m.elements[p].kind == Kind::System {
+            return p;
+        }
+        top = p;
+        cur = p;
+    }
+    top
+}
+
 /// Elements that count as related: they or a descendant are a relation endpoint or a step target.
 /// Process bindings add step targets after `check`, so the binder re-prunes L303 with this.
 pub fn related(m: &Model) -> HashSet<&str> {
@@ -174,7 +241,9 @@ pub fn related(m: &Model) -> HashSet<&str> {
             p.steps
                 .iter()
                 .flat_map(|s| s.uses.iter().map(String::as_str))
-        }));
+        }))
+        // A secret's store is used through it.
+        .chain(m.elements.values().filter_map(|e| e.stored_in.as_deref()));
     for t in targets {
         let mut cur = Some(t);
         while let Some(c) = cur {

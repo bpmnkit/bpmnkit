@@ -44,6 +44,19 @@
       "processes": 0
     },
     {
+      "id": "commerce.shop.db-url",
+      "parent": "commerce.shop",
+      "kind": "secret",
+      "title": "Orders DB URL",
+      "owner": "payments",
+      "status": "live",
+      "external": false,
+      "implicit": false,
+      "compound": false,
+      "features": 0,
+      "processes": 0
+    },
+    {
       "id": "commerce.shop.events",
       "parent": "commerce.shop",
       "kind": "queue",

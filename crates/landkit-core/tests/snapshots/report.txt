@@ -1323,6 +1323,75 @@
     }
   ]
 }
+== L306-credential-in-value.land
+{
+  "ok": false,
+  "counts": {
+    "error": 1,
+    "warning": 0,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L306",
+      "name": "credential-in-value",
+      "severity": "error",
+      "file": "main.land",
+      "line": 2,
+      "col": 9,
+      "endLine": 2,
+      "endCol": 25,
+      "message": "the value of `desc` looks like a credential; it is not shown or stored",
+      "hint": "keep the value in a secret store and describe it with `secret … { in: <store>, env: … }`; rotate it if it was committed"
+    }
+  ]
+}
+== L307-secret-incomplete.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 0,
+    "info": 1
+  },
+  "diagnostics": [
+    {
+      "code": "L307",
+      "name": "secret-incomplete",
+      "severity": "info",
+      "file": "main.land",
+      "line": 3,
+      "col": 3,
+      "endLine": 3,
+      "endCol": 9,
+      "message": "secret `shop.stripe-key` has no `create`",
+      "hint": "say where the value lives (`in`) and how to create it (`create`)"
+    }
+  ]
+}
+== L308-duplicate-env.land
+{
+  "ok": true,
+  "counts": {
+    "error": 0,
+    "warning": 1,
+    "info": 0
+  },
+  "diagnostics": [
+    {
+      "code": "L308",
+      "name": "duplicate-env",
+      "severity": "warning",
+      "file": "main.land",
+      "line": 4,
+      "col": 3,
+      "endLine": 4,
+      "endCol": 9,
+      "message": "`API_KEY` is also the `env` of `shop.a` in `shop`",
+      "hint": "one name, one value per system: rename one `env`"
+    }
+  ]
+}
 == L501-empty-view.land
 {
   "ok": true,

@@ -364,8 +364,18 @@ pub fn summary(m: &Model, depth: u32) -> Answer {
         }
     }
     let title = m.landscape.title.as_deref().map(quoted).unwrap_or_default();
+    let n_secrets = m
+        .elements
+        .values()
+        .filter(|e| e.kind == Kind::Secret)
+        .count();
+    let secrets_part = if n_secrets > 0 {
+        format!(", {}", plural(n_secrets, "secret", "secrets"))
+    } else {
+        String::new()
+    };
     let head = format!(
-        "summary {title}: {}, {}, {}; {}, {}",
+        "summary {title}: {}, {}, {}{secrets_part}; {}, {}",
         plural(m.elements.len(), "element", "elements"),
         plural(m.teams.len(), "team", "teams"),
         plural(m.processes.len(), "process", "processes"),
@@ -408,6 +418,9 @@ pub fn describe(m: &Model, id: &str) -> Result<Answer, QueryError> {
     }
     if !e.job.is_empty() {
         props.push(("job", list(&e.job)));
+    }
+    for (k, v) in secret_props(e) {
+        props.push((k, v));
     }
     if let Some(v) = &e.repo {
         props.push(("repo", scalar(v)));
@@ -1018,4 +1031,231 @@ pub fn process(m: &Model, id: &str) -> Result<Answer, QueryError> {
         unlinked
     );
     Ok(b.finish(head, json!({})))
+}
+
+// ---- secrets ------------------------------------------------------------------------------
+
+/// The secret properties of an element, in declaration-key order, as `.land` values.
+fn secret_props(e: &Element) -> Vec<(&'static str, String)> {
+    [
+        ("in", &e.stored_in),
+        ("path", &e.path),
+        ("env", &e.env),
+        ("create", &e.create),
+        ("rotate", &e.rotate),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| v.as_ref().map(|v| (k, scalar(v))))
+    .collect()
+}
+
+/// One secret of the checklist.
+struct SecretRow<'a> {
+    fqn: &'a str,
+    e: &'a Element,
+    system: &'a str,
+    used_by: Vec<String>,
+    /// `(process, step element, step name)` of steps that use the secret.
+    steps: Vec<(String, String, Option<String>)>,
+    missing: Vec<&'static str>,
+}
+
+/// Secrets under `selector` (an id, or a selector such as `owner=payments` / `shop.**`; all when
+/// `None`), grouped by system, each group in model order.
+fn secret_rows<'a>(m: &'a Model, selector: Option<&str>) -> Result<Vec<SecretRow<'a>>, QueryError> {
+    let roots: Option<Vec<String>> = match selector.map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(sel) if sel.contains(['=', '*', ',']) => {
+            let items: Vec<String> = sel.split(',').map(|i| i.trim().to_string()).collect();
+            Some(select(m, &items).map_err(|_| QueryError::Unknown {
+                id: sel.to_string(),
+                suggest: None,
+            })?)
+        }
+        Some(sel) => match resolve_id(m, sel)? {
+            Target::Element(f) => Some(vec![f]),
+            Target::Process(p) => {
+                // A process selects the secrets its steps use.
+                let p = &m.processes[&p];
+                Some(p.steps.iter().flat_map(|s| s.uses.clone()).collect())
+            }
+        },
+    };
+    let mut rows: Vec<SecretRow> = vec![];
+    for (f, e) in m.elements.iter().filter(|(_, e)| e.kind == Kind::Secret) {
+        if roots
+            .as_ref()
+            .is_some_and(|r| !r.iter().any(|r| within(f, r)))
+        {
+            continue;
+        }
+        let used_by = m
+            .relations
+            .iter()
+            .filter(|r| r.to == *f && r.derived.is_none())
+            .map(|r| r.from.clone())
+            .collect();
+        let steps = m
+            .processes
+            .iter()
+            .flat_map(|(pid, p)| {
+                p.steps
+                    .iter()
+                    .filter(|s| s.uses.contains(f))
+                    .map(|s| (pid.clone(), s.element.clone(), s.name.clone()))
+            })
+            .collect();
+        let missing = [("in", &e.stored_in), ("create", &e.create)]
+            .into_iter()
+            .filter(|(_, v)| v.is_none())
+            .map(|(k, _)| k)
+            .collect();
+        rows.push(SecretRow {
+            fqn: f,
+            e,
+            system: crate::check::secret_system(m, f),
+            used_by,
+            steps,
+            missing,
+        });
+    }
+    // Stable grouping: systems in model order, secrets in model order inside each.
+    rows.sort_by_key(|r| element_rank(m, r.system));
+    Ok(rows)
+}
+
+/// `landkit secrets`: the checklist of what each system needs, as `.land` declarations grouped
+/// under a `# system …` comment. Values never appear; only where they live and how to make them.
+pub fn secrets(m: &Model, selector: Option<&str>) -> Result<Answer, QueryError> {
+    let rows = secret_rows(m, selector)?;
+    let mut b = Build::default();
+    let mut systems = 0;
+    let mut last: Option<&str> = None;
+    for r in &rows {
+        if last != Some(r.system) {
+            systems += 1;
+            let title = m
+                .elements
+                .get(r.system)
+                .map(|e| format!(" {}", quoted(&e.title)))
+                .unwrap_or_default();
+            let kind = m
+                .elements
+                .get(r.system)
+                .map_or("system", |e| e.kind.as_str());
+            b.push(
+                format!("# {kind} {}{title}", r.system),
+                vec![],
+                format!("system:{}", r.system),
+                json!({ "system": r.system }),
+            );
+            last = Some(r.system);
+        }
+        let props: Vec<String> = secret_props(r.e)
+            .into_iter()
+            .map(|(k, v)| format!("{k}: {v}"))
+            .collect();
+        let text = if props.is_empty() {
+            decl(r.fqn, r.e)
+        } else {
+            format!("{} {{ {} }}", decl(r.fqn, r.e), props.join(", "))
+        };
+        let mut note = vec![];
+        if let Some(o) = &r.e.owner {
+            note.push(format!("owner {o}"));
+        }
+        if !r.used_by.is_empty() {
+            note.push(format!("used by {}", r.used_by.join(" ")));
+        }
+        for (p, step, _) in &r.steps {
+            note.push(format!("bpmn {p}/{step}"));
+        }
+        if !r.missing.is_empty() {
+            note.push(format!("missing {}", r.missing.join(" ")));
+        }
+        let mut item = json!({
+            "id": r.fqn, "title": r.e.title, "system": r.system,
+            "usedBy": r.used_by,
+            "bpmn": r.steps.iter().map(|(p, s, n)| {
+                let mut o = json!({ "process": p, "step": s });
+                if let Some(n) = n { o["name"] = json!(n); }
+                o
+            }).collect::<Vec<_>>(),
+            "missing": r.missing,
+        });
+        for (k, v) in [
+            ("in", &r.e.stored_in),
+            ("path", &r.e.path),
+            ("env", &r.e.env),
+            ("create", &r.e.create),
+            ("owner", &r.e.owner),
+            ("rotate", &r.e.rotate),
+        ] {
+            if let Some(v) = v {
+                item[k] = json!(v);
+            }
+        }
+        b.push(text, vec![], r.fqn.to_string(), item);
+        // Declarations are never cut, so a long one would drop a trailing note: own line.
+        if !note.is_empty() {
+            b.push(
+                format!("#   {}", note.join("; ")),
+                vec![],
+                format!("{}/notes", r.fqn),
+                json!({ "notes": r.fqn }),
+            );
+        }
+    }
+    let head = format!(
+        "secrets: {} in {}",
+        plural(rows.len(), "secret", "secrets"),
+        plural(systems, "system", "systems")
+    );
+    Ok(b.finish(head, json!({})))
+}
+
+/// `landkit secrets --format env`: a `.env.example` with one empty `NAME=` per secret `env`,
+/// commented with what the secret is, where it lives and how to create it.
+pub fn secrets_env(m: &Model, selector: Option<&str>) -> Result<String, QueryError> {
+    let rows = secret_rows(m, selector)?;
+    let mut o = String::from(
+        "# .env.example generated by `landkit secrets --format env`\n# Values are never stored in landkit; fill them from the store named on each entry.\n",
+    );
+    let mut last: Option<&str> = None;
+    let mut seen: HashSet<&str> = HashSet::new();
+    for r in &rows {
+        if last != Some(r.system) {
+            let title = m
+                .elements
+                .get(r.system)
+                .map(|e| format!(" ({})", e.title))
+                .unwrap_or_default();
+            o.push_str(&format!("\n# {}{title}\n", r.system));
+            last = Some(r.system);
+        }
+        let mut what = vec![r.e.title.clone()];
+        match (&r.e.stored_in, &r.e.path) {
+            (Some(i), Some(p)) => what.push(format!("in {i} at {p}")),
+            (Some(i), None) => what.push(format!("in {i}")),
+            (None, Some(p)) => what.push(format!("at {p}")),
+            (None, None) => {}
+        }
+        if let Some(c) = &r.e.create {
+            what.push(format!("create: {c}"));
+        }
+        if let Some(rot) = &r.e.rotate {
+            what.push(format!("rotate every {rot}"));
+        }
+        if let Some(ow) = &r.e.owner {
+            what.push(format!("owner {ow}"));
+        }
+        let comment = what.join("; ").replace('\n', " ");
+        o.push_str(&format!("# {comment}\n"));
+        match &r.e.env {
+            Some(env) if seen.insert(env) => o.push_str(&format!("{env}=\n")),
+            Some(env) => o.push_str(&format!("# {env} is listed above\n")),
+            None => o.push_str(&format!("# {} has no `env`\n", r.fqn)),
+        }
+    }
+    Ok(o)
 }

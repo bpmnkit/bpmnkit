@@ -176,6 +176,9 @@ fn tools() -> Vec<Value> {
             json!({ "from": { "type": "string" }, "to": { "type": "string" }, "max_tokens": tokens(), "after": after() }), &["from", "to"], true),
         tool("land_process", "A business process: steps and the elements each step uses.",
             json!({ "id": id_prop("process id"), "max_tokens": tokens(), "after": after() }), &["id"], true),
+        tool("land_secrets", "Secrets checklist grouped by system: env name, store (`in`/`path`), how to create, owner, rotation, users and BPMN connector refs. Values are never stored. `format: env` gives a .env.example.",
+            json!({ "selector": { "type": "string", "description": "element, process or selector (`owner=payments`, `shop.**`); default all" },
+                    "format": { "enum": ["land", "env"], "description": "default land" }, "max_tokens": tokens(), "after": after() }), &[], true),
         tool("land_check", "Diagnostics as JSON: `{ ok, counts, diagnostics[] }` with code, position, message, hint and fix. Checks the workspace on disk, or `text` (one .land source) when given.",
             json!({ "text": { "type": "string", "description": "check this source instead of the files" }, "strict": { "type": "boolean" } }),
             &[], true),
@@ -329,6 +332,21 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Out, Rpc> {
             match query::process(m, id) {
                 Ok(r) => budgeted(&r, args, &format!("land_process id={id}")),
                 Err(e) => query_err(e),
+            }
+        }
+        "land_secrets" => {
+            let sel = opt_s(args, "selector");
+            let label = sel.map(|s| format!(" selector={s}")).unwrap_or_default();
+            match opt_s(args, "format") {
+                Some("env") => match query::secrets_env(m, sel) {
+                    Ok(t) => ok(t),
+                    Err(e) => query_err(e),
+                },
+                Some("land") | None => match query::secrets(m, sel) {
+                    Ok(r) => budgeted(&r, args, &format!("land_secrets{label}")),
+                    Err(e) => query_err(e),
+                },
+                Some(o) => Err(invalid(format!("bad format `{o}`: land or env"))),
             }
         }
         "land_view" => view(&a, args),

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use bpmnkit_bpmn::zeebe::get_zeebe_extensions;
 use bpmnkit_bpmn::{BpmnFlowElement, BpmnProcess, BpmnProcessContents};
-use landkit_core::model::{Model, Origin, Step};
+use landkit_core::model::{Kind, Model, Origin, Step};
 
 /// One flow element of a BPMN process, in flow order.
 pub(crate) struct Task {
@@ -23,6 +23,30 @@ pub(crate) struct Task {
     pub job: Option<String>,
     /// Raw comma-separated values of `zeebe:property landkit:uses`, trimmed.
     pub uses: Vec<String>,
+    /// Connector secret names (`{{secrets.NAME}}`, FEEL `secrets.NAME`) in document order.
+    pub secrets: Vec<String>,
+}
+
+/// Appends the secret names `text` references: `secrets.NAME` with `NAME` of letters, digits
+/// and `_` (`-` too inside `{{ }}`, where FEEL subtraction cannot occur).
+pub(crate) fn secret_refs(text: &str, out: &mut Vec<String>) {
+    let mut from = 0;
+    while let Some(at) = text[from..].find("secrets.") {
+        let start = from + at;
+        from = start + "secrets.".len();
+        let before = text[..start].chars().next_back();
+        if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') {
+            continue;
+        }
+        let templated = text[..start].trim_end().ends_with("{{");
+        let name: String = text[from..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || (templated && *c == '-'))
+            .collect();
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
 }
 
 fn contents(e: &BpmnFlowElement) -> Option<&BpmnProcessContents> {
@@ -128,6 +152,20 @@ pub(crate) fn tasks(p: &BpmnProcess) -> Vec<Task> {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .collect();
+            let mut secrets = vec![];
+            let io = ext
+                .io_mapping
+                .iter()
+                .flat_map(|m| m.inputs.iter().chain(&m.outputs));
+            for x in io {
+                secret_refs(&x.source, &mut secrets);
+            }
+            for h in ext.task_headers.iter().flat_map(|h| &h.headers) {
+                secret_refs(&h.value, &mut secrets);
+            }
+            for p in ext.properties.iter().flat_map(|p| &p.properties) {
+                secret_refs(&p.value, &mut secrets);
+            }
             Task {
                 id: base.id.clone(),
                 name: base.name.clone(),
@@ -136,6 +174,7 @@ pub(crate) fn tasks(p: &BpmnProcess) -> Vec<Task> {
                 order,
                 job: ext.task_definition.map(|t| t.type_),
                 uses,
+                secrets,
             }
         })
         .collect()
@@ -166,11 +205,24 @@ pub(crate) fn resolve_target(m: &Model, raw: &str) -> Option<String> {
     hits.next().is_none().then(|| first.clone())
 }
 
+/// The secret a connector secret name refers to: `env` equal to `name`, else an id equal to it
+/// ignoring case and `_`/`-` (`SLACK_TOKEN` ~ `slack-token`); the first in model order.
+pub(crate) fn resolve_secret(m: &Model, name: &str) -> Option<String> {
+    let secrets = || m.elements.iter().filter(|(_, e)| e.kind == Kind::Secret);
+    let norm = |s: &str| s.to_ascii_lowercase().replace('-', "_");
+    secrets()
+        .find(|(_, e)| e.env.as_deref() == Some(name))
+        .or_else(|| secrets().find(|(f, _)| norm(f.rsplit('.').next().unwrap_or(f)) == norm(name)))
+        .map(|(f, _)| f.clone())
+}
+
 pub(crate) struct Linked {
     pub uses: Vec<String>,
     pub origin: Option<Origin>,
     /// `landkit:uses` values that name no element.
     pub bad: Vec<String>,
+    /// Connector secret names that match no `secret`.
+    pub bad_secrets: Vec<String>,
     /// Written step targets and resolved `landkit:uses` disagree.
     pub differ: bool,
 }
@@ -203,6 +255,18 @@ pub(crate) fn link(
             None => bad.push(raw.clone()),
         }
     }
+    let mut secret = vec![];
+    let mut bad_secrets = vec![];
+    for name in &t.secrets {
+        match resolve_secret(m, name) {
+            Some(f) => {
+                if !secret.contains(&f) {
+                    secret.push(f);
+                }
+            }
+            None => bad_secrets.push(name.clone()),
+        }
+    }
     let differ = !land.is_empty()
         && !bpmn.is_empty()
         && (land.iter().any(|l| !bpmn.contains(l)) || bpmn.iter().any(|b| !land.contains(b)));
@@ -210,13 +274,13 @@ pub(crate) fn link(
         Some(Origin::Land)
     } else if !job.is_empty() {
         Some(Origin::Job)
-    } else if !bpmn.is_empty() {
+    } else if !bpmn.is_empty() || !secret.is_empty() {
         Some(Origin::Bpmn)
     } else {
         None
     };
     let mut uses = land;
-    for x in job.into_iter().chain(bpmn) {
+    for x in job.into_iter().chain(bpmn).chain(secret) {
         if !uses.contains(&x) {
             uses.push(x);
         }
@@ -225,6 +289,26 @@ pub(crate) fn link(
         uses,
         origin,
         bad,
+        bad_secrets,
         differ,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::secret_refs;
+
+    #[test]
+    fn secret_refs_in_templates_and_feel() {
+        let mut out = vec![];
+        secret_refs("{{secrets.MY-KEY}} and = secrets.TOKEN_2 + x", &mut out);
+        secret_refs(
+            "mysecrets.NOPE vars.secrets.NO {{ secrets.MY-KEY }}",
+            &mut out,
+        );
+        assert_eq!(out, ["MY-KEY", "TOKEN_2"]);
+        let mut feel = vec![];
+        secret_refs("=secrets.A-1", &mut feel);
+        assert_eq!(feel, ["A"]);
     }
 }

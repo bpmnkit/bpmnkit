@@ -22,10 +22,12 @@ pub enum Kind {
     Store,
     Queue,
     Feature,
+    /// Describes a credential a system needs; never holds its value.
+    Secret,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Group,
         Kind::Actor,
         Kind::System,
@@ -33,6 +35,7 @@ impl Kind {
         Kind::Store,
         Kind::Queue,
         Kind::Feature,
+        Kind::Secret,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -44,6 +47,7 @@ impl Kind {
             Kind::Store => "store",
             Kind::Queue => "queue",
             Kind::Feature => "feature",
+            Kind::Secret => "secret",
         }
     }
 
@@ -151,6 +155,21 @@ pub struct Element {
     pub links: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+    /// Secrets only: the element the value is stored in (resolved FQN).
+    #[serde(default, rename = "in", skip_serializing_if = "Option::is_none")]
+    pub stored_in: Option<String>,
+    /// Secrets only: location inside the store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Secrets only: environment variable or mount name the system reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
+    /// Secrets only: how and where to create the value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub create: Option<String>,
+    /// Secrets only: rotation period such as `90d`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotate: Option<String>,
     #[serde(serialize_with = "sorted")]
     pub meta: Meta,
     pub src: Src,

@@ -9,6 +9,7 @@ component commerce.shop.api "Shop API" { tech: Rust }
 feature commerce.shop.api.place-order "Place order"
 feature commerce.shop.api.refund "Refund order" { status: planned }
 store commerce.shop.db "Orders DB" { tech: Postgres }
+secret commerce.shop.db-url "Orders DB URL" { in: vault, path: kv/shop/orders-db, env: DATABASE_URL, create: "per-environment Postgres role, see the shop runbook", rotate: 90d }
 queue commerce.shop.events "Order events" { tech: Kafka }
 commerce.shop.api -> commerce.shop.db
 commerce.shop.api -> commerce.shop.events: OrderPlaced { async: true }
@@ -17,12 +18,15 @@ system commerce.billing "Billing" { owner: payments }
 feature commerce.billing.charge "Charge card" { job: charge-card }
 feature commerce.billing.invoice "Create invoice" { job: [create-invoice, send-invoice] }
 commerce.billing -> psp: charge { tech: REST }
+secret commerce.billing.stripe-key "Stripe API key" { in: vault, path: kv/billing/stripe, env: STRIPE_API_KEY, create: "Stripe dashboard > Developers > API keys (restricted key)", rotate: 90d }
+commerce.billing.charge -> commerce.billing.stripe-key
 
 system wms "Warehouse" { owner: logistics, status: deprecated, meta { replaced-by: wms2, sunset: 2027-06 } }
 feature wms.ship "Create shipment"
 wms -> commerce.shop.events: consumes { async: true }
 
 system psp "Payment provider" { external: true, owner: payments }
+system vault "Secrets vault" { external: true, owner: payments, tech: HashiCorp Vault }
 actor backoffice "Back office"
 
 process order-to-cash "Order to cash" {

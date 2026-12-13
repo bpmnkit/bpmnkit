@@ -22,7 +22,7 @@ write through the same small language; BPMN processes and tasks link to systems 
 | D7 | Undeclared ids | sketch mode: endpoint creates an implicit element (info `L101`); near-miss of a declared id is a warning (`L102`); `strict` turns `L101` into an error | keeps `A -> B` valid and still catches D2's typo trap |
 | D8 | Ids | `[A-Za-z_][A-Za-z0-9_-]*`, case-sensitive, kebab-case by convention; FQN = dotted path; no reserved words | stable keys for diff, edit commands, BPMN links |
 | D9 | Declaration order | free; forward references allowed; flat dotted form `component shop.api` equals nesting; re-declaring the same kind + FQN merges | append-only edits, multi-file models, no ordering errors |
-| D10 | Element kinds | closed set: `group actor system component store queue feature`, plus `team`, `process` | small vocabulary, each kind has checks and a shape; user kinds deferred (D27) |
+| D10 | Element kinds | closed set: `group actor system component store queue feature secret`, plus `team`, `process` (`secret` added 2026-12-13, §2.4) | small vocabulary, each kind has checks and a shape; user kinds deferred (D27) |
 | D11 | Levels | nesting depth, not kind (`system` in `system` is fine) | no C4 level police; any depth |
 | D12 | Features | `feature` is a child of a system/component and a valid relation and step target | ArchiMate's service indirection: processes bind to what a system offers, not to the box |
 | D13 | Owners | `team` elements; `owner: team-id`; inherited down the tree; `require: [owner]` makes it mandatory | Backstage's rule, opt-in so sketches stay light |
@@ -37,7 +37,7 @@ write through the same small language; BPMN processes and tasks link to systems 
 | D22 | Validation | all errors in one pass, partial model always returned, JSON diagnostics with stable codes and machine fixes | repair loops; errors are mostly relational |
 | D23 | Agent read path | `summary describe find deps impact path process`; text output is valid landkit; `--json`; `--max-tokens` with a deterministic cut and a continuation hint | agents read the language they write |
 | D24 | Agent write path | ensure-style edit commands on the lossless syntax tree, `--dry-run` diff, refuse writes that add errors; batch `apply` is atomic | the gap no competitor fills |
-| D25 | MCP | stdio, 10 tools mirroring the CLI, one write tool (`land_edit`) | tool lists cost tokens; LikeC4's 22 is too many |
+| D25 | MCP | stdio, 11 tools (`land_secrets` added 2026-12-13) mirroring the CLI, one write tool (`land_edit`) | tool lists cost tokens; LikeC4's 22 is too many |
 | D26 | JSON model | `export json`: resolved, FQN-keyed, versioned (`"landkit": 1`), with JSON Schema; DSL stays the source | integration surface; JSON is not for authoring |
 | D27 | Deferred to v1.x | user-defined kinds, `capability` tree, `data` entities on relations, JSON → DSL import, WASM build, LSP, BPMN pane in the viewer, BPMN push/pull | scope cut, grammar words reserved |
 | D28 | Layout | own Rust engine, recursive layered (Sugiyama) per container, integer coordinates, no RNG, source order as tie-break; no manual positions | only option that is compound-capable, permissive and Rust (research §7, §11) |
@@ -79,7 +79,7 @@ customer -> shop.web: browses
 shop.api -> psp: charge card { tech: REST }
 ```
 
-Detailed. Features, status, async, metadata, BPMN links, a view:
+Detailed. Features, status, async, metadata, secrets, BPMN links, a view:
 
 ```land
 landscape "Acme retail" {
@@ -101,6 +101,13 @@ group commerce "Commerce" {
       feature refund "Refund order" { status: planned }
     }
     store db "Orders DB" { tech: Postgres }
+    secret db-url "Orders DB URL" {
+      in: vault
+      path: kv/shop/orders-db
+      env: DATABASE_URL
+      create: "per-environment Postgres role, see the shop runbook"
+      rotate: 90d
+    }
     queue events "Order events" { tech: Kafka }
     api -> db
     api -> events: OrderPlaced { async: true }
@@ -110,6 +117,14 @@ group commerce "Commerce" {
     feature charge "Charge card" { job: charge-card }
     feature invoice "Create invoice" { job: [create-invoice, send-invoice] }
     -> psp: charge { tech: REST }
+    secret stripe-key "Stripe API key" {
+      in: vault
+      path: kv/billing/stripe
+      env: STRIPE_API_KEY
+      create: "Stripe dashboard > Developers > API keys (restricted key)"
+      rotate: 90d
+    }
+    charge -> stripe-key
   }
 }
 
@@ -121,6 +136,7 @@ system wms "Warehouse" {
   -> commerce.shop.events: consumes { async: true }
 }
 system psp "Payment provider" { external: true, owner: payments }
+system vault "Secrets vault" { external: true, owner: payments, tech: HashiCorp Vault }
 actor backoffice "Back office"
 
 process order-to-cash "Order to cash" {
@@ -152,7 +168,8 @@ top        = landscape | team | element | process | view | relation ;
 landscape  = "landscape" [ STRING ] block ;
 team       = "team" ID [ STRING ] [ block ] ;
 element    = ekind path [ STRING ] [ ebody ] ;
-ekind      = "group" | "actor" | "system" | "component" | "store" | "queue" | "feature" ;
+ekind      = "group" | "actor" | "system" | "component" | "store" | "queue" | "feature"
+           | "secret" ;
 ebody      = "{" { NL } [ eitem { sep eitem } ] { NL } "}" ;
 eitem      = property | meta | element | relation ;
 process    = "process" ID [ STRING ] "{" { NL } [ pitem { sep pitem } ] { NL } "}" ;
@@ -193,7 +210,8 @@ works and no word is reserved. Reserved for v1.x as leading keywords: `kind`, `c
 ### 2.3 Semantics
 
 **Containment.** `group` holds any structural kind; `system` holds `system component store queue
-feature`; `component` holds `component feature`; `actor`, `store`, `queue`, `feature` are leaves.
+feature secret`; `component` holds `component feature secret`; `actor`, `store`, `queue`, `feature`,
+`secret` are leaves.
 `team`, `process`, `view`, `landscape` are top-level only.
 
 **Names.** A path resolves by its first segment: children of the current block, then each enclosing
@@ -213,6 +231,9 @@ at any level declares `api` inside `shop` (D9). Implicit elements (D7) are `syst
 | `external` | structural | `true` = outside the organisation; drawn muted |
 | `links`, `repo` | all | URL or relative path |
 | `job` | system, component, feature | Zeebe job type(s) its workers handle |
+| `in` | secret | element that stores the value; resolved like a relation endpoint, never implicit |
+| `path`, `env`, `create` | secret | location in the store; env var or mount name; how and where to create it (text) |
+| `rotate` | secret | duration: a number and `h d w m y` (`90d`) |
 | `async` | relation | `true` = message/event; soft dependency |
 | `contact` | team | text |
 | `bpmn` | process | `relative/path.bpmn#ProcessId`, relative to the `.land` file |
@@ -225,7 +246,7 @@ Aliases are accepted and rewritten by `fmt`. Any other key is `L110` with a fix.
 **Relations.** `a -> b` means a initiates and depends on b. `<->` is two relations. A label and
 props on a chain or list apply to every edge it creates. A relation with a feature at either end also
 counts as a relation of the feature's parent (round 3: writers put `wms.ship -> …` for "wms consumes"). Two relations with the same (from, to, label) are a
-duplicate (`L203`). Endpoints: structural elements, features, processes.
+duplicate (`L203`). Endpoints: structural elements, features, secrets (`api -> key` = uses), processes.
 
 **Processes.** `step X -> t1, t2` says BPMN element `X` of the referenced process uses the targets
 (feature, structural element, or actor for human work). Derived links: a service task whose
@@ -246,6 +267,34 @@ plus outside neighbours collapsed to their highest ancestor outside the scope), 
 `right`). Relations between hidden descendants are lifted to the visible ancestors and merged, with
 a count. Layout hints exist only here, never in the model.
 
+### 2.4 Secrets (added 2026-12-13)
+
+A `secret` describes a credential a system needs and never holds its value. It lives in a `system` or
+`component`; the nearest `system` ancestor is the environment its `env` name belongs to.
+
+```land
+system vault "Secrets vault" { external: true }
+system billing "Billing" {
+  secret stripe-key "Stripe API key" {
+    in: vault, path: kv/billing/stripe, env: STRIPE_API_KEY
+    create: "Stripe dashboard > Developers > API keys", rotate: 90d
+  }
+  charge -> stripe-key
+}
+```
+
+- `in` resolves lexically from the secret; an unknown name is `L201` (no implicit element), a team or
+  process `L205`. The store counts as related (no `L303`); secrets themselves never get `L303`.
+- Every property value of every statement is scanned for credential shapes: prefixes `sk_live_`
+  `sk_test_` `ghp_` `gho_` `github_pat_` `xoxb-` `xoxp-` followed by a token, `AKIA` key ids,
+  `-----BEGIN`, JWTs, and tokens of 32+ chars mixing cases and digits with entropy ≥ 4.2 bits/char.
+  A hit is `L306`; the property is dropped, so neither diagnostics nor exports repeat the value.
+- BPMN: `{{secrets.NAME}}` and FEEL `secrets.NAME` in a task's io-mappings, headers and properties bind
+  `NAME` to the secret with `env: NAME`, else the one whose id equals `NAME` ignoring case and `_`/`-`.
+  The step uses the secret (origin `bpmn` when nothing else links it), so a derived relation makes
+  `impact` reach the process. Unknown names are `L408`; `bpmn links` lists them under `secrets`.
+- JSON (§4): secrets carry `in`, `path`, `env`, `create`, `rotate` when set.
+
 ## 3. Diagnostics
 
 ```json
@@ -263,8 +312,8 @@ a count. Layout hints exist only here, never in the model.
 | L0xx | syntax | `L001` unexpected token, `L002` unclosed block, `L003` bad string (single quotes get a fix), `L004` unquoted value needs quotes, `L005` blocks nest deeper than 64 levels |
 | L1xx | declarations | `L101` implicit element, `L102` implicit id near a declared id, `L103` conflicting re-declaration, `L104` kind not allowed in parent, `L110` unknown property, `L111` bad value, `L112` duplicate property |
 | L2xx | references | `L201` unknown ref, `L202` ambiguous ref, `L203` duplicate relation, `L204` self relation, `L205` endpoint kind not allowed, `L210` dependency cycle (info) |
-| L3xx | policy | `L301` required property missing, `L302` unknown team, `L303` element without relations (info), `L304` live element depends on a retired one, `L305` team owns nothing (info) |
-| L4xx | BPMN | `L401` file not readable, `L402` process id not in file, `L403` step id not in process, `L404` step target unknown, `L405` service task with no link (info; warning in strict), `L406` job type bound by two elements, `L407` `.land` and in-BPMN links differ |
+| L3xx | policy | `L301` required property missing, `L302` unknown team, `L303` element without relations (info), `L304` live element depends on a retired one, `L305` team owns nothing (info), `L306` a property value looks like a credential (error; the value is never echoed or stored), `L307` secret without `in` or `create` (info; error in strict), `L308` one `env` twice in a system (warning) |
+| L4xx | BPMN | `L401` file not readable, `L402` process id not in file, `L403` step id not in process, `L404` step target unknown, `L405` service task with no link (info; warning in strict), `L406` job type bound by two elements, `L407` `.land` and in-BPMN links differ, `L408` connector secret matches no `secret` (warning) |
 | L5xx | views | `L501` empty view, `L502` unknown selector key, `L503` view id (or element id `index`) clashes with an automatic view |
 
 `check` exits 1 on errors; `--strict` also on warnings. Codes are stable and never reused.
@@ -363,7 +412,7 @@ Editing files directly and running `check` stays a first-class path.
 
 ```text
 landkit init [--ai]            check [--strict] [--json]        fmt [--check]
-        summary | describe | find | deps | impact | path | process
+        summary | describe | find | deps | impact | path | process | secrets [sel] [--format text|json|env]
         add | set | unset | connect | disconnect | link | unlink | rename | move | remove | apply
         views                  layout <view> --json             export json | svg | html | mermaid
         bpmn links <file.bpmn> bpmn scan                        serve [--port]
@@ -381,6 +430,7 @@ new external crate (round 3):
 | Tool | Maps to |
 |---|---|
 | `land_summary`, `land_describe`, `land_find`, `land_deps`, `land_impact`, `land_path`, `land_process` | the read commands; each takes `max_tokens` |
+| `land_secrets` | `secrets`: `{ selector, format: "land"\|"env" }` |
 | `land_check` | `check --json`; optional `text` checks unsaved source |
 | `land_edit` | `apply`: `{ ops: [...], dry_run }`; the only tool that writes |
 | `land_view` | view list, or one view as landkit text or SVG, plus the `serve` URL when running |
@@ -434,7 +484,7 @@ embedded JSON in TypeScript; shared fixtures keep them equal to the Rust queries
 | Double-click or Enter on a node with children | open its view; breadcrumb, browser back/forward |
 | Hover edge | highlight both ends; show label, tech and merged count |
 | Search (`/` or mod+k) | fuzzy over id, title, tag, tech; Enter jumps to the best view |
-| Lens | owner (one hue step per team), status, tag, process (touched elements; step list in BPMN order, arrow keys walk the steps), impact of the selection (hard vs soft) |
+| Lens | owner (one hue step per team), status, tag, process (touched elements; step list in BPMN order, arrow keys walk the steps), impact of the selection (hard vs soft), secrets (the selected secret, or those the selection declares, stores or uses; users and stores marked) |
 | Details panel | properties, owner, features, relations in/out, processes and steps, links, source `file:line`, and the matching command (`landkit describe commerce.shop.api`) with a copy button |
 | URL | `#view=…&select=…&lens=…` restores the state; links are shareable |
 | Keyboard | arrows move the selection along edges, `f` fit, `Esc` up one level |
@@ -446,7 +496,7 @@ embedded JSON in TypeScript; shared fixtures keep them equal to the Rust queries
 | Cards | filled, flat, 6 px radius, 1 px darker stroke, no shadow or gradient. Mono uppercase kind eyebrow (10 px), title 16 px weight 600, tech line mono 11 px, description 12 px at 80 % opacity, at most 3 lines. Bottom row: owner, feature count, process count |
 | Colour | internal = `var(--bpmnkit-accent, #1a56db)` with white text; `external` = muted (`--bpmnkit-fg-muted`-based fill); `actor` = `var(--bpmnkit-teal, #0d9488)`. Strokes and tints derive by `color-mix()`; no new brand tokens |
 | Status | `planned` dashed outline on surface colour; `deprecated` warn-coloured corner mark; `retired` 40 % opacity (semantic colours, exempt from the brand rule) |
-| Shapes | by kind only: rectangle (`system`, `component`), cylinder (`store`), horizontal pill (`queue`), person head on the card (`actor`), dashed compound (`group`) |
+| Shapes | by kind only: rectangle (`system`, `component`), cylinder (`store`), horizontal pill (`queue`), person head on the card (`actor`), small card with a key glyph in surface colours (`secret`), dashed compound (`group`) |
 | Compounds | `--bpmnkit-surface-2` at 60 %, 1 px `--bpmnkit-border`, mono uppercase title top-left; depth shown by nesting, never by colour |
 | Edges | 1.5 px `--bpmnkit-fg-muted`; solid = sync, dashed = `async`; small filled arrowhead; label 12 px on a `--bpmnkit-bg` pill; merged edges show `×n` |
 | Focus and lenses | dimming to 25 % opacity; selection is a dashed accent halo around the shape, as in the editor |
@@ -538,7 +588,7 @@ haiku declared `system a` / `system b` for the tiny intent, which is valid.
 | JSON model + schema; `export json|svg|html|mermaid` | PNG export; orthogonal routing |
 | Layout of section 8; automatic views and explicit `view` | WASM build, playground, live editing |
 | Viewer of section 9; `serve` | studio integration (Preact host) |
-| MCP with the 10 tools | HTTP transport |
+| MCP with the 11 tools | HTTP transport |
 
 Build order: core (parse, model, check, fmt) → queries → edits → BPMN bridge → layout + SVG →
 viewer + HTML export → MCP. Each step is usable alone, and agents gain value from step one.

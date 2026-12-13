@@ -83,7 +83,7 @@
 			}
 		},
 		"kind": {
-			"enum": ["group", "actor", "system", "component", "store", "queue", "feature"]
+			"enum": ["group", "actor", "system", "component", "store", "queue", "feature", "secret"]
 		},
 		"status": {
 			"enum": ["planned", "live", "deprecated", "retired"]
@@ -208,6 +208,21 @@
 					}
 				},
 				"repo": {
+					"type": "string"
+				},
+				"in": {
+					"type": "string"
+				},
+				"path": {
+					"type": "string"
+				},
+				"env": {
+					"type": "string"
+				},
+				"create": {
+					"type": "string"
+				},
+				"rotate": {
 					"type": "string"
 				},
 				"meta": {

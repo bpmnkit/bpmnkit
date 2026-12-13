@@ -1,5 +1,5 @@
 //! Node shapes by kind (design §9): rectangle, cylinder (store), pill (queue), actor card with a
-//! person glyph, group rectangle (dashed by CSS). Output is the `lk-shape` element plus glyphs.
+//! person glyph, secret card with a key glyph, group rectangle (dashed by CSS). Output is the `lk-shape` element plus glyphs.
 
 use landkit_core::Kind;
 
@@ -26,6 +26,20 @@ pub fn shape(kind: Kind, x: i32, y: i32, w: i32, h: i32) -> String {
                 rect(x, y, w, h, 6),
                 cx - 11,
                 cy + 20
+            )
+        }
+        // A key: bow ring and a toothed shaft, top left so the centred text stays clear.
+        Kind::Secret => {
+            let (cx, cy) = (x + 20, y + 18);
+            format!(
+                "{}<circle class=\"lk-glyph lk-key\" cx=\"{cx}\" cy=\"{cy}\" r=\"5\"/><path class=\"lk-glyph lk-key\" d=\"M{} {cy} H{} M{} {cy} V{} M{} {cy} V{}\"/>",
+                rect(x, y, w, h, 6),
+                cx + 5,
+                cx + 19,
+                cx + 15,
+                cy + 5,
+                cx + 11,
+                cy + 4
             )
         }
         _ => rect(x, y, w, h, 6),

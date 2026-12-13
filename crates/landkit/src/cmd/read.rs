@@ -111,3 +111,25 @@ pub fn process(ctx: &Ctx, id: &str, after: Option<String>) -> Res {
     let r = query::process(&a.model, id).map_err(query_fail)?;
     answer(ctx, r, after, &format!("landkit process {id}"))
 }
+
+pub fn secrets(ctx: &Ctx, selector: Option<&str>, format: &str, after: Option<String>) -> Res {
+    let (_, a) = ctx.model()?;
+    let next = match selector {
+        Some(s) => format!("landkit secrets {s}"),
+        None => "landkit secrets".into(),
+    };
+    if format == "env" && !ctx.json {
+        let env = query::secrets_env(&a.model, selector).map_err(query_fail)?;
+        super::put(&env);
+        return Ok(0);
+    }
+    let r = query::secrets(&a.model, selector).map_err(query_fail)?;
+    if format == "json" {
+        super::put(&format!(
+            "{}\n",
+            serde_json::to_string_pretty(&r.json).expect("json")
+        ));
+        return Ok(0);
+    }
+    answer(ctx, r, after, &next)
+}

@@ -25,6 +25,9 @@ const STATE_CLS = [
 	"lk-lens-hard",
 	"lk-lens-soft",
 	"lk-lens-step",
+	"lk-lens-secret",
+	"lk-lens-uses",
+	"lk-lens-store",
 ]
 const HUE_RE = /^lk-lens-hue-\d$/
 
@@ -128,6 +131,7 @@ export function mount(el: HTMLElement, initial: Payload): Viewer {
 			["owner", "owner"],
 			["status", "status"],
 			["impact", "impact"],
+			["secrets", "secrets"],
 		]
 		for (const t of tags) opts.push([`tag:${t}`, `tag: ${t}`])
 		for (const [id, pr] of Object.entries(p.model.processes))
@@ -154,7 +158,7 @@ export function mount(el: HTMLElement, initial: Payload): Viewer {
 		if (!view) return
 		const lens = applyLens(p, s.view, s.lens, s.select, s.step)
 		const focus =
-			s.lens === "impact" || s.lens?.startsWith("process:")
+			s.lens === "impact" || s.lens === "secrets" || s.lens?.startsWith("process:")
 				? undefined
 				: focusOf(p, s.view, s.select)
 		const dimNode = new Set<string>(lens.dim ?? [])

@@ -1,7 +1,16 @@
 // Mirrors the Rust contracts of doc/landkit/03-plan.md §2.3 (model, `landkit export json`) and
 // §2.7 (page payload). Optional fields are omitted from the JSON when absent, never `null`.
 
-export const KINDS = ["group", "actor", "system", "component", "store", "queue", "feature"] as const
+export const KINDS = [
+	"group",
+	"actor",
+	"system",
+	"component",
+	"store",
+	"queue",
+	"feature",
+	"secret",
+] as const
 export type Kind = (typeof KINDS)[number]
 
 export const STATUSES = ["planned", "live", "deprecated", "retired"] as const
@@ -55,6 +64,14 @@ export interface Element {
 	job: string[]
 	links: string[]
 	repo?: string
+	/** Secrets only: FQN of the element storing it. */
+	in?: string
+	path?: string
+	env?: string
+	/** How and where to create the secret. */
+	create?: string
+	/** Rotation interval, e.g. `90d`. */
+	rotate?: string
 	meta: Meta
 	src: Src
 }
@@ -170,7 +187,7 @@ export interface Payload {
 	views: Record<string, PayloadView>
 }
 
-export const LENSES = ["owner", "status", "impact"] as const
+export const LENSES = ["owner", "status", "impact", "secrets"] as const
 /** `#lens=` values: a fixed lens, `tag:<t>` or `process:<id>`. */
 export type Lens = (typeof LENSES)[number] | `tag:${string}` | `process:${string}`
 
@@ -198,5 +215,8 @@ export const STATE_CLASSES = [
 	"lk-lens-hard",
 	"lk-lens-soft",
 	"lk-lens-step",
+	"lk-lens-secret",
+	"lk-lens-uses",
+	"lk-lens-store",
 ] as const
 export const OWNER_HUES = 8

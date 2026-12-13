@@ -77,6 +77,7 @@ fn shape(n: &VNode, id: &str) -> String {
         Kind::Actor => format!("{id}([\"{c}\"])"),
         Kind::Store => format!("{id}[(\"{c}\")]"),
         Kind::Queue => format!("{id}[[\"{c}\"]]"),
+        Kind::Secret => format!("{id}{{{{\"{c}\"}}}}"),
         _ => format!("{id}[\"{c}\"]"),
     }
 }

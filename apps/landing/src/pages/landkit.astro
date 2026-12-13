@@ -25,7 +25,12 @@ system shop "Web shop" {
 system billing "Billing" {
   owner: payments
   feature charge "Charge card" { job: charge-card }
+  secret stripe-key "Stripe API key" {
+    in: vault, env: STRIPE_API_KEY, create: "Stripe dashboard", rotate: 90d
+  }
+  charge -> stripe-key
 }
+system vault "Secrets vault" { external: true, owner: payments }
 shop.api -> billing: charge { tech: REST }`
 
 const COMMANDS = [
@@ -44,7 +49,7 @@ const COMMANDS = [
 		cmd: "landkit serve --port 4270",
 		note: "Live viewer on 127.0.0.1, reloads on file change.",
 	},
-	{ label: "mcp", cmd: "landkit mcp --root .", note: "Ten tools on stdio for your agent." },
+	{ label: "mcp", cmd: "landkit mcp --root .", note: "Eleven tools on stdio for your agent." },
 ] as const
 ---
 
@@ -118,6 +123,8 @@ const COMMANDS = [
           Kinds, owners and relations are written down once. <code>-&gt;</code> is a hard
           dependency, an <code>async</code> relation a soft one. <code>strict</code> and
           <code>require</code> turn the landscape into rules <code>landkit check</code> enforces.
+          A <code>secret</code> says what a system needs, where the value lives and how to create
+          it, never the value itself; <code>landkit secrets</code> turns that into a checklist.
         </p>
         <pre class="lk-code" set:text={LAND}></pre>
       </section>

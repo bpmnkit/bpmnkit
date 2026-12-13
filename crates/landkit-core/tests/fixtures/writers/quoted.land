@@ -18,6 +18,13 @@ group commerce "Commerce" {
       feature refund "Refund order" { status: "planned" }
     }
     store db "Orders DB" { tech: "Postgres" }
+    secret db-url "Orders DB URL" {
+      in: "vault"
+      path: "kv/shop/orders-db"
+      env: "DATABASE_URL"
+      create: "per-environment Postgres role, see the shop runbook"
+      rotate: "90d"
+    }
     queue events "Order events" { tech: "Kafka" }
     api -> db
     api -> events: "OrderPlaced" { async: "true" }
@@ -27,6 +34,8 @@ group commerce "Commerce" {
     feature charge "Charge card" { job: "charge-card" }
     feature invoice "Create invoice" { job: ["create-invoice", "send-invoice"] }
     -> psp: "charge" { tech: "REST" }
+    secret stripe-key "Stripe API key" { in: "vault", path: "kv/billing/stripe", env: "STRIPE_API_KEY", create: "Stripe dashboard > Developers > API keys (restricted key)", rotate: "90d" }
+    charge -> stripe-key
   }
 }
 
@@ -38,6 +47,7 @@ system wms "Warehouse" {
   -> commerce.shop.events: "consumes" { async: "true" }
 }
 system psp "Payment provider" { external: "true", owner: "payments" }
+system vault "Secrets vault" { external: "true", owner: "payments", tech: "HashiCorp Vault" }
 actor backoffice "Back office"
 
 process order-to-cash "Order to cash" {
