@@ -14,8 +14,10 @@ use tempfile::TempDir;
 const KEYS: [&str; 7] = [
     "sk_live_FAKEFAKE",
     "FAKEq8Zt3Vw9Lr2Kp/7Xy4Bn6Mj1Hc5G+d0Fs8EaTu3QFAKE",
+    // Intentionally fake placeholder for the no-echo test; not a credential.
     "xoxb-FAKE-PLACEHOLDER",
     "ghp_FAKEFAKEFAKEFAKEFAKE",
+    // Intentionally fake placeholder for the no-echo test; not a credential.
     "AKIAFAKEFAKEFAKEFAKE",
     "eyJFAKEFAKE.eyJFAKEFAKE.FAKEFAKEsig",
     "-----BEGIN FAKE KEY-----",

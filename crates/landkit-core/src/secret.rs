@@ -530,6 +530,7 @@ mod tests {
     fn more_prefixes_glued_prefixes_and_unsigned_jwts() {
         // Intentionally fake placeholders for the L306 detector test; not credentials.
         for t in [
+            // Intentionally fake placeholders for the L306 detector test; not credentials.
             "xoxs-FAKE-PLACEHOLDER",
             "xoxa-FAKE-PLACEHOLDER",
             "xoxr-FAKE-PLACEHOLDER",
