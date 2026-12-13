@@ -151,7 +151,9 @@ const LEAKS: [&str; 10] = [
     "ghp_FAKEFAKEFAKEFAKEFAKE",
     "gho_FAKEFAKEFAKEFAKEFAKE",
     "github_pat_FAKEFAKEFAKEFAKEFAKE",
+    // Intentionally fake placeholder for the L306 detector test; not a credential.
     "xoxb-FAKE-PLACEHOLDER",
+    // Intentionally fake placeholder for the L306 detector test; not a credential.
     "AKIAFAKEFAKEFAKEFAKE",
     "\"-----BEGIN FAKE KEY-----\"",
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",

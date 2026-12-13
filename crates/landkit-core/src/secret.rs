@@ -123,6 +123,7 @@ mod tests {
         assert!(looks_like_credential("sk_live_FAKEFAKE"));
         assert!(!looks_like_credential("sk_live_"));
         assert!(!looks_like_credential("mask_live_FAKEFAKE"));
+        // Intentionally fake placeholder for the L306 detector test; not a credential.
         assert!(looks_like_credential("bot xoxp-FAKE-PLACEHOLDER"));
     }
 
