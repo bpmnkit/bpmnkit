@@ -1,6 +1,6 @@
 //! `check` and the read commands (S10).
 
-use landkit_core::answer::{render, Answer};
+use landkit_core::answer::{json_page, render, Answer};
 use landkit_core::check::report;
 use landkit_core::query::{self, Dir, QueryError};
 use serde_json::json;
@@ -24,7 +24,7 @@ pub fn check(ctx: &Ctx, strict: bool) -> Res {
     let r = report(&a.model, strict || a.model.landscape.strict);
     let value = serde_json::to_value(&r).expect("report");
     for d in &r.diagnostics {
-        eprintln!("{}", human(d));
+        super::eput(&human(d));
     }
     let text = format!(
         "# {}: {} errors, {} warnings, {} info\n",
@@ -118,16 +118,24 @@ pub fn secrets(ctx: &Ctx, selector: Option<&str>, format: &str, after: Option<St
         Some(s) => format!("landkit secrets {s}"),
         None => "landkit secrets".into(),
     };
-    if format == "env" && !ctx.json {
-        let env = query::secrets_env(&a.model, selector).map_err(query_fail)?;
-        super::put(&env);
+    if format == "env" {
+        let env = query::secrets_env_page(
+            &a.model,
+            selector,
+            ctx.max_tokens,
+            after.as_deref(),
+            &format!("{next} --format env"),
+        )
+        .map_err(query_fail)?;
+        ctx.out(&env, &json!({ "format": "env", "env": env }));
         return Ok(0);
     }
     let r = query::secrets(&a.model, selector).map_err(query_fail)?;
     if format == "json" {
+        let v = json_page(&r, ctx.max_tokens, after.as_deref());
         super::put(&format!(
             "{}\n",
-            serde_json::to_string_pretty(&r.json).expect("json")
+            serde_json::to_string_pretty(&v).expect("json")
         ));
         return Ok(0);
     }

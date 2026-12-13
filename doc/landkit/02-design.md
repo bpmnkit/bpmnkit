@@ -285,10 +285,13 @@ system billing "Billing" {
 
 - `in` resolves lexically from the secret; an unknown name is `L201` (no implicit element), a team or
   process `L205`. The store counts as related (no `L303`); secrets themselves never get `L303`.
-- Every property value of every statement is scanned for credential shapes: prefixes `sk_live_`
-  `sk_test_` `ghp_` `gho_` `github_pat_` `xoxb-` `xoxp-` followed by a token, `AKIA` key ids,
-  `-----BEGIN`, JWTs, and tokens of 32+ chars mixing cases and digits with entropy ≥ 4.2 bits/char.
-  A hit is `L306`; the property is dropped, so neither diagnostics nor exports repeat the value.
+- All source text (titles, labels, ids, values, comments) and every BPMN file is scanned for
+  credential shapes: prefixes `sk_live_` `sk_test_` `sk-` `ghp_` `gho_` `github_pat_` `glpat-` `npm_`
+  `AIza` `xoxb-` `xoxp-` `xapp-` followed by a token, `AKIA`/`ASIA` key ids, `-----BEGIN`, JWTs, and
+  tokens of 32+ chars (base64 `/` and `+` included) mixing cases and digits with entropy ≥ 4.2
+  bits/char. A hit is `L306` and is masked (`REDACTED___`, same length) before parsing, so the model,
+  diagnostics and exports never hold it; a property holding one is dropped. As a second line, every
+  output (stdout, stderr, export files, MCP responses, `serve` bodies, the viewer payload) is redacted.
 - BPMN: `{{secrets.NAME}}` and FEEL `secrets.NAME` in a task's io-mappings, headers and properties bind
   `NAME` to the secret with `env: NAME`, else the one whose id equals `NAME` ignoring case and `_`/`-`.
   The step uses the secret (origin `bpmn` when nothing else links it), so a derived relation makes
@@ -312,7 +315,7 @@ system billing "Billing" {
 | L0xx | syntax | `L001` unexpected token, `L002` unclosed block, `L003` bad string (single quotes get a fix), `L004` unquoted value needs quotes, `L005` blocks nest deeper than 64 levels |
 | L1xx | declarations | `L101` implicit element, `L102` implicit id near a declared id, `L103` conflicting re-declaration, `L104` kind not allowed in parent, `L110` unknown property, `L111` bad value, `L112` duplicate property |
 | L2xx | references | `L201` unknown ref, `L202` ambiguous ref, `L203` duplicate relation, `L204` self relation, `L205` endpoint kind not allowed, `L210` dependency cycle (info) |
-| L3xx | policy | `L301` required property missing, `L302` unknown team, `L303` element without relations (info), `L304` live element depends on a retired one, `L305` team owns nothing (info), `L306` a property value looks like a credential (error; the value is never echoed or stored), `L307` secret without `in` or `create` (info; error in strict), `L308` one `env` twice in a system (warning) |
+| L3xx | policy | `L301` required property missing, `L302` unknown team, `L303` element without relations (info), `L304` live element depends on a retired one, `L305` team owns nothing (info), `L306` source text looks like a credential (error; the value is masked, never echoed or stored), `L307` secret without `in` or `create` (info; error in strict), `L308` one `env` twice in a system (warning) |
 | L4xx | BPMN | `L401` file not readable, `L402` process id not in file, `L403` step id not in process, `L404` step target unknown, `L405` service task with no link (info; warning in strict), `L406` job type bound by two elements, `L407` `.land` and in-BPMN links differ, `L408` connector secret matches no `secret` (warning) |
 | L5xx | views | `L501` empty view, `L502` unknown selector key, `L503` view id (or element id `index`) clashes with an automatic view |
 

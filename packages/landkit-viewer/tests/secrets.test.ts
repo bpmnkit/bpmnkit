@@ -4,7 +4,7 @@ import { renderDetails } from "../src/details.js"
 import { applyLens } from "../src/lens.js"
 import { mount } from "../src/mount.js"
 import { parseHash } from "../src/url.js"
-import { detailedPayload } from "./helpers.js"
+import { detailedPayload, fixture } from "./helpers.js"
 
 const SECRET = "commerce.billing.stripe-key"
 const SECRET2 = "commerce.shop.db-url"
@@ -152,5 +152,36 @@ describe("secrets lens in the page", () => {
 		expect(n("commerce.billing")?.classList.contains("lk-lens-uses")).toBe(true)
 		viewer.store.set({ lens: undefined })
 		expect(n("commerce.billing")?.classList.contains("lk-lens-uses")).toBe(false)
+	})
+})
+
+describe("credentials", () => {
+	afterEach(() => {
+		document.body.innerHTML = ""
+	})
+
+	// leak-payload.json is landkit's export of a landscape with a fake key in titles, labels and
+	// values; the viewer renders the payload as is, so it must show only the mask.
+	it("renders the masked payload of a leaky landscape, never the value", () => {
+		location.hash = ""
+		document.body.innerHTML = '<div id="lk-app"></div>'
+		const host = document.getElementById("lk-app") as HTMLElement
+		const p = fixture<Payload>("leak-payload.json")
+		const viewer = mount(host, p)
+		const seen: string[] = []
+		for (const view of Object.keys(p.views)) {
+			viewer.store.set({ view, select: undefined, lens: undefined })
+			for (const id of [...Object.keys(p.model.elements), ...p.model.relations.map((r) => r.id)]) {
+				viewer.store.set({ select: id })
+				seen.push(host.innerHTML)
+			}
+			viewer.store.set({ lens: "secrets" })
+			seen.push(host.innerHTML)
+		}
+		viewer.destroy()
+		const all = seen.join("\n")
+		expect(all).toContain("REDACTED")
+		expect(all).not.toContain("sk_live_")
+		expect(all).not.toContain("FAKEFAKE")
 	})
 })

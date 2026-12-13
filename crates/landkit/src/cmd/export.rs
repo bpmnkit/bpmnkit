@@ -25,7 +25,9 @@ fn write(path: &Path, text: &str) -> Result<(), Fail> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir).map_err(|e| fail(2, "io", format!("{}: {e}", dir.display())))?;
     }
-    fs::write(path, text).map_err(|e| fail(2, "io", format!("{}: {e}", path.display())))
+    // Exports leave the workspace like stdout does, so they are redacted the same way.
+    let text = landkit_core::secret::redact(text);
+    fs::write(path, text.as_bytes()).map_err(|e| fail(2, "io", format!("{}: {e}", path.display())))
 }
 
 pub fn views(ctx: &Ctx) -> Res {

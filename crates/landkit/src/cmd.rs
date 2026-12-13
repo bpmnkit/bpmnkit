@@ -34,13 +34,20 @@ pub fn fail(code: i32, kind: &str, message: impl Into<String>) -> Fail {
 }
 
 /// Writes to stdout; a closed pipe (`landkit … | head`) is the reader's choice, not a panic.
+/// Every stdout byte passes here, redacted: the last line of the never-echo invariant.
 pub fn put(text: &str) {
     use std::io::Write;
+    let text = landkit_core::secret::redact(text);
     if let Err(e) = std::io::stdout().lock().write_all(text.as_bytes()) {
         if e.kind() != std::io::ErrorKind::BrokenPipe {
             eprintln!("error: stdout: {e}");
         }
     }
+}
+
+/// stderr line, redacted like [`put`].
+pub fn eput(line: &str) {
+    eprintln!("{}", landkit_core::secret::redact(line));
 }
 
 pub struct Ctx {
@@ -162,7 +169,7 @@ pub fn dispatch(cli: Cli) -> i32 {
                     serde_json::to_string_pretty(&f.json).expect("json")
                 ));
             }
-            eprintln!("error: {}", f.text);
+            eput(&format!("error: {}", f.text));
             f.code
         }
     }

@@ -96,7 +96,7 @@ fn run(ctx: &Ctx, ops: Vec<EditOp>, w: &WriteFlags) -> Res {
                 crate::load::write_all(&ctx.root, &files).map_err(|(k, m)| fail(2, k, m))?;
             }
             for d in &r.diagnostics {
-                eprintln!("{}", super::read::human(d));
+                super::eput(&super::read::human(d));
             }
             let value = json!({
                 "ok": true,
@@ -131,7 +131,7 @@ fn edit_fail(e: EditError) -> Fail {
         }
         EditError::AddsErrors { diagnostics } => {
             for d in diagnostics {
-                eprintln!("{}", super::read::human(d));
+                super::eput(&super::read::human(d));
             }
             (
                 1,

@@ -789,3 +789,42 @@ fn credential_in_a_value_is_reported_without_the_value() {
     let (_, out, _) = run(d.path(), &["export", "json"]);
     assert!(!out.contains("FAKEFAKE"));
 }
+
+#[test]
+fn secrets_json_and_env_honour_the_budget_and_cursor() {
+    let d = detailed();
+    let all = json(d.path(), &["secrets", "--format", "json"]);
+    let n = all["items"].as_array().unwrap().len();
+    assert!(n > 2, "{all}");
+    assert!(all.get("truncated").is_none(), "{all}");
+    let v = json(
+        d.path(),
+        &["--max-tokens", "1", "secrets", "--format", "json"],
+    );
+    assert_eq!(v["items"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["truncated"]["more"], n - 1, "{v}");
+    let key = v["truncated"]["after"].as_str().unwrap().to_string();
+    let rest = json(d.path(), &["secrets", "--format", "json", "--after", &key]);
+    assert_eq!(rest["items"].as_array().unwrap().len(), n - 1, "{rest}");
+
+    let (code, env, _) = run(
+        d.path(),
+        &["--max-tokens", "1", "secrets", "--format", "env"],
+    );
+    assert_eq!(code, 0);
+    assert_eq!(env.matches("=\n").count(), 1, "{env}");
+    let next = env
+        .lines()
+        .find_map(|l| l.strip_prefix("# truncated: 1 more; next: "))
+        .unwrap_or_else(|| panic!("{env}"));
+    let after = next.rsplit(' ').next().unwrap();
+    let (_, env2, _) = run(d.path(), &["secrets", "--format", "env", "--after", after]);
+    assert_eq!(env2.matches("=\n").count(), 1, "{env2}");
+    assert!(!env2.contains("truncated"), "{env2}");
+    // `--json` with `env` is the env text in JSON, not the land answer.
+    let v = json(d.path(), &["secrets", "--format", "env"]);
+    assert!(
+        v["env"].as_str().unwrap().contains("STRIPE_API_KEY="),
+        "{v}"
+    );
+}

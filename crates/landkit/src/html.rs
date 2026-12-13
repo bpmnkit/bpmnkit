@@ -8,7 +8,8 @@ use serde_json::{json, Map, Value};
 const VIEWER_JS: &str = include_str!("../assets/viewer.js");
 const VIEWER_CSS: &str = include_str!("../assets/viewer.css");
 
-/// The `Payload` of the viewer: model plus every view as pre-rendered SVG.
+/// The `Payload` of the viewer: model plus every view as pre-rendered SVG, redacted, so the
+/// viewer only ever renders masked credentials.
 pub fn payload(a: &Analysis, live: bool) -> Value {
     let mut views = Map::new();
     for id in a.model.views.keys() {
@@ -28,12 +29,14 @@ pub fn payload(a: &Analysis, live: bool) -> Value {
             }),
         );
     }
-    json!({
+    let mut p = json!({
         "landkit": 1,
         "live": live,
         "model": serde_json::to_value(&a.model).expect("model"),
         "views": views,
-    })
+    });
+    landkit_core::secret::redact_value(&mut p);
+    p
 }
 
 fn esc(s: &str) -> String {
@@ -67,4 +70,16 @@ pub fn page(p: &Value) -> String {
         esc(title),
         payload_json(p)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    /// stdout and HTTP bodies are redacted whole, page included: the bundle must hold nothing
+    /// the detector would mask, or the page would break.
+    #[test]
+    fn viewer_bundle_survives_redaction() {
+        for asset in [super::VIEWER_JS, super::VIEWER_CSS] {
+            assert_eq!(landkit_core::secret::credential_ranges(asset), []);
+        }
+    }
 }

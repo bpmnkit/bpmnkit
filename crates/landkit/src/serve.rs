@@ -84,7 +84,9 @@ pub fn serve(root: PathBuf, port: u16) -> io::Result<()> {
     }
 }
 
+/// Every HTTP body passes here, redacted like stdout.
 fn respond(s: &mut TcpStream, status: &str, ctype: &str, body: &str) -> io::Result<()> {
+    let body = landkit_core::secret::redact(body);
     write!(
         s,
         "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",

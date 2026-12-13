@@ -124,3 +124,32 @@ fn landing_example_is_fresh() {
         "apps/landing/public/landkit/example.html is stale; run with LANDKIT_UPDATE_EXAMPLE=1"
     );
 }
+
+/// The viewer renders what the payload holds, so the payload is redacted at the source: this
+/// committed payload of a leaky landscape is what `packages/landkit-viewer/tests/secrets.test.ts`
+/// mounts. Rewrite it with `LANDKIT_UPDATE_EXAMPLE=1 cargo test -p landkit --test html leak`.
+#[test]
+fn leak_payload_is_redacted_and_fresh() {
+    let d = tempfile::TempDir::new().unwrap();
+    // Intentionally fake placeholder credentials (sk_live_FAKEFAKE); not credentials.
+    std::fs::write(
+        d.path().join("main.land"),
+        "system shop \"Shop sk_live_FAKEFAKE\" {\n  desc: \"key sk_live_FAKEFAKE\"\n  \
+         secret key \"Key sk_live_FAKEFAKE\" { create: \"sk_live_FAKEFAKE\" }\n}\n\
+         system psp \"PSP\"\nshop -> psp: pays sk_live_FAKEFAKE\n",
+    )
+    .unwrap();
+    let fresh = serde_json::to_string_pretty(&data(&export(d.path()))).unwrap() + "\n";
+    assert!(!fresh.contains("sk_live_"), "{fresh}");
+    assert!(fresh.contains("REDACTED"), "{fresh}");
+    let path = common::fixtures().join("leak-payload.json");
+    if std::env::var_os("LANDKIT_UPDATE_EXAMPLE").is_some() {
+        std::fs::write(&path, &fresh).unwrap();
+        return;
+    }
+    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        committed == fresh,
+        "leak-payload.json is stale; run with LANDKIT_UPDATE_EXAMPLE=1"
+    );
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Intentionally fake placeholder credentials (sk_live_FAKEFAKE) for the no-echo tests. -->
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_Pay" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="Process_Pay" name="Pay sk_live_FAKEFAKE" isExecutable="true">
+    <bpmn:startEvent id="Start" />
+    <bpmn:serviceTask id="Task_Charge" name="Charge sk_live_FAKEFAKE">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="io.camunda:http-json:1" />
+        <zeebe:ioMapping>
+          <zeebe:input source="{{secrets.sk_live_FAKEFAKE}}" target="authentication.token" />
+          <zeebe:input source="https://cfg.example/secrets.json" target="url" />
+        </zeebe:ioMapping>
+        <zeebe:properties>
+          <zeebe:property name="landkit:uses" value="sk_live_FAKEFAKE" />
+        </zeebe:properties>
+      </bpmn:extensionElements>
+    </bpmn:serviceTask>
+    <bpmn:endEvent id="End" />
+    <bpmn:sequenceFlow id="F0" sourceRef="Start" targetRef="Task_Charge" />
+    <bpmn:sequenceFlow id="F1" sourceRef="Task_Charge" targetRef="End" />
+  </bpmn:process>
+</bpmn:definitions>

@@ -535,3 +535,35 @@ fn unknown_connector_secret_is_l408() {
         json!(["SLACK_TOKEN", "PAGER_KEY"])
     );
 }
+
+#[test]
+fn bpmn_text_never_echoes_a_credential() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/leak");
+    let a = bound(
+        &[(
+            "main.land",
+            "system vault \"Vault\"\nprocess pay \"Pay\" {\n  bpmn: pay.bpmn#Process_Pay\n}\n",
+        )],
+        dir.clone(),
+    );
+    let m = &a.model;
+    let xml = fs::read_to_string(dir.join("pay.bpmn")).unwrap();
+    let mut out = m.to_json();
+    for d in &m.diagnostics {
+        out.push_str(&format!("{} {:?} {:?}", d.message, d.hint, d.fix));
+    }
+    out.push_str(&links(m, "pay.bpmn", &xml).to_string());
+    out.push_str(&landkit_bpmn::scan::scan(
+        &landkit_core::resolve::analyze(&Workspace::default()).model,
+        &[("pay.bpmn".into(), xml)],
+    ));
+    assert!(!out.contains("sk_live_FAKEFAKE"), "{out}");
+    // A URL path is not a connector secret reference.
+    assert!(
+        !m.diagnostics
+            .iter()
+            .any(|d| d.code == Code::L408 && d.message.contains("json")),
+        "{:?}",
+        m.diagnostics
+    );
+}

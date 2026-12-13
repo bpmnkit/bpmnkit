@@ -108,7 +108,7 @@ pub fn handle(root: &Path, line: &str) -> Option<Value> {
             "capabilities": { "tools": {}, "resources": {} },
             "serverInfo": { "name": "landkit", "version": env!("CARGO_PKG_VERSION") },
             "instructions": "Describe systems in .land files. Start with land_summary, drill with \
-        land_describe/land_deps/land_impact, change with land_edit (idempotent; use dry_run first), and \
+        land_describe/land_deps/land_impact (land_secrets for credentials), change with land_edit (idempotent; use dry_run first), and \
         finish with land_check (ok: true). Read landkit://guide once for the language.",
         })),
         "ping" => Ok(json!({})),
@@ -123,7 +123,10 @@ pub fn handle(root: &Path, line: &str) -> Option<Value> {
         "resources/read" => resources_read(&params),
         other => Err(Rpc(-32601, format!("method not found: {other}"))),
     };
-    Some(reply(id, r))
+    // Every response passes here, so no tool result can echo a credential.
+    let mut out = reply(id, r);
+    landkit_core::secret::redact_value(&mut out);
+    Some(out)
 }
 
 fn resources_read(params: &Value) -> Result<Value, Rpc> {
@@ -248,10 +251,12 @@ fn query_err(e: QueryError) -> Result<Out, Rpc> {
 /// Budgeted text; the CLI trailer `--after K` becomes the tool argument `after=K`.
 fn budgeted(a: &Answer, args: &Value, next: &str) -> Result<Out, Rpc> {
     let max = opt_u(args, "max_tokens").unwrap_or(DEFAULT_TOKENS);
-    let text = render(a, max, opt_s(args, "after"), next);
-    // Only the trailer's hint is rewritten; a global replace would also edit element text.
-    let text = text
-        .split_inclusive('\n')
+    ok(cursor_args(&render(a, max, opt_s(args, "after"), next)))
+}
+
+/// Only the trailer's hint is rewritten; a global replace would also edit element text.
+fn cursor_args(text: &str) -> String {
+    text.split_inclusive('\n')
         .map(|l| {
             if l.starts_with("# truncated:") {
                 l.replace(" --after ", " after=")
@@ -259,8 +264,7 @@ fn budgeted(a: &Answer, args: &Value, next: &str) -> Result<Out, Rpc> {
                 l.to_string()
             }
         })
-        .collect::<String>();
-    ok(text)
+        .collect::<String>()
 }
 
 fn call(root: &Path, name: &str, args: &Value) -> Result<Out, Rpc> {
@@ -338,8 +342,14 @@ fn call(root: &Path, name: &str, args: &Value) -> Result<Out, Rpc> {
             let sel = opt_s(args, "selector");
             let label = sel.map(|s| format!(" selector={s}")).unwrap_or_default();
             match opt_s(args, "format") {
-                Some("env") => match query::secrets_env(m, sel) {
-                    Ok(t) => ok(t),
+                Some("env") => match query::secrets_env_page(
+                    m,
+                    sel,
+                    opt_u(args, "max_tokens").unwrap_or(DEFAULT_TOKENS),
+                    opt_s(args, "after"),
+                    &format!("land_secrets{label} format=env"),
+                ) {
+                    Ok(t) => ok(cursor_args(&t)),
                     Err(e) => query_err(e),
                 },
                 Some("land") | None => match query::secrets(m, sel) {

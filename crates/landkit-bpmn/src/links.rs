@@ -1,6 +1,5 @@
 //! `bpmn links <file.bpmn>` (S6): the tasks of one file with their targets, for editors.
 
-use bpmnkit_bpmn::parse_bpmn;
 use landkit_core::model::{Model, Origin};
 use serde_json::{json, Value};
 
@@ -27,7 +26,7 @@ pub fn links(model: &Model, bpmn_path: &str, xml: &str) -> Value {
 /// is its landkit id). Without it, the first landkit process bound to a BPMN process that the
 /// file holds wins.
 pub fn links_for(model: &Model, bpmn_path: &str, xml: &str, process: Option<&str>) -> Value {
-    let def = match parse_bpmn(xml) {
+    let def = match crate::parse_masked(xml) {
         Ok(d) => d,
         Err(e) => return json!({ "process": null, "tasks": [], "error": e.to_string() }),
     };

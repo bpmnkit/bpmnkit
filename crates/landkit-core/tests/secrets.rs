@@ -274,3 +274,70 @@ fn env_format_has_empty_values_and_comments() {
         .filter(|l| !l.is_empty())
         .all(|l| l.starts_with('#') || l.ends_with('=')));
 }
+
+/// Every string position of the language, `{K}` standing for the credential.
+const POSITIONS: [&str; 18] = [
+    "landscape \"{K}\"\nsystem s \"S\"\n",
+    "system s \"{K}\"\n",
+    "actor a \"{K}\"\n",
+    "group g \"{K}\" {\n  system s \"S\"\n}\n",
+    "system s \"S\" {\n  component c \"{K}\"\n  store d \"{K}\"\n  queue q \"{K}\"\n}\n",
+    "system s \"S\" {\n  secret k \"{K}\"\n  feature f \"{K}\"\n}\n",
+    "team t \"{K}\"\nsystem s \"S\" { owner: t }\n",
+    "team t \"T\" { contact: \"{K}\" }\n",
+    "system a \"A\"\nsystem b \"B\"\na -> b: {K}\n",
+    "system a \"A\"\nsystem b \"B\"\na -> b: \"pay {K} now\"\n",
+    "system a \"A\"\nprocess p \"{K}\" {\n  step S1 -> a: {K}\n}\n",
+    "system a \"A\"\nview v \"{K}\" { include: [a] }\n",
+    "system s {K}\n",
+    "system {K} \"S\"\n",
+    "system s \"S\" { {K}: x }\n",
+    "system s \"S\" { status: {K} }\n",
+    "system a \"A\"\na -> {K}\n",
+    "# note {K}\nsystem s \"S\"\n",
+];
+
+#[test]
+fn a_credential_in_any_position_is_l306_and_never_echoed() {
+    // Intentionally fake placeholders; not credentials.
+    for k in [
+        "sk_live_FAKEFAKE",
+        "FAKEq8Zt3Vw9Lr2Kp/7Xy4Bn6Mj1Hc5G+d0Fs8EaTu3QFAKE",
+    ] {
+        for pos in POSITIONS {
+            let src = pos.replace("{K}", k);
+            let m = one(&src);
+            assert!(codes(&m).contains(&Code::L306), "no L306 for {src}");
+            let r = report(&m, true);
+            let mut out = m.to_json();
+            out.push_str(&serde_json::to_string(&r).unwrap());
+            for d in &m.diagnostics {
+                out.push_str(&format!("{} {:?} {:?}", d.message, d.hint, d.fix));
+            }
+            out.push_str(&summary(&m, 9).json.to_string());
+            for id in m.elements.keys().chain(m.processes.keys()) {
+                if let Ok(a) = describe(&m, id) {
+                    out.push_str(&a.json.to_string());
+                }
+            }
+            for bit in [k, &k[..12]] {
+                assert!(!out.contains(bit), "{src}\n{out}");
+            }
+        }
+    }
+}
+
+#[test]
+fn diagnostics_redact_whatever_they_quote() {
+    let d = landkit_core::Diagnostic::new(
+        Code::L001,
+        "a.land",
+        (1, 1),
+        (1, 2),
+        "unexpected token: sk_live_FAKEFAKE",
+    )
+    .with_hint("did you mean sk_live_FAKEFAKE?")
+    .with_fix("sk_live_FAKEFAKE");
+    let all = format!("{} {:?} {:?}", d.message, d.hint, d.fix);
+    assert!(!all.contains("sk_live_FAKEFAKE"), "{all}");
+}

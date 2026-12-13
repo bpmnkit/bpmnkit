@@ -210,9 +210,12 @@ impl From<DiagnosticJson> for Diagnostic {
             col: d.col,
             end_line: d.end_line,
             end_col: d.end_col,
-            message: d.message,
-            hint: d.hint,
-            fix: d.fix,
+            message: redact(d.message),
+            hint: d.hint.map(redact),
+            fix: d.fix.map(|f| Fix {
+                text: redact(f.text),
+                ..f
+            }),
         }
     }
 }
@@ -235,14 +238,14 @@ impl Diagnostic {
             col: start.1,
             end_line: end.0,
             end_col: end.1,
-            message: message.into(),
+            message: redact(message.into()),
             hint: None,
             fix: None,
         }
     }
 
     pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = Some(hint.into());
+        self.hint = Some(redact(hint.into()));
         self
     }
 
@@ -250,9 +253,18 @@ impl Diagnostic {
         self.fix = Some(Fix {
             file: self.file.clone(),
             range: [self.line, self.col, self.end_line, self.end_col],
-            text: text.into(),
+            text: redact(text.into()),
         });
         self
+    }
+}
+
+/// Every message, hint and fix passes here: a diagnostic may quote source or BPMN text, and a
+/// credential in it must never be echoed.
+fn redact(s: String) -> String {
+    match crate::secret::redact(&s) {
+        std::borrow::Cow::Owned(r) => r,
+        std::borrow::Cow::Borrowed(_) => s,
     }
 }
 

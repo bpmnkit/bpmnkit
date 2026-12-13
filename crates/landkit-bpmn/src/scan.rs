@@ -1,6 +1,5 @@
 //! `bpmn scan`: suggested `process` blocks (S6).
 
-use bpmnkit_bpmn::parse_bpmn;
 use landkit_core::edit::place;
 use landkit_core::model::{slug, Model};
 
@@ -15,7 +14,9 @@ pub fn scan(model: &Model, files: &[(String, String)]) -> String {
     let mut used: Vec<String> = model.processes.keys().cloned().collect();
     let mut out = String::new();
     for (path, xml) in files {
-        let Ok(def) = parse_bpmn(xml) else { continue };
+        let Ok(def) = crate::parse_masked(xml) else {
+            continue;
+        };
         for p in &def.processes {
             let declared = model.processes.values().any(|d| {
                 d.bpmn

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use bpmnkit_bpmn::{parse_bpmn, BpmnProcess};
+use bpmnkit_bpmn::BpmnProcess;
 use landkit_core::diag::sort_diagnostics;
 use landkit_core::model::{relation_id, Model, Origin, Relation, Step};
 use landkit_core::resolve::Analysis;
@@ -195,7 +195,7 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
             ));
             continue;
         };
-        let def = match parse_bpmn(&xml) {
+        let def = match crate::parse_masked(&xml) {
             Ok(def) => def,
             Err(e) => {
                 diags.push(diag(
@@ -211,15 +211,15 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
             def.processes.iter().find(|x| x.id == bpmn.process_id)
         else {
             let have: Vec<&str> = def.processes.iter().map(|x| x.id.as_str()).collect();
-            diags.push(diag(
-                &file,
-                Code::L402,
-                here,
-                format!("process `{}` is not in `{}`", bpmn.process_id, bpmn.file),
-            ));
-            if let Some(last) = diags.last_mut() {
-                last.hint = Some(format!("the file has: {}", have.join(", ")));
-            }
+            diags.push(
+                diag(
+                    &file,
+                    Code::L402,
+                    here,
+                    format!("process `{}` is not in `{}`", bpmn.process_id, bpmn.file),
+                )
+                .with_hint(format!("the file has: {}", have.join(", "))),
+            );
             continue;
         };
         p.bpmn.as_mut().unwrap().found = true;
@@ -246,19 +246,20 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
                 ));
             }
             for raw in &l.bad_secrets {
-                let mut x = diag(
-                    &file,
-                    Code::L408,
-                    here,
-                    format!(
-                        "connector secret `{raw}` on `{}` matches no `secret` (by `env` or id)",
-                        t.id
-                    ),
+                diags.push(
+                    diag(
+                        &file,
+                        Code::L408,
+                        here,
+                        format!(
+                            "connector secret `{raw}` on `{}` matches no `secret` (by `env` or id)",
+                            t.id
+                        ),
+                    )
+                    .with_hint(format!(
+                        "declare `secret <id> \"…\" {{ env: {raw}, in: <store> }}` in the system that runs it"
+                    )),
                 );
-                x.hint = Some(format!(
-                    "declare `secret <id> \"…\" {{ env: {raw}, in: <store> }}` in the system that runs it"
-                ));
-                diags.push(x);
             }
             if l.differ {
                 let pos = if decl.is_some() { step_at(&at) } else { here };
@@ -288,7 +289,7 @@ pub fn bind(a: &mut Analysis, ws: &Workspace, read: &dyn Fn(&str) -> Option<Stri
                     here,
                     format!("service task `{}` has no link to an element", t.id),
                 );
-                x.hint = Some(format!(
+                x = x.with_hint(format!(
                     "add `step {} -> <target>` or `job: <type>` on the element",
                     t.id
                 ));

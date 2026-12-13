@@ -94,9 +94,10 @@ system billing "Billing" {
 
 - `owner` is inherited; `desc`, `tags`, `links` and `status` work as on other elements.
 - `check`: an unknown `in` is `L201`; strict mode requires `in` and `create` (`L307`); one `env` twice in a
-  system is `L308`. Any property value on any statement that looks like a real credential (`sk_live_…`,
-  `ghp_…`, `xoxb-…`, `AKIA…`, PEM blocks, JWTs, long high-entropy tokens) is error `L306`; the value is
-  never echoed and never reaches the model or an export.
+  system is `L308`. Anything in a `.land` or BPMN file that looks like a real credential (`sk_live_…`,
+  `ghp_…`, `xoxb-…`, `AKIA…`, PEM blocks, JWTs, long high-entropy tokens), in a value, title, label or
+  comment, is error `L306`; it is masked as `REDACTED…`, never echoed and never reaches the model, an
+  export, an MCP result or the viewer.
 - BPMN: connector refs `{{secrets.NAME}}` and FEEL `secrets.NAME` bind to the secret whose `env` (or id)
   is `NAME`, so `landkit impact stripe-key` lists the process steps; an unknown name is `L408`.
 - `landkit secrets [selector] [--format text|json|env]` prints the checklist per system (env, store,

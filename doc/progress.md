@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-13 — landkit: PR #383 review fixes (round 11, never echo a credential)
+
+- One detector, `secret::credential_ranges`: `analyze` masks every hit in `.land` text before parsing (same-length `REDACTED___`, spans stay valid) and reports L306 for titles, labels, ids and comments too; BPMN is masked at its one parse entry (`parse_masked`) for bind, `links` and `scan`. `Diagnostic` constructors redact message, hint and fix; every sink redacts again: CLI stdout/stderr, export files, MCP responses, `serve` bodies, the viewer payload.
+- Detector: base64 keys with `/` and `+` (AWS secret keys), `sk-`, `glpat-`, `npm_`, `AIza`, `xapp-`, `ASIA`.
+- L408: `secrets.X` counts only in `{{secrets.X}}` or a FEEL expression outside its strings (`/secrets.json` no longer warns); the name is redacted. `secrets --format json/env` honour `--max-tokens`/`--after` (`truncated: { more, after }`, env trailer), `--json --format env` gives `{ env }`; MCP `land_secrets format=env` is budgeted; MCP instructions name `land_secrets`.
+- Tests: `noecho.rs` runs every CLI command (text and `--json`), export file, MCP tool and `serve` path on a workspace with a fake key in every string position; core and BPMN no-echo tests; viewer mounts `leak-payload.json` (drift-checked export of a leaky landscape) and shows only the mask. Docs: design §2.4, guide, landing page, features.
+
 ## 2026-12-13 — landkit: `secret` element
 
 - New leaf kind `secret` (in systems and components) with `in`, `path`, `env`, `create`, `rotate`; `in` resolves like a reference but never creates an implicit element (L201), and `rename` rewrites it. Model JSON, schema, Mermaid (hexagon) and SVG (small key card, `SECRET` size) include secrets.

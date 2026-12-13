@@ -27,22 +27,51 @@ pub(crate) struct Task {
     pub secrets: Vec<String>,
 }
 
-/// Appends the secret names `text` references: `secrets.NAME` with `NAME` of letters, digits
-/// and `_` (`-` too inside `{{ }}`, where FEEL subtraction cannot occur).
+/// Every BPMN read goes through here: credentials are masked (same length, so the XML stays
+/// well-formed) before any name, value or id can reach the model, a diagnostic or `links`.
+pub(crate) fn parse_masked(
+    xml: &str,
+) -> Result<bpmnkit_bpmn::BpmnDefinitions, bpmnkit_bpmn::ParseError> {
+    bpmnkit_bpmn::parse_bpmn(&landkit_core::secret::redact(xml))
+}
+
+/// Appends the secret names `text` references: `{{secrets.NAME}}` templates, and `secrets.NAME`
+/// in a FEEL expression (text starting with `=`) outside its string literals. `NAME` is letters,
+/// digits and `_` (`-` too inside `{{ }}`, where FEEL subtraction cannot occur). Paths and prose
+/// such as `/secrets.json` are neither.
 pub(crate) fn secret_refs(text: &str, out: &mut Vec<String>) {
+    let feel = text.trim_start().starts_with('=');
     let mut from = 0;
     while let Some(at) = text[from..].find("secrets.") {
         let start = from + at;
         from = start + "secrets.".len();
-        let before = text[..start].chars().next_back();
-        if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') {
-            continue;
-        }
-        let templated = text[..start].trim_end().ends_with("{{");
-        let name: String = text[from..]
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || (templated && *c == '-'))
-            .collect();
+        let before = &text[..start];
+        let templated = before.trim_end().ends_with("{{");
+        let take = |dash: bool| -> String {
+            text[from..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || (dash && *c == '-'))
+                .collect()
+        };
+        let name = if templated {
+            let name = take(true);
+            let closed = text[from + name.len()..].trim_start().starts_with("}}");
+            if closed {
+                name
+            } else {
+                String::new()
+            }
+        } else {
+            let prev = before.chars().next_back();
+            let in_string = before.matches('"').count() % 2 == 1;
+            let standalone =
+                !prev.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '/'));
+            if feel && standalone && !in_string {
+                take(false)
+            } else {
+                String::new()
+            }
+        };
         if !name.is_empty() && !out.contains(&name) {
             out.push(name);
         }
@@ -301,7 +330,8 @@ mod tests {
     #[test]
     fn secret_refs_in_templates_and_feel() {
         let mut out = vec![];
-        secret_refs("{{secrets.MY-KEY}} and = secrets.TOKEN_2 + x", &mut out);
+        secret_refs("{{secrets.MY-KEY}} and", &mut out);
+        secret_refs("= secrets.TOKEN_2 + x", &mut out);
         secret_refs(
             "mysecrets.NOPE vars.secrets.NO {{ secrets.MY-KEY }}",
             &mut out,
@@ -310,5 +340,19 @@ mod tests {
         let mut feel = vec![];
         secret_refs("=secrets.A-1", &mut feel);
         assert_eq!(feel, ["A"]);
+    }
+
+    #[test]
+    fn paths_prose_and_feel_strings_are_not_refs() {
+        let mut out = vec![];
+        for text in [
+            "https://cfg.example/secrets.json",
+            "see secrets.json for keys",
+            "=\"/etc/secrets.conf\"",
+            "= concat(\"a secrets.B\", x)",
+        ] {
+            secret_refs(text, &mut out);
+        }
+        assert!(out.is_empty(), "{out:?}");
     }
 }

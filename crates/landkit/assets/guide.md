@@ -79,7 +79,7 @@ system shop "Web shop" { feature checkout "Checkout" }
 customer -> shop.checkout: buys
 ```
 
-Secrets describe what a system needs, never the value (a value that looks like a key is error L306):
+Secrets describe what a system needs, never the value (anything that looks like a key, in any value, title or label, is error L306 and is masked):
 
 ```land
 system vault "Vault" { external: true }

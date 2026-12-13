@@ -6,7 +6,7 @@
 
 ### landkit secrets (2026-12-13)
 
-A `secret` element (inside a system or component) describes a credential a system needs: where it is stored (`in`, `path`), the name the system reads (`env`), how to create it (`create`), `owner`, `rotate`. Values never belong in `.land`: any property value shaped like a real credential is error L306 and is never echoed or stored. Strict mode requires `in` and `create` (L307); a repeated `env` in one system warns (L308). BPMN connector refs `{{secrets.NAME}}` / `secrets.NAME` bind to secrets, so `impact <secret>` lists process steps (unknown: L408). `landkit secrets [selector] [--format text|json|env]` and MCP `land_secrets` print the per-system checklist or a `.env.example`; the viewer draws key cards, a "Secrets" detail section and a `secrets` lens.
+A `secret` element (inside a system or component) describes a credential a system needs: where it is stored (`in`, `path`), the name the system reads (`env`), how to create it (`create`), `owner`, `rotate`. Values never belong in `.land`: any text shaped like a real credential (value, title, label, comment, BPMN) is error L306, masked before parsing and redacted on every output, so it is never echoed or stored. Strict mode requires `in` and `create` (L307); a repeated `env` in one system warns (L308). BPMN connector refs `{{secrets.NAME}}` / `secrets.NAME` bind to secrets, so `impact <secret>` lists process steps (unknown: L408). `landkit secrets [selector] [--format text|json|env]` and MCP `land_secrets` print the per-system checklist or a `.env.example`; the viewer draws key cards, a "Secrets" detail section and a `secrets` lens.
 
 ## Cloud flow emulated locally (2026-12-03)
 

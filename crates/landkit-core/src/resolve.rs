@@ -17,7 +17,7 @@ use crate::model::{
     Status, Step, Team, ViewDef,
 };
 use crate::parse::{parse, Parsed};
-use crate::source::{Span, Workspace};
+use crate::source::{SourceFile, Span, Workspace};
 use crate::views;
 
 pub struct Analysis {
@@ -50,6 +50,34 @@ pub(crate) struct ViewSpans {
 }
 
 pub fn analyze(ws: &Workspace) -> Analysis {
+    // Credentials are masked before anything reads the text, so no model string, diagnostic or
+    // export can hold one; the masks keep byte lengths, so every span still fits the real text.
+    let mut creds = vec![];
+    for (i, f) in ws.files.iter().enumerate() {
+        for (start, end) in crate::secret::credential_ranges(&f.text) {
+            let sp = Span {
+                file: i as u32,
+                start: start as u32,
+                end: end as u32,
+            };
+            creds.push((sp, false));
+        }
+    }
+    let masked;
+    let ws = if creds.is_empty() {
+        ws
+    } else {
+        masked = Workspace {
+            files: ws
+                .files
+                .iter()
+                .map(|f| {
+                    SourceFile::new(f.path.clone(), crate::secret::redact(&f.text).into_owned())
+                })
+                .collect(),
+        };
+        &masked
+    };
     let mut files: Vec<Parsed> = ws
         .files
         .iter()
@@ -65,6 +93,7 @@ pub fn analyze(ws: &Workspace) -> Analysis {
         }
     }
     let mut r = R::new(ws);
+    r.creds = creds;
     for p in &files {
         r.diags.extend(p.diagnostics.iter().cloned());
     }
@@ -81,6 +110,17 @@ pub fn analyze(ws: &Workspace) -> Analysis {
             Deferred::Step(n, process) => r.step(n, &process),
             Deferred::ViewOf(view, path) => r.view_of(&view, path),
             Deferred::SecretIn(fqn, v) => r.secret_in(&fqn, v),
+        }
+    }
+    // Credentials outside a property value (titles, labels, ids, comments) get their L306 here.
+    for (sp, keyed) in std::mem::take(&mut r.creds) {
+        if !keyed {
+            r.diag(
+                Code::L306,
+                sp,
+                "this looks like a credential; it is masked in every output",
+            )
+            .hint = Some(CRED_HINT.into());
         }
     }
     r.finish_tree(false);
@@ -307,7 +347,11 @@ struct R<'a> {
     /// Explicit views in source order, inserted after the automatic ones.
     explicit: Vec<(String, ViewDef)>,
     rel_keys: HashSet<String>,
+    /// Masked credential spans; `true` once a property value reported it by key.
+    creds: Vec<(Span, bool)>,
 }
+
+const CRED_HINT: &str = "keep the value in a secret store and describe it with `secret … { in: <store>, env: … }`; rotate it if it was committed";
 
 impl<'a> R<'a> {
     fn new(ws: &'a Workspace) -> Self {
@@ -329,6 +373,7 @@ impl<'a> R<'a> {
             deferred: vec![],
             explicit: vec![],
             rel_keys: HashSet::new(),
+            creds: vec![],
         }
     }
 
@@ -943,23 +988,25 @@ impl<'a> R<'a> {
         }
     }
 
-    /// L306 when the value text of a property looks like a credential. The message names the
-    /// key only and the value is dropped, so no output ever repeats it.
+    /// L306 when a property value holds a masked credential. The message names the key only
+    /// and the value is dropped, so the model keeps no trace of it.
     fn leak(&mut self, key: &str, v: &Node) -> bool {
-        let src = self.src(v.span);
-        if !crate::secret::looks_like_credential(&src[v.span.start as usize..v.span.end as usize]) {
-            return false;
+        let mut hit = false;
+        for (sp, keyed) in &mut self.creds {
+            if sp.file == v.span.file && sp.start < v.span.end && sp.end > v.span.start {
+                *keyed = true;
+                hit = true;
+            }
         }
-        self.diag(
-            Code::L306,
-            v.span,
-            format!("the value of `{key}` looks like a credential; it is not shown or stored"),
-        )
-        .hint = Some(
-            "keep the value in a secret store and describe it with `secret … { in: <store>, env: … }`; rotate it if it was committed"
-                .into(),
-        );
-        true
+        if hit {
+            self.diag(
+                Code::L306,
+                v.span,
+                format!("the value of `{key}` looks like a credential; it is not shown or stored"),
+            )
+            .hint = Some(CRED_HINT.into());
+        }
+        hit
     }
 
     // ---- tree --------------------------------------------------------------------------

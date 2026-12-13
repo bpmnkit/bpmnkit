@@ -1,0 +1,221 @@
+{
+  "landkit": 1,
+  "live": false,
+  "model": {
+    "landkit": 1,
+    "landscape": {
+      "strict": false,
+      "require": []
+    },
+    "teams": {},
+    "elements": {
+      "psp": {
+        "kind": "system",
+        "title": "PSP",
+        "children": [],
+        "tags": [],
+        "status": "live",
+        "external": false,
+        "implicit": false,
+        "job": [],
+        "links": [],
+        "meta": {},
+        "src": [
+          "main.land",
+          5
+        ]
+      },
+      "shop": {
+        "kind": "system",
+        "title": "Shop REDACTED________",
+        "children": [
+          "shop.key"
+        ],
+        "tags": [],
+        "status": "live",
+        "external": false,
+        "implicit": false,
+        "job": [],
+        "links": [],
+        "meta": {},
+        "src": [
+          "main.land",
+          1
+        ]
+      },
+      "shop.key": {
+        "kind": "secret",
+        "title": "Key REDACTED________",
+        "parent": "shop",
+        "children": [],
+        "tags": [],
+        "status": "live",
+        "external": false,
+        "implicit": false,
+        "job": [],
+        "links": [],
+        "meta": {},
+        "src": [
+          "main.land",
+          3
+        ]
+      }
+    },
+    "relations": [
+      {
+        "id": "shop->psp#pays-redacted",
+        "from": "shop",
+        "to": "psp",
+        "label": "pays REDACTED________",
+        "async": false,
+        "tags": [],
+        "src": [
+          "main.land",
+          6
+        ]
+      }
+    ],
+    "processes": {},
+    "views": {
+      "index": {
+        "auto": true,
+        "title": "index",
+        "include": [],
+        "exclude": [],
+        "depth": 1,
+        "direction": "down",
+        "elements": [
+          "shop",
+          "psp"
+        ]
+      },
+      "shop": {
+        "auto": true,
+        "title": "Shop REDACTED________",
+        "of": "shop",
+        "include": [],
+        "exclude": [],
+        "depth": 1,
+        "direction": "down",
+        "elements": [
+          "shop",
+          "shop.key",
+          "psp"
+        ]
+      }
+    },
+    "diagnostics": [
+      {
+        "code": "L306",
+        "name": "credential-in-value",
+        "severity": "error",
+        "file": "main.land",
+        "line": 1,
+        "col": 19,
+        "endLine": 1,
+        "endCol": 35,
+        "message": "this looks like a credential; it is masked in every output",
+        "hint": "keep the value in a secret store and describe it with `secret … { in: <store>, env: … }`; rotate it if it was committed"
+      },
+      {
+        "code": "L306",
+        "name": "credential-in-value",
+        "severity": "error",
+        "file": "main.land",
+        "line": 2,
+        "col": 9,
+        "endLine": 2,
+        "endCol": 31,
+        "message": "the value of `desc` looks like a credential; it is not shown or stored",
+        "hint": "keep the value in a secret store and describe it with `secret … { in: <store>, env: … }`; rotate it if it was committed"
+      },
+      {
+        "code": "L307",
+        "name": "secret-incomplete",
+        "severity": "info",
+        "file": "main.land",
+        "line": 3,
+        "col": 3,
+        "endLine": 3,
+        "endCol": 9,
+        "message": "secret `shop.key` has no `in` and `create`",
+        "hint": "say where the value lives (`in`) and how to create it (`create`)"
+      },
+      {
+        "code": "L306",
+        "name": "credential-in-value",
+        "severity": "error",
+        "file": "main.land",
+        "line": 3,
+        "col": 19,
+        "endLine": 3,
+        "endCol": 35,
+        "message": "this looks like a credential; it is masked in every output",
+        "hint": "keep the value in a secret store and describe it with `secret … { in: <store>, env: … }`; rotate it if it was committed"
+      },
+      {
+        "code": "L306",
+        "name": "credential-in-value",
+        "severity": "error",
+        "file": "main.land",
+        "line": 3,
+        "col": 47,
+        "endLine": 3,
+        "endCol": 65,
+        "message": "the value of `create` looks like a credential; it is not shown or stored",
+        "hint": "keep the value in a secret store and describe it with `secret … { in: <store>, env: … }`; rotate it if it was committed"
+      },
+      {
+        "code": "L306",
+        "name": "credential-in-value",
+        "severity": "error",
+        "file": "main.land",
+        "line": 6,
+        "col": 19,
+        "endLine": 6,
+        "endCol": 35,
+        "message": "this looks like a credential; it is masked in every output",
+        "hint": "keep the value in a secret store and describe it with `secret … { in: <store>, env: … }`; rotate it if it was committed"
+      }
+    ]
+  },
+  "views": {
+    "index": {
+      "title": "index",
+      "svg": "<svg class=\"lk-view\" data-view=\"index\" viewBox=\"0 0 328 384\" width=\"328\" height=\"384\" role=\"img\" aria-label=\"index\">\n<defs><marker id=\"lk-arrow-index\" viewBox=\"0 0 8 8\" refX=\"8\" refY=\"4\" markerWidth=\"8\" markerHeight=\"8\" orient=\"auto-start-reverse\"><path d=\"M0 0 L8 4 L0 8 Z\"/></marker></defs>\n<g class=\"lk-compounds\"></g>\n<g class=\"lk-edges\">\n<g class=\"lk-edge\" data-id=\"shop-&gt;psp#pays-redacted\" data-from=\"shop\" data-to=\"psp\" data-count=\"1\"><path class=\"lk-edge-line\" d=\"M164 144 L164 240\" marker-end=\"url(#lk-arrow-index)\"/><path class=\"lk-edge-hit\" d=\"M164 144 L164 240\"/><g class=\"lk-edge-label\"><rect x=\"80\" y=\"182\" width=\"168\" height=\"20\" rx=\"10\"/><text x=\"164\" y=\"196\">pays REDACTED________</text></g></g>\n</g>\n<g class=\"lk-nodes\">\n<g class=\"lk-node lk-kind-system lk-status-live\" data-id=\"shop\" data-kind=\"system\" data-owner=\"\" data-drill=\"shop\" tabindex=\"0\" role=\"button\" aria-label=\"system Shop REDACTED________\"><rect class=\"lk-shape\" x=\"24\" y=\"24\" width=\"280\" height=\"120\" rx=\"6\"/><text class=\"lk-eyebrow\" x=\"164\" y=\"44\">SYSTEM</text><text class=\"lk-title\" x=\"164\" y=\"99\"><tspan x=\"164\" dy=\"0\">Shop REDACTED________</tspan></text><text class=\"lk-tech\" x=\"164\" y=\"115\"></text><text class=\"lk-desc\" x=\"164\" y=\"119\"></text><text class=\"lk-foot\" x=\"164\" y=\"132\"></text></g>\n<g class=\"lk-node lk-kind-system lk-status-live\" data-id=\"psp\" data-kind=\"system\" data-owner=\"\" tabindex=\"0\" role=\"button\" aria-label=\"system PSP\"><rect class=\"lk-shape\" x=\"24\" y=\"240\" width=\"280\" height=\"120\" rx=\"6\"/><text class=\"lk-eyebrow\" x=\"164\" y=\"260\">SYSTEM</text><text class=\"lk-title\" x=\"164\" y=\"315\"><tspan x=\"164\" dy=\"0\">PSP</tspan></text><text class=\"lk-tech\" x=\"164\" y=\"331\"></text><text class=\"lk-desc\" x=\"164\" y=\"335\"></text><text class=\"lk-foot\" x=\"164\" y=\"348\"></text></g>\n</g>\n</svg>\n",
+      "nodes": [
+        "shop",
+        "psp"
+      ],
+      "edges": [
+        {
+          "id": "shop->psp#pays-redacted",
+          "from": "shop",
+          "to": "psp",
+          "rels": [
+            "shop->psp#pays-redacted"
+          ]
+        }
+      ]
+    },
+    "shop": {
+      "title": "Shop REDACTED________",
+      "svg": "<svg class=\"lk-view\" data-view=\"shop\" viewBox=\"0 0 328 432\" width=\"328\" height=\"432\" role=\"img\" aria-label=\"Shop REDACTED________\">\n<defs><marker id=\"lk-arrow-shop\" viewBox=\"0 0 8 8\" refX=\"8\" refY=\"4\" markerWidth=\"8\" markerHeight=\"8\" orient=\"auto-start-reverse\"><path d=\"M0 0 L8 4 L0 8 Z\"/></marker></defs>\n<g class=\"lk-compounds\">\n<g class=\"lk-node lk-compound lk-kind-system lk-status-live\" data-id=\"shop\" data-kind=\"system\" data-owner=\"\" tabindex=\"0\" role=\"button\" aria-label=\"system Shop REDACTED________\"><rect class=\"lk-shape\" x=\"28\" y=\"24\" width=\"272\" height=\"168\" rx=\"6\"/><text class=\"lk-eyebrow\" x=\"44\" y=\"42\">SYSTEM</text><text class=\"lk-title\" x=\"44\" y=\"58\"><tspan x=\"44\" dy=\"0\">Shop REDACTED________</tspan></text></g>\n</g>\n<g class=\"lk-edges\">\n<g class=\"lk-edge\" data-id=\"shop-&gt;psp#pays-redacted\" data-from=\"shop\" data-to=\"psp\" data-count=\"1\"><path class=\"lk-edge-line\" d=\"M164 192 L164 288\" marker-end=\"url(#lk-arrow-shop)\"/><path class=\"lk-edge-hit\" d=\"M164 192 L164 288\"/><g class=\"lk-edge-label\"><rect x=\"80\" y=\"230\" width=\"168\" height=\"20\" rx=\"10\"/><text x=\"164\" y=\"244\">pays REDACTED________</text></g></g>\n</g>\n<g class=\"lk-nodes\">\n<g class=\"lk-node lk-kind-secret lk-status-live\" data-id=\"shop.key\" data-kind=\"secret\" data-owner=\"\" tabindex=\"0\" role=\"button\" aria-label=\"secret Key REDACTED________\"><rect class=\"lk-shape\" x=\"60\" y=\"64\" width=\"208\" height=\"96\" rx=\"6\"/><circle class=\"lk-glyph lk-key\" cx=\"80\" cy=\"82\" r=\"5\"/><path class=\"lk-glyph lk-key\" d=\"M85 82 H99 M95 82 V87 M91 82 V86\"/><text class=\"lk-eyebrow\" x=\"164\" y=\"84\">SECRET</text><text class=\"lk-title\" x=\"164\" y=\"117\"><tspan x=\"164\" dy=\"0\">Key</tspan><tspan x=\"164\" dy=\"20\">REDACTED________</tspan></text><text class=\"lk-tech\" x=\"164\" y=\"153\"></text><text class=\"lk-desc\" x=\"164\" y=\"157\"></text><text class=\"lk-foot\" x=\"164\" y=\"148\"></text></g>\n<g class=\"lk-node lk-kind-system lk-status-live\" data-id=\"psp\" data-kind=\"system\" data-owner=\"\" tabindex=\"0\" role=\"button\" aria-label=\"system PSP\"><rect class=\"lk-shape\" x=\"24\" y=\"288\" width=\"280\" height=\"120\" rx=\"6\"/><text class=\"lk-eyebrow\" x=\"164\" y=\"308\">SYSTEM</text><text class=\"lk-title\" x=\"164\" y=\"363\"><tspan x=\"164\" dy=\"0\">PSP</tspan></text><text class=\"lk-tech\" x=\"164\" y=\"379\"></text><text class=\"lk-desc\" x=\"164\" y=\"383\"></text><text class=\"lk-foot\" x=\"164\" y=\"396\"></text></g>\n</g>\n</svg>\n",
+      "nodes": [
+        "shop",
+        "shop.key",
+        "psp"
+      ],
+      "edges": [
+        {
+          "id": "shop->psp#pays-redacted",
+          "from": "shop",
+          "to": "psp",
+          "rels": [
+            "shop->psp#pays-redacted"
+          ]
+        }
+      ]
+    }
+  }
+}
