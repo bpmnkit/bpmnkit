@@ -1,0 +1,5 @@
+# deps process:order-to-cash (out, depth 1): 3 relations
+process:order-to-cash -> commerce.shop.api.place-order
+process:order-to-cash -> backoffice
+process:order-to-cash -> wms.ship
+# truncated: 0 more

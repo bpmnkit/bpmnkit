@@ -1,0 +1,168 @@
+---
+import "../styles/global.css"
+import Seo from "@bpmnkit/astro-shared/Seo.astro"
+import { breadcrumbJsonLd } from "@bpmnkit/astro-shared/seo.js"
+import Footer from "../components/Footer.astro"
+import Nav from "../components/Nav.astro"
+
+const jsonLd = breadcrumbJsonLd([
+	{ name: "Home", url: "https://bpmnkit.com" },
+	{ name: "landkit", url: "https://bpmnkit.com/landkit" },
+])
+
+const LAND = `landscape "Acme retail" { strict: true, require: [owner] }
+
+team payments "Payments"
+
+system shop "Web shop" {
+  owner: payments
+  component api "Shop API" { tech: Rust }
+  store db "Orders DB" { tech: Postgres }
+  queue events "Order events" { tech: Kafka }
+  api -> db
+  api -> events: OrderPlaced { async: true }
+}
+system billing "Billing" {
+  owner: payments
+  feature charge "Charge card" { job: charge-card }
+  secret stripe-key "Stripe API key" {
+    in: vault, env: STRIPE_API_KEY, create: "Stripe dashboard", rotate: 90d
+  }
+  charge -> stripe-key
+}
+system vault "Secrets vault" { external: true, owner: payments }
+shop.api -> billing: charge { tech: REST }`
+
+const COMMANDS = [
+	{
+		label: "check",
+		cmd: "landkit check",
+		note: "Rules and references; exit 1 on failing diagnostics.",
+	},
+	{
+		label: "describe",
+		cmd: "landkit describe shop.api",
+		note: "One element: props, features, edges, children.",
+	},
+	{
+		label: "serve",
+		cmd: "landkit serve --port 4270",
+		note: "Live viewer on 127.0.0.1, reloads on file change.",
+	},
+	{ label: "mcp", cmd: "landkit mcp --root .", note: "Eleven tools on stdio for your agent." },
+] as const
+---
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <Seo
+    title="landkit — System landscapes as code, built for agents · BPMN Kit"
+    description="landkit keeps teams, systems and processes in plain .land files, answers token-budgeted questions from the CLI or over MCP, and links BPMN tasks to the systems they use. Try the live viewer."
+    jsonLd={jsonLd}
+  />
+  <style is:global>
+    .lk-wrap { min-height: 100dvh; display: flex; flex-direction: column; }
+    .lk-main { flex: 1; max-width: var(--max-width); margin: 0 auto; width: 100%; padding: calc(var(--nav-h) + 56px) var(--gutter) 80px; }
+    .lk-label { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-meta); margin-bottom: 12px; }
+    .lk-hero { border-bottom: 1px solid var(--rule); padding-bottom: 40px; margin-bottom: 40px; }
+    .lk-hero h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 700; letter-spacing: -0.02em; margin-bottom: 14px; color: var(--ink); }
+    .lk-hero p { color: var(--ink-body); font-size: 1.05rem; line-height: 1.7; max-width: 740px; margin-bottom: 12px; }
+    .lk-hero a, .lk-sec a { color: var(--accent); }
+    .lk-sec { border-bottom: 1px solid var(--rule); padding-bottom: 40px; margin-bottom: 40px; }
+    .lk-sec h2 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); margin-bottom: 12px; }
+    .lk-sec p { color: var(--ink-body); font-size: 0.95rem; line-height: 1.7; max-width: 740px; margin-bottom: 14px; }
+    .lk-code { background: var(--code-bg); color: var(--code-fg); border: 1px solid var(--ink-rule); padding: 18px 20px; font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.65; margin: 0; }
+    .lk-frame-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid var(--rule); border-bottom: 0; background: var(--panel); padding: 8px 14px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-meta); }
+    .lk-frame-bar a { color: var(--accent); }
+    .lk-frame { display: block; width: 100%; height: 640px; border: 1px solid var(--rule); background: var(--panel); }
+    .lk-cmds { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0; border: 1px solid var(--rule); }
+    .lk-cmd { padding: 16px 18px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); min-width: 0; }
+    .lk-cmd:nth-child(2n) { border-right: 0; }
+    .lk-cmd:nth-last-child(-n+2) { border-bottom: 0; }
+    .lk-cmd pre { font-family: var(--font-mono); font-size: 0.8rem; color: var(--ink); background: transparent; padding: 0; margin: 0 0 8px; }
+    .lk-cmd p { font-size: 0.85rem; margin: 0; color: var(--ink-body-soft); }
+    @media (max-width: 720px) {
+      .lk-frame { height: 480px; }
+      .lk-cmds { grid-template-columns: 1fr; }
+      .lk-cmd { border-right: 0; }
+      .lk-cmd:nth-last-child(2) { border-bottom: 1px solid var(--rule); }
+    }
+  </style>
+</head>
+<body>
+
+  <Nav />
+
+  <div class="lk-wrap">
+    <main class="lk-main">
+      <header class="lk-hero">
+        <div class="lk-label">landkit</div>
+        <h1>System landscapes as code, built for agents</h1>
+        <p>
+          <code>landkit</code> keeps teams, systems, components and features in plain
+          <code>.land</code> files. Every file under the workspace root merges into one model.
+          You and your agent ask the tool, from the CLI or over MCP; nobody reads files to
+          find an answer, and every reply stays inside a token budget.
+        </p>
+        <p>
+          Processes link in too: a BPMN service task with a matching <code>job</code> type
+          binds to the system that runs it, so you can ask what breaks when a system changes
+          and which process steps it touches. Guide:
+          <a href="/docs/guides/landkit">System landscapes with landkit</a>.
+        </p>
+      </header>
+
+      <section class="lk-sec">
+        <div class="lk-label">The language</div>
+        <h2>One small DSL, no diagrams to draw</h2>
+        <p>
+          Kinds, owners and relations are written down once. <code>-&gt;</code> is a hard
+          dependency, an <code>async</code> relation a soft one. <code>strict</code> and
+          <code>require</code> turn the landscape into rules <code>landkit check</code> enforces.
+          A <code>secret</code> says what a system needs, where the value lives and how to create
+          it, never the value itself; <code>landkit secrets</code> turns that into a checklist.
+        </p>
+        <pre class="lk-code" set:text={LAND}></pre>
+      </section>
+
+      <section class="lk-sec">
+        <div class="lk-label">Live example</div>
+        <h2>Acme retail, exported with <code>landkit export html</code></h2>
+        <p>
+          This is the one-file viewer the CLI writes: pre-rendered views, lenses and detail
+          panels over the embedded model. Pick a view, click an element, switch lenses.
+        </p>
+        <div class="lk-frame-bar">
+          <span>example.html · self-contained export</span>
+          <a href="/landkit/example.html" target="_blank" rel="noopener">Open full screen ↗</a>
+        </div>
+        <iframe class="lk-frame" src="/landkit/example.html" title="landkit viewer: Acme retail landscape" loading="lazy"></iframe>
+      </section>
+
+      <section class="lk-sec" style="border-bottom:0;margin-bottom:0;padding-bottom:0">
+        <div class="lk-label">Try it</div>
+        <h2>Four commands</h2>
+        <div class="lk-cmds">
+          {COMMANDS.map((c) => (
+            <div class="lk-cmd">
+              <pre>{`$ ${c.cmd}`}</pre>
+              <p><strong>{c.label}</strong> — {c.note}</p>
+            </div>
+          ))}
+        </div>
+        <p style="margin-top:16px">
+          Wire the MCP server into your agent with
+          <code>{`{ "mcpServers": { "landkit": { "command": "landkit", "args": ["mcp", "--root", "."] } } }`}</code>.
+          The full command list, the BPMN link rules and the viewer are in the
+          <a href="/docs/guides/landkit">guide</a>.
+        </p>
+      </section>
+    </main>
+    <Footer />
+  </div>
+</body>
+</html>

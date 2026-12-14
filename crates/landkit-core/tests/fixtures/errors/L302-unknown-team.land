@@ -1,0 +1,3 @@
+system b "B"
+system a "A" { owner: ghost }
+a -> b

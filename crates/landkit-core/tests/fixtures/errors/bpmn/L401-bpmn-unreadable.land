@@ -1,0 +1,5 @@
+system pay "Pay"
+process p "P" {
+  bpmn: missing.bpmn#P1
+  step Task_Pay -> pay
+}

@@ -1,5 +1,13 @@
 # Features
 
+## landkit — system landscapes (2026-12-12)
+
+`landkit` keeps a system landscape (teams, systems, components, stores, queues, relations, processes) in `.land` files and answers questions about it. One binary: `check` / `fmt`, token-budgeted reads (`summary`, `describe`, `find`, `deps`, `impact`, `path`, `process`), idempotent edits (`add`, `set`, `connect`, `link`, `rename`, `move`, `remove`, `apply`; `--dry-run`, refused when they add errors), `export json|svg|html|mermaid`, `serve` (live viewer with reload), `mcp` (eleven `land_*` tools on stdio) and `guide` / `schema` / `init --ai` for agents. Processes bind a BPMN file; steps link BPMN elements to landscape elements, and `job:` types bind service tasks automatically (`bpmn links`, `bpmn scan`). The viewer (`packages/landkit-viewer`) swaps pre-rendered SVG views, lenses and details. Guides: "System landscapes with landkit" and the `landkit` CLI page. Design: `doc/landkit/`.
+
+### landkit secrets (2026-12-13)
+
+A `secret` element (inside a system or component) describes a credential a system needs: where it is stored (`in`, `path`), the name the system reads (`env`), how to create it (`create`), `owner`, `rotate`. Values never belong in `.land`: any text shaped like a real credential (value, title, label, comment, BPMN) is error L306 (also when escaped, `\n…`, or entity-encoded, `&#115;…`), masked before parsing, and every CLI, MCP and `serve` output leaves through one redacting sink; no write, `--force` and MCP `force` included, stores one in `.land`. Recognition is heuristic: a value of no known shape is not caught. Strict mode requires `in` and `create` (L307); a repeated `env` in one system warns (L308). BPMN connector refs `{{secrets.NAME}}` / `secrets.NAME` bind to secrets, so `impact <secret>` lists process steps (unknown: L408). `landkit secrets [selector] [--format text|json|env]` and MCP `land_secrets` print the per-system checklist or a `.env.example`; the viewer draws key cards, a "Secrets" detail section and a `secrets` lens.
+
 ## Cloud flow emulated locally (2026-12-03)
 
 `tools/cloud/e2e.sh` runs the browser→build→deploy→operate flow on one machine (~30 s warm): the real `apps/cloud` Worker under `wrangler dev --local`, the real build agent, runner and gateway as local processes, and only Fly replaced by `tools/cloud/fake-fly.mjs`. It covers build dedupe, deploy, C8 calls through `/c8/<env>/v2` and `/api`, in-place swap, new partition with draining, rollback, stop/start and delete. CI: `.github/workflows/cloud-e2e.yml`. Commands for the real Cloudflare/Fly setup (not executed): `doc/bpmn-to-rust/cloud-runbook.md`; integration bugs it found: `doc/bpmn-to-rust/phase16-bugs.md`.

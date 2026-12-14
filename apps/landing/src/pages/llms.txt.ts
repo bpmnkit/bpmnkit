@@ -58,6 +58,7 @@ ${templateList}
 
 - [Template gallery](${SITE.url}/templates): Runnable process templates, including AI agent patterns
 - [Live Editor](${SITE.url}/editor): Visual BPMN editor with AI-assisted editing and process simulation
+- [landkit](${SITE.url}/landkit): System landscapes as .land files, a CLI and MCP server, with a live viewer example
 - [GitHub](${SITE.github}): Source code, issues, and contribution guide
 - [npm](${SITE.npm}): Package registry
 

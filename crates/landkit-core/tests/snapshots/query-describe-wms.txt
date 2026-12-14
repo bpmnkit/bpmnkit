@@ -1,0 +1,10 @@
+# describe wms: system, 1 child, 1 relation, 1 process
+system wms "Warehouse" {
+  owner: logistics
+  status: deprecated
+  meta { replaced-by: wms2, sunset: 2027-06 }
+}
+feature wms.ship "Create shipment"
+wms -> commerce.shop.events: consumes     # async
+process order-to-cash "Order to cash" {}  # step Task_Ship via wms.ship
+# truncated: 0 more

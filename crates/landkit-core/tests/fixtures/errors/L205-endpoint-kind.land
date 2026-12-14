@@ -1,0 +1,5 @@
+team t "T"
+system a "A" { owner: t }
+system b "B"
+a -> b
+a -> t
