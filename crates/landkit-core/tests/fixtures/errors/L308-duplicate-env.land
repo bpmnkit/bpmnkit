@@ -1,0 +1,6 @@
+system vault "Vault"
+system shop "Shop" {
+  secret a "A" { in: vault, env: API_KEY, create: "dashboard" }
+  secret b "B" { in: vault, env: API_KEY, create: "dashboard" }
+}
+shop -> vault

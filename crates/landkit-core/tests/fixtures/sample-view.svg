@@ -1,0 +1,13 @@
+<svg class="lk-view" data-view="index" viewBox="0 0 328 640" width="328" height="640" role="img" aria-label="index">
+<defs><marker id="lk-arrow-index" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 Z"/></marker></defs>
+<g class="lk-compounds"></g>
+<g class="lk-edges">
+<g class="lk-edge" data-id="customer=&gt;shop" data-from="customer" data-to="shop" data-count="1"><path class="lk-edge-line" d="M164 144 L164 240" marker-end="url(#lk-arrow-index)"/><path class="lk-edge-hit" d="M164 144 L164 240"/><g class="lk-edge-label"><rect x="131" y="182" width="67" height="20" rx="10"/><text x="164" y="196">browses</text></g></g>
+<g class="lk-edge" data-id="shop=&gt;psp" data-from="shop" data-to="psp" data-count="1"><path class="lk-edge-line" d="M164 380 L164 476" marker-end="url(#lk-arrow-index)"/><path class="lk-edge-hit" d="M164 380 L164 476"/><g class="lk-edge-label"><rect x="116" y="418" width="96" height="20" rx="10"/><text x="164" y="432">charge card</text></g></g>
+</g>
+<g class="lk-nodes">
+<g class="lk-node lk-kind-actor lk-status-live" data-id="customer" data-kind="actor" data-owner="" tabindex="0" role="button" aria-label="actor Customer"><rect class="lk-shape" x="44" y="24" width="240" height="120" rx="6"/><text class="lk-eyebrow" x="60" y="48">ACTOR</text><text class="lk-title" x="60" y="72"><tspan x="60" dy="0">Customer</tspan></text><text class="lk-tech" x="60" y="92"></text><text class="lk-desc" x="60" y="112"></text><text class="lk-foot" x="60" y="128"></text></g>
+<g class="lk-node lk-kind-system lk-status-live" data-id="shop" data-kind="system" data-owner="payments" data-drill="shop" tabindex="0" role="button" aria-label="system Web shop"><rect class="lk-shape" x="24" y="240" width="280" height="140" rx="6"/><text class="lk-eyebrow" x="40" y="264">SYSTEM</text><text class="lk-title" x="40" y="288"><tspan x="40" dy="0">Web shop</tspan></text><text class="lk-tech" x="40" y="308"></text><text class="lk-desc" x="40" y="328"></text><text class="lk-foot" x="40" y="364">payments · 3 components</text></g>
+<g class="lk-node lk-kind-system lk-status-live lk-external" data-id="psp" data-kind="system" data-owner="" tabindex="0" role="button" aria-label="system Payment provider"><rect class="lk-shape" x="24" y="476" width="280" height="140" rx="6"/><text class="lk-eyebrow" x="40" y="500">SYSTEM</text><text class="lk-title" x="40" y="524"><tspan x="40" dy="0">Payment provider</tspan></text><text class="lk-tech" x="40" y="544"></text><text class="lk-desc" x="40" y="564"></text><text class="lk-foot" x="40" y="600"></text></g>
+</g>
+</svg>

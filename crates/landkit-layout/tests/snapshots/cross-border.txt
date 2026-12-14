@@ -1,0 +1,15 @@
+crossings 3
+size 438 1136
+node left 38 24 376 600
+node left.a 142 64 240 112
+node left.b 70 272 240 112
+node left.c 70 480 240 112
+node right 24 720 376 392
+node right.d 56 760 240 112
+node right.e 128 968 240 112
+edge left.a->left.b 222,176 190,272
+edge left.b->left.c 190,384 190,480
+edge left.a->right.d 302,176 334,272 334,624 182,720 136,760 label 265 644 45 20
+edge right.d->right.e 176,872 208,968
+edge right.e->left.c 288,968 320,872 320,760 334,720 182,624 150,592 label 256 680 60 20
+edge left.c->right.d 230,592 198,624 198,720 216,760

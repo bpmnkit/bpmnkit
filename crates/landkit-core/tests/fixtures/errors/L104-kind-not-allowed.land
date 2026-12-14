@@ -1,0 +1,5 @@
+system b "B"
+system a "A" {
+  group g "G" { -> b }
+  -> b
+}

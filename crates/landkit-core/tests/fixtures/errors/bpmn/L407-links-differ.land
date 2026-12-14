@@ -1,0 +1,6 @@
+system pay "Pay"
+system other "Other"
+process p "P" {
+  bpmn: differ.bpmn#P1
+  step Task_Pay -> pay
+}

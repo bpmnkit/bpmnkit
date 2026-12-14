@@ -1843,6 +1843,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "landkit"
+version = "0.9.1"
+dependencies = [
+ "assert_cmd",
+ "clap",
+ "insta",
+ "landkit-bpmn",
+ "landkit-core",
+ "landkit-layout",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "landkit-bpmn"
+version = "0.9.1"
+dependencies = [
+ "bpmnkit-bpmn",
+ "landkit-core",
+ "serde_json",
+]
+
+[[package]]
+name = "landkit-core"
+version = "0.9.1"
+dependencies = [
+ "indexmap",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "landkit-layout"
+version = "0.9.1"
+dependencies = [
+ "bpmnkit-xml",
+ "landkit-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

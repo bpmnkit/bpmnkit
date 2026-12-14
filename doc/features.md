@@ -1,8 +1,17 @@
 # Features
 
+## landkit — system landscapes (2026-12-12)
+
+`landkit` keeps a system landscape (teams, systems, components, stores, queues, relations, processes) in `.land` files and answers questions about it. One binary: `check` / `fmt`, token-budgeted reads (`summary`, `describe`, `find`, `deps`, `impact`, `path`, `process`), idempotent edits (`add`, `set`, `connect`, `link`, `rename`, `move`, `remove`, `apply`; `--dry-run`, refused when they add errors), `export json|svg|html|mermaid`, `serve` (live viewer with reload), `mcp` (eleven `land_*` tools on stdio) and `guide` / `schema` / `init --ai` for agents. Processes bind a BPMN file; steps link BPMN elements to landscape elements, and `job:` types bind service tasks automatically (`bpmn links`, `bpmn scan`). The viewer (`packages/landkit-viewer`) swaps pre-rendered SVG views, lenses and details. Guides: "System landscapes with landkit" and the `landkit` CLI page. Design: `doc/landkit/`.
+
+### landkit secrets (2026-12-13)
+
+A `secret` element (inside a system or component) describes a credential a system needs: where it is stored (`in`, `path`), the name the system reads (`env`), how to create it (`create`), `owner`, `rotate`. Values never belong in `.land`: any text shaped like a real credential (value, title, label, comment, BPMN) is error L306 (also when escaped, `\n…`, or entity-encoded, `&#115;…`), masked before parsing, and every CLI, MCP and `serve` output leaves through one redacting sink; no write, `--force` and MCP `force` included, stores one in `.land`. Recognition is heuristic: a value of no known shape is not caught. Strict mode requires `in` and `create` (L307); a repeated `env` in one system warns (L308). BPMN connector refs `{{secrets.NAME}}` / `secrets.NAME` bind to secrets, so `impact <secret>` lists process steps (unknown: L408). `landkit secrets [selector] [--format text|json|env]` and MCP `land_secrets` print the per-system checklist or a `.env.example`; the viewer draws key cards, a "Secrets" detail section and a `secrets` lens.
+
 ## Studio productivity and speed (2026-12-09)
 
 Studio: autosave flushes on leave (no lost edits), "Start from scratch" opens the editor in one action, import validates XML, bad XML shows an error state with "Download raw", minimap toggle `M`, lint chip opens a problems list (click or F8 / Shift+F8 to jump), runtime lists page server-side ("Load more") with filters in the URL, routes lazy-load (entry 957 → 162 KB gzip), polling pauses in hidden tabs. Engine runs 5 000-element sequential paths. Editor `V`/`H` tool keys work. API client never replays a sent POST/PATCH; errors read `<status> <title>: <detail> (<METHOD> <path>)`. CLI: `bpmnkit deploy <file>`.
+
 
 ## Cloud flow emulated locally (2026-12-03)
 

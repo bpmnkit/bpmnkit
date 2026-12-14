@@ -1,0 +1,96 @@
+{
+  "landkit": 1,
+  "landscape": {
+    "strict": false,
+    "require": []
+  },
+  "teams": {},
+  "elements": {
+    "A": {
+      "kind": "system",
+      "title": "A",
+      "children": [],
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": true,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        1
+      ]
+    },
+    "B": {
+      "kind": "system",
+      "title": "B",
+      "children": [],
+      "tags": [],
+      "status": "live",
+      "external": false,
+      "implicit": true,
+      "job": [],
+      "links": [],
+      "meta": {},
+      "src": [
+        "main.land",
+        1
+      ]
+    }
+  },
+  "relations": [
+    {
+      "id": "A->B",
+      "from": "A",
+      "to": "B",
+      "async": false,
+      "tags": [],
+      "src": [
+        "main.land",
+        1
+      ]
+    }
+  ],
+  "processes": {},
+  "views": {
+    "index": {
+      "auto": true,
+      "title": "index",
+      "include": [],
+      "exclude": [],
+      "depth": 1,
+      "direction": "down",
+      "elements": [
+        "A",
+        "B"
+      ]
+    }
+  },
+  "diagnostics": [
+    {
+      "code": "L101",
+      "name": "implicit-element",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 1,
+      "endLine": 1,
+      "endCol": 2,
+      "message": "implicit system `A`",
+      "hint": "declare it: `system A \"…\"`"
+    },
+    {
+      "code": "L101",
+      "name": "implicit-element",
+      "severity": "info",
+      "file": "main.land",
+      "line": 1,
+      "col": 6,
+      "endLine": 1,
+      "endCol": 7,
+      "message": "implicit system `B`",
+      "hint": "declare it: `system B \"…\"`"
+    }
+  ]
+}
