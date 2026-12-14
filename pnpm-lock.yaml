@@ -317,6 +317,9 @@ importers:
       yaml:
         specifier: ^2.8.2
         version: 2.8.2
+      zustand:
+        specifier: ^5.0.3
+        version: 5.0.12(react@19.2.4)(use-sync-external-store@1.6.0(react@19.2.4))
 
   apps/cli:
     dependencies:
@@ -847,6 +850,8 @@ importers:
       '@bpmnkit/worker-client':
         specifier: workspace:^
         version: link:../worker-client
+
+  packages/landkit-viewer: {}
 
   packages/markdown:
     dependencies:

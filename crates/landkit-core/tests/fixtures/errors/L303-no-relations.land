@@ -1,0 +1,4 @@
+system a "A"
+system b "B"
+system c "C"
+a -> b

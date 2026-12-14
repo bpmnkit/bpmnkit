@@ -1,0 +1,10 @@
+# describe commerce.shop.api: component, 2 children, 2 relations, 1 process
+component commerce.shop.api "Shop API" {                # owner payments from commerce.shop
+  tech: Rust
+}
+feature commerce.shop.api.place-order "Place order"
+feature commerce.shop.api.refund "Refund order"         # planned
+commerce.shop.api -> commerce.shop.db
+commerce.shop.api -> commerce.shop.events: OrderPlaced  # async
+process order-to-cash "Order to cash" {}                # step Task_PlaceOrder via commerce.shop.ap…
+# truncated: 0 more

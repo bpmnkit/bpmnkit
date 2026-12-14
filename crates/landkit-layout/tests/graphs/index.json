@@ -1,0 +1,7 @@
+{ "direction": "down",
+  "nodes": [["customer", "actor"], ["commerce", "group"], ["commerce.shop", "system", "commerce"],
+            ["commerce.billing", "system", "commerce"], ["psp", "system"], ["wms", "system"], ["events", "queue"],
+            ["warehouse", "store"]],
+  "edges": [["customer", "commerce.shop", "orders"], ["commerce.shop", "commerce.billing", "invoices"],
+            ["commerce.billing", "psp", "charges card"], ["commerce.shop", "events"], ["events", "wms", "order placed"],
+            ["wms", "warehouse"], ["wms", "wms", "retries"], ["commerce", "commerce.shop"], ["psp", "commerce.billing"]] }

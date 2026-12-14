@@ -1,0 +1,5 @@
+system shop "Shop" { component api "API" }
+system b "B"
+shop -> b
+shop.api -> b: calls
+b -> shop.apo

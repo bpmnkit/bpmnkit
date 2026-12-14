@@ -1,0 +1,4 @@
+# path process:order-to-cash -> commerce.shop.db: 1 path, 2 hops each
+process:order-to-cash -> commerce.shop.api.place-order
+commerce.shop.api -> commerce.shop.db
+# truncated: 0 more

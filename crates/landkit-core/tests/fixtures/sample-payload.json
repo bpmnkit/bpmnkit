@@ -1,0 +1,251 @@
+{
+  "landkit": 1,
+  "live": false,
+  "model": {
+    "landkit": 1,
+    "landscape": {
+      "strict": false,
+      "require": []
+    },
+    "teams": {
+      "payments": {
+        "title": "Payments team",
+        "tags": [],
+        "links": [],
+        "meta": {},
+        "src": [
+          "main.land",
+          1
+        ]
+      }
+    },
+    "elements": {
+      "customer": {
+        "kind": "actor",
+        "title": "Customer",
+        "children": [],
+        "tags": [],
+        "status": "live",
+        "external": false,
+        "implicit": false,
+        "job": [],
+        "links": [],
+        "meta": {},
+        "src": [
+          "main.land",
+          3
+        ]
+      },
+      "psp": {
+        "kind": "system",
+        "title": "Payment provider",
+        "children": [],
+        "tags": [],
+        "status": "live",
+        "external": true,
+        "implicit": false,
+        "job": [],
+        "links": [],
+        "meta": {},
+        "src": [
+          "main.land",
+          12
+        ]
+      },
+      "shop": {
+        "kind": "system",
+        "title": "Web shop",
+        "children": [
+          "shop.web",
+          "shop.api",
+          "shop.db"
+        ],
+        "owner": "payments",
+        "tags": [],
+        "status": "live",
+        "external": false,
+        "implicit": false,
+        "job": [],
+        "links": [],
+        "meta": {},
+        "src": [
+          "main.land",
+          4
+        ]
+      },
+      "shop.api": {
+        "kind": "component",
+        "title": "Shop API",
+        "parent": "shop",
+        "children": [],
+        "tech": "Rust",
+        "owner": "payments",
+        "ownerFrom": "shop",
+        "tags": [],
+        "status": "live",
+        "external": false,
+        "implicit": false,
+        "job": [],
+        "links": [],
+        "meta": {},
+        "src": [
+          "main.land",
+          7
+        ]
+      },
+      "shop.db": {
+        "kind": "store",
+        "title": "Orders DB",
+        "parent": "shop",
+        "children": [],
+        "tech": "Postgres",
+        "owner": "payments",
+        "ownerFrom": "shop",
+        "tags": [],
+        "status": "live",
+        "external": false,
+        "implicit": false,
+        "job": [],
+        "links": [],
+        "meta": {},
+        "src": [
+          "main.land",
+          8
+        ]
+      },
+      "shop.web": {
+        "kind": "component",
+        "title": "Storefront",
+        "parent": "shop",
+        "children": [],
+        "tech": "Next.js",
+        "owner": "payments",
+        "ownerFrom": "shop",
+        "tags": [],
+        "status": "live",
+        "external": false,
+        "implicit": false,
+        "job": [],
+        "links": [],
+        "meta": {},
+        "src": [
+          "main.land",
+          6
+        ]
+      }
+    },
+    "relations": [
+      {
+        "id": "shop.web->shop.api#place-order",
+        "from": "shop.web",
+        "to": "shop.api",
+        "label": "place order",
+        "async": false,
+        "tags": [],
+        "src": [
+          "main.land",
+          9
+        ]
+      },
+      {
+        "id": "shop.api->shop.db",
+        "from": "shop.api",
+        "to": "shop.db",
+        "async": false,
+        "tags": [],
+        "src": [
+          "main.land",
+          10
+        ]
+      },
+      {
+        "id": "customer->shop.web#browses",
+        "from": "customer",
+        "to": "shop.web",
+        "label": "browses",
+        "async": false,
+        "tags": [],
+        "src": [
+          "main.land",
+          14
+        ]
+      },
+      {
+        "id": "shop.api->psp#charge-card",
+        "from": "shop.api",
+        "to": "psp",
+        "label": "charge card",
+        "async": false,
+        "tech": "REST",
+        "tags": [],
+        "src": [
+          "main.land",
+          15
+        ]
+      }
+    ],
+    "processes": {},
+    "views": {
+      "index": {
+        "auto": true,
+        "title": "index",
+        "include": [],
+        "exclude": [],
+        "depth": 1,
+        "direction": "down",
+        "elements": [
+          "customer",
+          "shop",
+          "psp"
+        ]
+      },
+      "shop": {
+        "auto": true,
+        "title": "Web shop",
+        "of": "shop",
+        "include": [],
+        "exclude": [],
+        "depth": 1,
+        "direction": "down",
+        "elements": [
+          "shop",
+          "shop.web",
+          "shop.api",
+          "shop.db",
+          "customer",
+          "psp"
+        ]
+      }
+    },
+    "diagnostics": []
+  },
+  "views": {
+    "index": {
+      "title": "index",
+      "svg": "<svg class=\"lk-view\" data-view=\"index\" viewBox=\"0 0 328 640\" width=\"328\" height=\"640\" role=\"img\" aria-label=\"index\">\n<defs><marker id=\"lk-arrow-index\" viewBox=\"0 0 8 8\" refX=\"8\" refY=\"4\" markerWidth=\"8\" markerHeight=\"8\" orient=\"auto-start-reverse\"><path d=\"M0 0 L8 4 L0 8 Z\"/></marker></defs>\n<g class=\"lk-compounds\"></g>\n<g class=\"lk-edges\">\n<g class=\"lk-edge\" data-id=\"customer=&gt;shop\" data-from=\"customer\" data-to=\"shop\" data-count=\"1\"><path class=\"lk-edge-line\" d=\"M164 144 L164 240\" marker-end=\"url(#lk-arrow-index)\"/><path class=\"lk-edge-hit\" d=\"M164 144 L164 240\"/><g class=\"lk-edge-label\"><rect x=\"131\" y=\"182\" width=\"67\" height=\"20\" rx=\"10\"/><text x=\"164\" y=\"196\">browses</text></g></g>\n<g class=\"lk-edge\" data-id=\"shop=&gt;psp\" data-from=\"shop\" data-to=\"psp\" data-count=\"1\"><path class=\"lk-edge-line\" d=\"M164 380 L164 476\" marker-end=\"url(#lk-arrow-index)\"/><path class=\"lk-edge-hit\" d=\"M164 380 L164 476\"/><g class=\"lk-edge-label\"><rect x=\"116\" y=\"418\" width=\"96\" height=\"20\" rx=\"10\"/><text x=\"164\" y=\"432\">charge card</text></g></g>\n</g>\n<g class=\"lk-nodes\">\n<g class=\"lk-node lk-kind-actor lk-status-live\" data-id=\"customer\" data-kind=\"actor\" data-owner=\"\" tabindex=\"0\" role=\"button\" aria-label=\"actor Customer\"><rect class=\"lk-shape\" x=\"44\" y=\"24\" width=\"240\" height=\"120\" rx=\"6\"/><text class=\"lk-eyebrow\" x=\"60\" y=\"48\">ACTOR</text><text class=\"lk-title\" x=\"60\" y=\"72\"><tspan x=\"60\" dy=\"0\">Customer</tspan></text><text class=\"lk-tech\" x=\"60\" y=\"92\"></text><text class=\"lk-desc\" x=\"60\" y=\"112\"></text><text class=\"lk-foot\" x=\"60\" y=\"128\"></text></g>\n<g class=\"lk-node lk-kind-system lk-status-live\" data-id=\"shop\" data-kind=\"system\" data-owner=\"payments\" data-drill=\"shop\" tabindex=\"0\" role=\"button\" aria-label=\"system Web shop\"><rect class=\"lk-shape\" x=\"24\" y=\"240\" width=\"280\" height=\"140\" rx=\"6\"/><text class=\"lk-eyebrow\" x=\"40\" y=\"264\">SYSTEM</text><text class=\"lk-title\" x=\"40\" y=\"288\"><tspan x=\"40\" dy=\"0\">Web shop</tspan></text><text class=\"lk-tech\" x=\"40\" y=\"308\"></text><text class=\"lk-desc\" x=\"40\" y=\"328\"></text><text class=\"lk-foot\" x=\"40\" y=\"364\">payments · 3 components</text></g>\n<g class=\"lk-node lk-kind-system lk-status-live lk-external\" data-id=\"psp\" data-kind=\"system\" data-owner=\"\" tabindex=\"0\" role=\"button\" aria-label=\"system Payment provider\"><rect class=\"lk-shape\" x=\"24\" y=\"476\" width=\"280\" height=\"140\" rx=\"6\"/><text class=\"lk-eyebrow\" x=\"40\" y=\"500\">SYSTEM</text><text class=\"lk-title\" x=\"40\" y=\"524\"><tspan x=\"40\" dy=\"0\">Payment provider</tspan></text><text class=\"lk-tech\" x=\"40\" y=\"544\"></text><text class=\"lk-desc\" x=\"40\" y=\"564\"></text><text class=\"lk-foot\" x=\"40\" y=\"600\"></text></g>\n</g>\n</svg>\n",
+      "nodes": [
+        "customer",
+        "shop",
+        "psp"
+      ],
+      "edges": [
+        {
+          "id": "customer=>shop",
+          "from": "customer",
+          "to": "shop",
+          "rels": [
+            "customer->shop.web#browses"
+          ]
+        },
+        {
+          "id": "shop=>psp",
+          "from": "shop",
+          "to": "psp",
+          "rels": [
+            "shop.api->psp#charge-card"
+          ]
+        }
+      ]
+    }
+  }
+}

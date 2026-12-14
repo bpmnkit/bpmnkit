@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="D" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="P1" name="Flow">
+    <bpmn:startEvent id="S"><bpmn:outgoing>F0</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:serviceTask id="Task_Pay" name="Pay"><bpmn:extensionElements><zeebe:taskDefinition type="pay" /></bpmn:extensionElements><bpmn:incoming>F0</bpmn:incoming><bpmn:outgoing>F1</bpmn:outgoing></bpmn:serviceTask>
+    <bpmn:serviceTask id="Task_Mail" name="Send mail"><bpmn:incoming>F1</bpmn:incoming></bpmn:serviceTask>
+    <bpmn:sequenceFlow id="F0" sourceRef="S" targetRef="Task_Pay" />
+    <bpmn:sequenceFlow id="F1" sourceRef="Task_Pay" targetRef="Task_Mail" />
+  </bpmn:process>
+</bpmn:definitions>

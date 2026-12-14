@@ -1,0 +1,4 @@
+system a "A"
+actor a "A"
+system b "B"
+a -> b

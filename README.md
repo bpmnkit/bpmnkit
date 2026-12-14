@@ -51,6 +51,10 @@ It follows the [docspack](https://docspack.dev) package format, so the upstream 
 - **Wasm job workers** *(experimental)* — write a Camunda 8 job worker in Rust, build it to a sandboxed WebAssembly component and run it with `bpmnkit-wasm-host` ([guide](https://bpmnkit.com/docs/guides/wasm-workers))
 - **Zero-dependency execution** — lightweight BPMN simulation engine for offline testing and step-through debugging
 
+## landkit
+
+`landkit` (Rust, `crates/landkit`) describes a system landscape in `.land` files and gives humans and agents one tool for it: `landkit check`, token-budgeted queries (`impact`, `deps`, `path`), edits, SVG/HTML export, a live `serve` viewer and an MCP server. Processes link BPMN tasks to the systems they use. Guide: [bpmnkit.com/docs/guides/landkit](https://bpmnkit.com/docs/guides/landkit).
+
 ## Product tiers
 
 Every product is in one of three tiers. [Stability and Versioning](https://bpmnkit.com/docs/getting-started/stability#product-tiers)

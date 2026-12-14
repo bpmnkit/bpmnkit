@@ -1,0 +1,12 @@
+crossings 0
+size 488 944
+node g 24 24 440 680
+node g.s 56 280 376 392
+node g.s.api 160 320 240 112
+node g.s.db 88 528 240 112
+node g.t 140 64 280 120
+node x 140 800 280 120
+edge g.s.api->g.s.db 240,432 208,528
+edge g.s.api->x 320,432 352,528 352,704 326,800 label 317 742 45 20
+edge x->g.s.db 233,800 208,704 208,640
+edge g.t->g.s.api 280,184 280,320

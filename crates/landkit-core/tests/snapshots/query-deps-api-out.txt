@@ -1,0 +1,4 @@
+# deps commerce.shop.api (out, depth 2): 2 relations
+commerce.shop.api -> commerce.shop.db
+commerce.shop.api -> commerce.shop.events: OrderPlaced  # async
+# truncated: 0 more

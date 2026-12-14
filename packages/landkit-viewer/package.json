@@ -1,0 +1,25 @@
+{
+	"name": "@bpmnkit/landkit-viewer",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"scripts": {
+		"build": "tsc && node scripts/build.mjs",
+		"typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
+		"check": "biome check .",
+		"test": "vitest run",
+		"build:landkit": "cargo build -q -p landkit --bin landkit",
+		"smoke": "node scripts/smoke.mjs"
+	},
+	"description": "Interactive viewer for landkit system landscapes: swaps pre-rendered SVG views, lenses and details over the embedded model",
+	"keywords": ["landkit", "architecture", "landscape", "viewer", "svg"],
+	"license": "MIT"
+}

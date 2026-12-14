@@ -1,0 +1,3 @@
+{ "direction": "down",
+  "nodes": [["web", "component"], ["api", "component"], ["db", "store"]],
+  "edges": [["web", "api", "calls"], ["api", "db", "reads and writes"], ["web", "db"]] }

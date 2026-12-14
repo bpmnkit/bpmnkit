@@ -1,0 +1,3 @@
+{ "direction": "down",
+  "nodes": [["a", "system"], ["b", "system"], ["c", "system"], ["d", "actor"]],
+  "edges": [["a", "b"], ["b", "c"], ["c", "a", "back"], ["d", "a"]] }
