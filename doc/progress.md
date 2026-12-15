@@ -1,5 +1,11 @@
 # Progress
 
+## 2026-12-15 — keelstack 0.28.0, bosun policy unattended
+
+- bosun 0.27.0 -> 0.28.0 (`.bosun/version`, setup script); splice, hoist, berth 0.26.1 -> 0.28.0 (`bosun pin --latest`, sha512 checked against npm `dist.integrity`).
+- `[approvals] policy = "unattended"` (D-033, new in 0.28): no approval signatures; hard stops still need the owner's own approval.
+- 0.28 templates: `main-health.yml` judges main on both `bosun` and `ci` workflows; R-gov also covers `**/system.toml`.
+
 ## 2026-12-13 — landkit: PR #383 review fixes (round 12, decoded credentials, one sink)
 
 - Detector reads text as written (an escape such as `\n` or `\u000A` is a token boundary) and decoded (backslash escapes, XML character references and named entities), mapping hits back to source bytes: `"a\nsk_live_…"` in `.land` and `&#115;k_live_…` in BPMN are now L306 and masked. BPMN hits get an L306 at their line/column in the `.bpmn` file.

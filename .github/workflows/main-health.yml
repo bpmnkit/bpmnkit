@@ -8,7 +8,7 @@ name: main-health
 # the pin lacks the command); it never checks out PR code.
 on:
   workflow_run:
-    workflows: [bosun]
+    workflows: [bosun, ci]
     types: [completed]
     branches: [main]
   # Weekly, not nightly: every push to main already runs the gates on all of main (CI minutes).
@@ -23,6 +23,7 @@ permissions:
   statuses: write
   # checks: read: the channel's weekly run calls bosun.yml, which reads check runs.
   checks: read
+  actions: read
 
 jobs:
   # The gates of bosun.yml on all of main, weekly (`bosun gate <name> --all`), whatever the stacks are.
@@ -84,12 +85,27 @@ jobs:
             echo "supported=false" >> "$GITHUB_OUTPUT"
             echo "::warning::the pinned bosun has no main-health command yet; running the shell fallback"
           fi
+      # Two workflows judge main: green only when the latest push run on main of each is green.
+      - name: both workflows are green on main
+        id: result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion || needs.nightly.result }}
+        run: |
+          if [ "$RESULT" = "success" ]; then
+            for wf in bosun.yml ci.yml; do
+              c=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?branch=main&event=push&status=completed&per_page=1" \
+                --jq '.workflow_runs[0].conclusion // "success"')
+              if [ "$c" != "success" ]; then RESULT="$c"; fi
+            done
+          fi
+          echo "result=$RESULT" >> "$GITHUB_OUTPUT"
       - if: steps.has.outputs.supported == 'true'
         name: bosun main-health
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BOSUN_REPO: ${{ github.repository }}
-          RESULT: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion || needs.nightly.result }}
+          RESULT: ${{ steps.result.outputs.result }}
           RUN_URL: ${{ github.event.target_url || github.event.workflow_run.html_url || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
         run: ./target/release/bosun main-health --result "$RESULT" --run-url "$RUN_URL"
       # Fallback: open or close the main-red issue in shell.
@@ -97,7 +113,7 @@ jobs:
         name: open or close the main-red issue (shell)
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion || needs.nightly.result }}
+          RESULT: ${{ steps.result.outputs.result }}
           RUN_URL: ${{ github.event.target_url || github.event.workflow_run.html_url || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
         run: |
           repo="$GITHUB_REPOSITORY"
