@@ -188,10 +188,36 @@ describe("createLintPlugin", () => {
 		expect(lint.api.next()).toBeNull()
 	})
 
-	it("steps when the control is clicked", () => {
+	it("opens a problems list when the control is clicked", () => {
 		const { container } = mount(makeXml({ platform: "Camunda Cloud" }))
+		const pop = container.querySelector<HTMLElement>(".bpmnkit-lint-popover")
+		expect(pop?.hidden).toBe(true)
 		control(container)?.click()
+		expect(pop?.hidden).toBe(false)
+		const row = pop?.querySelector<HTMLButtonElement>(".bpmnkit-lint-problem")
+		expect(row?.textContent).toContain("Charge card")
+	})
+
+	it("picking a problem scrolls to, pulses and selects its element", () => {
+		const onSelect = vi.fn()
+		const { container } = mount(makeXml({ platform: "Camunda Cloud" }), { onSelect })
+		control(container)?.click()
+		container.querySelector<HTMLButtonElement>(".bpmnkit-lint-problem")?.click()
 		expect(markersOn(container, "charge")).toContain("bpmnkit-lint-focus")
+		expect(onSelect).toHaveBeenCalledWith("charge")
+	})
+
+	it("F8 steps forward and Shift+F8 backward, but not while typing", () => {
+		const onSelect = vi.fn()
+		const { container } = mount(makeXml({ platform: "Camunda Cloud" }), { onSelect })
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "F8" }))
+		expect(onSelect).toHaveBeenCalledTimes(1)
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", shiftKey: true }))
+		expect(onSelect).toHaveBeenCalledTimes(2)
+		const input = document.createElement("input")
+		container.appendChild(input)
+		input.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", bubbles: true }))
+		expect(onSelect).toHaveBeenCalledTimes(2)
 	})
 
 	// ── Enabling ──────────────────────────────────────────────────────────────

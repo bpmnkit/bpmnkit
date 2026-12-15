@@ -7,7 +7,6 @@
 import { readFile, readdir } from "node:fs/promises"
 import { dirname, extname, join } from "node:path"
 import { Bpmn, Dmn, Form } from "@bpmnkit/core"
-import { Engine, runScenario } from "@bpmnkit/engine"
 import type { ProcessScenario } from "@bpmnkit/engine"
 import { lintBpmn } from "../commands/lint.js"
 import { type ModelKind, TESTS_SUFFIX } from "./project.js"
@@ -53,8 +52,9 @@ async function runScenarios(
 ): Promise<ScenarioOutcome[]> {
 	const decisions = await decisionsBeside(bpmnFile)
 	const outcomes: ScenarioOutcome[] = []
+	const { Engine, runScenario } = await import("@bpmnkit/engine")
 	for (const scenario of scenarios) {
-		let result: Awaited<ReturnType<typeof runScenario>>
+		let result: Awaited<ReturnType<typeof import("@bpmnkit/engine").runScenario>>
 		if (engine === "wasm") {
 			// Loaded on demand: the WASM engine is an optional dependency, and the
 			// default engine should not pay for initialising it.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { flagAll, parseArgs, redactFlagsForAudit } from "./args.js"
+import { flagAll, insertSingleCommand, parseArgs, redactFlagsForAudit } from "./args.js"
 
 describe("parseArgs", () => {
 	it("parses positional arguments", () => {
@@ -99,5 +99,19 @@ describe("parseArgs", () => {
 		expect(audit).not.toContain("zzz")
 		expect(audit).not.toContain("x.test")
 		expect(redactFlagsForAudit(flags).limit).toBe(5)
+	})
+})
+
+describe("insertSingleCommand", () => {
+	it("routes `deploy x.bpmn` to the deploy command", () => {
+		expect(insertSingleCommand(["deploy", "x.bpmn"])).toEqual(["deploy", "deploy", "x.bpmn"])
+	})
+	it("leaves `deploy deploy x.bpmn` and other groups alone", () => {
+		expect(insertSingleCommand(["deploy", "deploy", "x.bpmn"])).toEqual([
+			"deploy",
+			"deploy",
+			"x.bpmn",
+		])
+		expect(insertSingleCommand(["process-instance", "get"])).toEqual(["process-instance", "get"])
 	})
 })

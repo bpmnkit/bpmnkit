@@ -23,6 +23,8 @@ export class HttpClient {
 	#cache: Cache | null
 	#logger: Logger
 	#emitter: TypedEventEmitter<ClientEventMap>
+	/** Retry-After (ms) per thrown error, read from the response header. */
+	#retryAfter = new WeakMap<object, number>()
 
 	constructor(config: CamundaClientConfig, emitter: TypedEventEmitter<ClientEventMap>) {
 		this.#config = config
@@ -69,7 +71,7 @@ export class HttpClient {
 		return withRetry(
 			() => this.#executeRequest<T>(url, options),
 			this.#config.retry,
-			(err) => this.#shouldRetry(err),
+			(err) => this.#shouldRetry(err, options.method),
 			(ctx) => {
 				this.#logger.warn("Retrying request", { url, ...ctx })
 				this.#emitter.emit("retry", {
@@ -186,7 +188,9 @@ export class HttpClient {
 			} catch {
 				errorBody = await response.text().catch(() => null)
 			}
-			const err = buildHttpError(response.status, errorBody, url)
+			const err = buildHttpError(response.status, errorBody, url, options.method)
+			const wait = parseRetryAfter(response.headers.get("retry-after"))
+			if (wait !== undefined) this.#retryAfter.set(err, wait)
 			this.#logger.error("API error", { url, status: response.status, body: errorBody })
 			this.#emitter.emit("error", { method: options.method, url, error: err })
 			throw err
@@ -240,18 +244,30 @@ export class HttpClient {
 		return `${options.method}:${this.#buildUrl(options)}:${JSON.stringify(options.body ?? null)}`
 	}
 
-	#shouldRetry(err: unknown): { retry: boolean; reason: string; statusCode?: number } {
+	#shouldRetry(
+		err: unknown,
+		method: string,
+	): { retry: boolean; reason: string; statusCode?: number; delayMs?: number } {
+		// A POST/PATCH that may have reached the server must not be replayed (duplicate side effects).
+		// Safe: the connection was refused before anything was sent, or the server said "try again"
+		// (429, or 503 with Retry-After).
+		const idempotent = !/^(POST|PATCH)$/i.test(method)
 		if (err instanceof CamundaTimeoutError) {
-			return { retry: true, reason: "timeout" }
+			return { retry: idempotent, reason: "timeout" }
 		}
 		if (err instanceof CamundaNetworkError) {
-			return { retry: true, reason: "network error" }
+			const code = err.cause as { cause?: { code?: string }; code?: string } | undefined
+			const refused = (code?.cause?.code ?? code?.code) === "ECONNREFUSED"
+			return { retry: idempotent || refused, reason: "network error" }
 		}
 		if (err instanceof CamundaHttpError) {
+			const delayMs = this.#retryAfter.get(err)
+			const asked = err.status === 429 || (err.status === 503 && delayMs !== undefined)
 			return {
-				retry: true,
+				retry: idempotent || asked,
 				reason: `HTTP ${err.status}`,
 				statusCode: err.status,
+				delayMs,
 			}
 		}
 		return { retry: false, reason: "unknown error" }
@@ -261,4 +277,13 @@ export class HttpClient {
 	get cache(): Cache | null {
 		return this.#cache
 	}
+}
+
+/** Retry-After is delta-seconds or an HTTP date. */
+function parseRetryAfter(value: string | null): number | undefined {
+	if (value === null) return undefined
+	const secs = Number(value)
+	if (Number.isFinite(secs) && secs >= 0) return secs * 1000
+	const at = Date.parse(value)
+	return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now())
 }
