@@ -5,4 +5,9 @@
 set -euo pipefail
 bash "$(dirname "$0")/install-wasm-pack.sh"
 export PATH="$HOME/.cargo/bin:$PATH"
+# Each wasm-pack build runs `rustup target add` when it finds no wasm32 std for its toolchain.
+# Run in parallel, two of them install the same component at once and one fails ("detected
+# conflict"). Building them one at a time first lets the second find the first's install; the
+# test run below then hits turbo's cache for these tasks.
+pnpm turbo run build:wasm --concurrency=1
 exec pnpm turbo run test "$@"

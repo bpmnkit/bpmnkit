@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-15 — mainfix #379: wasm builds race on the wasm32 target
+
+- bosun's test gate ran the `compile-wasm` and `reebe-wasm` wasm-pack builds in parallel; each runs `rustup target add wasm32-unknown-unknown` when its toolchain lacks the target, and two installs of one component at once fail ("detected conflict"). `scripts/bosun-test-gate.sh` now builds `build:wasm` with `--concurrency=1` before the tests (from #382). Closes #379, #380, #381.
+
 ## 2026-12-15 — keelstack 0.28.0, bosun policy unattended
 
 - bosun 0.27.0 -> 0.28.0 (`.bosun/version`, setup script); splice, hoist, berth 0.26.1 -> 0.28.0 (`bosun pin --latest`, sha512 checked against npm `dist.integrity`).
