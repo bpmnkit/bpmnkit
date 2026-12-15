@@ -8,7 +8,7 @@ name: main-health
 # the pin lacks the command); it never checks out PR code.
 on:
   workflow_run:
-    workflows: [bosun, ci]
+    workflows: [bosun, CI]
     types: [completed]
     branches: [main]
   # Weekly, not nightly: every push to main already runs the gates on all of main (CI minutes).

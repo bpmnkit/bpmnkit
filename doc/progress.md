@@ -4,7 +4,7 @@
 
 - bosun 0.27.0 -> 0.28.0 (`.bosun/version`, setup script); splice, hoist, berth 0.26.1 -> 0.28.0 (`bosun pin --latest`, sha512 checked against npm `dist.integrity`).
 - `[approvals] policy = "unattended"` (D-033, new in 0.28): no approval signatures; hard stops still need the owner's own approval.
-- 0.28 templates: `main-health.yml` judges main on both `bosun` and `ci` workflows; R-gov also covers `**/system.toml`.
+- 0.28 templates: `main-health.yml` judges main on both `bosun` and `CI` workflows (trigger uses the exact name `CI`); R-gov also covers `**/system.toml`.
 
 ## 2026-12-13 — landkit: PR #383 review fixes (round 12, decoded credentials, one sink)
 
