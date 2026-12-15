@@ -1,5 +1,7 @@
 # @crates/bpmnkit-connector-runtime
 
+## 0.10.0
+
 ## 0.9.1
 
 ## 0.9.0

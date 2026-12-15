@@ -334,7 +334,7 @@ checksum = "f781dba93de3a5ef6dc5b17c9958b208f6f3f021623b360fb605ea51ce443f10"
 
 [[package]]
 name = "bpmnkit"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-ascii",
  "bpmnkit-bpmn",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-ascii"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-dmn",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-bpmn"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-feel",
  "bpmnkit-spec",
@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-build-agent"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "axum",
  "reqwest 0.12.28",
@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-builder"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-compat",
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-c8-types"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-cli"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "assert_cmd",
  "axoupdater",
@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-codegen"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-feel",
@@ -465,7 +465,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-codegen-wasm"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-codegen",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-compat"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-feel",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-conformance"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-ascii",
  "bpmnkit-bpmn",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-connector-runtime"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "axum",
  "bpmnkit-feel",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-connectors"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-compat",
@@ -542,7 +542,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-diff"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-render",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-dmn"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-feel",
  "bpmnkit-spec",
@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-feel"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-spec",
  "chrono",
@@ -579,7 +579,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-form"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-spec",
  "indexmap",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-fuzz"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-conformance",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-gateway"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "axum",
  "bpmnkit-c8-types",
@@ -623,7 +623,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-jobspec"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-feel",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-layout"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-dmn",
@@ -646,7 +646,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-lint"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-compat",
@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-process-rt"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "axum",
  "bpmnkit-c8-types",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-profiles"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-render"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-dmn",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-runner"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "axum",
  "reqwest 0.12.28",
@@ -707,14 +707,14 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-spec"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "bpmnkit-text"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "bpmnkit-compat",
@@ -730,14 +730,14 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-viewer"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "bpmnkit-worker"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "prost",
  "reqwest 0.12.28",
@@ -753,7 +753,7 @@ dependencies = [
 
 [[package]]
 name = "bpmnkit-xml"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "indexmap",
  "quick-xml",
