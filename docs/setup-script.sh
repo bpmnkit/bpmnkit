@@ -10,20 +10,20 @@ if [ -f scripts/proxy-ca.sh ]; then bash scripts/proxy-ca.sh install || echo "se
 # Pinned tool versions; the bosun channel moves them with its own versions (a reviewed PR).
 NODE_MAJOR=24
 PNPM_VERSION=12.15.0
-SPLICE_VERSION=0.26.1
+SPLICE_VERSION=0.28.0
 # npm's dist.integrity (sha512) of each tool's launcher and linux binary packages, from
 # `npm view @keelstackhq/<package>@<version> dist.integrity`; move them with the version.
-SPLICE_SHA512=LocLZuFPRIm0UyMxT2naV7aVGnEIR96m+JpZ+loxpBlyfh3qiRlAqemN3jMaxFPgqryYzxhJZ6Trw+e//i3Siw==
-SPLICE_LINUX_X64_SHA512=ZXNE18VKT6+qKd6ec+YGDgVw3bflOo73AEOe0/UZBvc+p6SeIvDJxV8DHFGOH3B3kOzLTrT7oNqmH0BmoyNveQ==
-SPLICE_LINUX_ARM64_SHA512=vz132OHt4lBG7zGa+HWoNgiQnIFHnaCEHyEJsEmlZtQeFB20d88RirkSi0Kv3/lgAlDpJEBtiwyCY3YXGDvuvA==
-HOIST_VERSION=0.26.1
-HOIST_SHA512=AMoIDUw7q1R/1vTLo1lgAjahhlWxCT4n8OvJEfhQ+E4R/PDPptu/UxPmuN1bJiH7cgkQnfmbTpsMy2NEKCIfgQ==
-HOIST_LINUX_X64_SHA512=DWi8cQAmzXSUVGDHUBc+WzO9NbEov1+7uGaIcqcUkYaD2/rHOUeofF59XcRNYNr+oDGUmgt+9hABl0v9FyurYw==
-HOIST_LINUX_ARM64_SHA512=APplUgpBoi2OLfsHoVqqKsGlEYBVTyaNpLTwRbZKlIJjw76P0hKOwnHektNSiJ/Z+S1A1cDaBnqWlpRo2osthw==
-BERTH_VERSION=0.26.1
-BERTH_SHA512=DsidZRfB9Dw+lBa5ezUYHLsWX+Tvz3rA9WNA73mo0DeBtKFov4XMqg8Yg+87vKhDXwoLBLUKbrqaRH5IXbsBPA==
-BERTH_LINUX_X64_SHA512=INPgxGaH5wpRpfomCdw/38Uu28eDvDon487jhEYIQMMpbeF3pe9yekE9/2m3Vtucbr2gJgiPNh2vbnGdZxMykQ==
-BERTH_LINUX_ARM64_SHA512=6d9YFLFPzVbuDQ+WITL4P2oC8RdHUEq2bVns+wEPjQ/uPwXuzrAOJQEO2S9WFHEaSVIMhjp8RECBt8g5J3AEbw==
+SPLICE_SHA512=Bef+nQdeXC+0L4E1hisV9aNs1oCMHDNjPMTMv1OJSbhHwgHKO5wcFUwwl/nQ1zHn1m3o9SaGipJ8Zev7Xt3zyQ==
+SPLICE_LINUX_X64_SHA512=9BilEAYixRy4BLtzRYFDdv/oy3QUUt+Pov2USFmmbcf3Ou1xhnXBaNyX49yAvYYZGkM7QMa3b21cN6pq7TEYiA==
+SPLICE_LINUX_ARM64_SHA512=tWTK2hpssjLXxDifXRqSNgRe+GeqY1tHZJ6DZEjhycSY3gq90wsGKBU5n6bihSNc7dcH674Q6HBhhFL2Roaj1w==
+HOIST_VERSION=0.28.0
+HOIST_SHA512=V6SYwdSMaE/D8z4HypI4SiruLD6oncg2SbRkoTzBAYuxEy+d3hqDKIaHWDyguVDO1HuTNo6mqVOf0LvUs18czQ==
+HOIST_LINUX_X64_SHA512=m8AW0APF05+Q7IddsIH8QV7WM9YEd6G1zkgUWcuOlgiJe4BzHpsqJ3EKMKEbBstINsYHwEuea26CQE+4tiX6Qg==
+HOIST_LINUX_ARM64_SHA512=owd+UZrZYg1sibAB86bxax3XYhDV6rZCiu4r0EWvab5dN9k8rk/lMDbWC0vvyrFq77x5SY78rwUCa5jkWnpGVA==
+BERTH_VERSION=0.28.0
+BERTH_SHA512=5ZuNBj3lC5uLzVnqB0NumHPVX2JyP8aP3/rmS2FtZj7e4eHzRQyIs9K5dH/4ISZbC8Dx2cuvURjtFjI9PbtFTg==
+BERTH_LINUX_X64_SHA512=LonnMirQjPm9JtxW6u830WONL0QXjASThwbnay/JVs2QYlbAYoJbjaLryp0RhHwrRiWdKhm9M+NqQrMhea6RUQ==
+BERTH_LINUX_ARM64_SHA512=MqNh6QhZqRgByr0UfpbPVKi1FD7glBlHo8L7/t29xO5RYwzqvkLx3JQ69xHaO8pshc6sW1kKiMJ+IctbcZO0KA==
 # cargo-deny's prebuilt binary as npm packages (@keelstackhq/cargo-deny, its launcher, and
 # cargo-deny-linux-<arch>), pinned like the tools above. Empty until their first publish: then the
 # Rust step installs the checksummed release binary below instead.
@@ -52,7 +52,7 @@ KEELSTACK_MARKETPLACE_REF=main
 SUPERPOWERS_SHA=22f0b463e7a5e579904dd6211a520321035526f7
 CAVEMAN_SHA=a9cc1f7b82598852e8c6b8e599dde6ac2491b26e
 # The bosun release this repo pins in .bosun/version.
-BOSUN_VERSION=0.27.0
+BOSUN_VERSION=0.28.0
 # Stacks of this checkout: Rust steps run only with a Cargo.toml or a toolchain file, pnpm only
 # with a pnpm-lock.yaml, a pnpm-workspace.yaml or a package.json `packageManager` of pnpm.
 HAS_RUST=""
