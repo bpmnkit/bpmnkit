@@ -99,7 +99,7 @@ CREATE TABLE ai_budget (           -- one row per UTC day
 
 - **Cache by `content_hash`** — identical diagrams (re-drops, forwarded links) never re-spend neurons.
 - **Daily guard**: before calling the model, check `ai_budget.spent < AI_DAILY_BUDGET` (wrangler var, default ~8,000 neurons — leave headroom). Over budget → `429 { retryAt }`, panel says "AI reviews are busy today" and shows deterministic findings only.
-- **Rate limit**: 3 uncached AI reviews per IP-hash per hour (reuses the report-flow salted-hash approach).
+- **Rate limit**: 3 uncached AI reviews per IP-hash per hour (reuses the report-flow salted-hash approach). Past it, the panel shows deterministic findings only.
 
 ### 2.6 API & config
 
@@ -107,7 +107,7 @@ CREATE TABLE ai_budget (           -- one row per UTC day
 |---|---|---|
 | `/drop/api/ai-review/:shareId/:filename` | POST | Gate first: feature off (`AI_PASSCODE` unset) → `404`. Missing/wrong `X-Drop-AI-Code` → `401` (counted, §2.4.5); too many failures → `429`. Then: cache hit → `200` review. Miss → deterministic pass + `env.AI.run(...)` → validate against schema → store → `200`. Neuron budget exhausted → `429 { retryAt }` with deterministic findings included |
 
-Order of checks MUST be: passcode gate → attempt rate limit → cache lookup → budget guard → model call. (Gate before cache: closed means closed.)
+Order of checks MUST be: attempt rate limit → passcode gate → cache lookup → budget guard (reserved in one statement, settled after the call) → hourly cap → model call. (Gate before cache: closed means closed.)
 
 `wrangler.jsonc`: add `"ai": { "binding": "AI" }` and vars `AI_MODEL` (default `@cf/openai/gpt-oss-120b`), `AI_DAILY_BUDGET`. Secrets: `AI_PASSCODE` (§2.4), alongside the existing `DROP_ADMIN_TOKEN` / `REPORT_IP_SALT`. No new dependencies — `env.AI.run` is a platform binding.
 

@@ -571,16 +571,31 @@ async function previewVersion(entry: VersionEntry): Promise<void> {
 async function restoreVersion(entry: VersionEntry): Promise<void> {
 	const file = data.files[activeIndex]
 	if (!file) return
+	const verified = await challenge("One check before you restore")
+	if (!verified.ok) {
+		// Cancelling is a decision and needs no comment; a challenge that could not
+		// be shown does.
+		if (verified.reason === "unavailable") {
+			historyMessage(
+				"Couldn't load the human check. Reload the page, or allow challenges.cloudflare.com.",
+			)
+		}
+		return
+	}
 	const res = await fetch(
 		`/drop/${data.shareId}/restore/${encodeURIComponent(file.filename)}/${entry.seq}`,
-		{ method: "POST" },
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(verified.token ? { token: verified.token } : {}),
+		},
 	)
 	if (!res.ok) {
 		const body = (await res.json().catch(() => null)) as { error?: string } | null
 		historyMessage(body?.error ?? "That version could not be restored.")
 		return
 	}
-	// Restoring appends rather than rewinds, so the timeline is longer afterwards.
+	// The document, and possibly the timeline, changed under the page.
 	location.reload()
 }
 

@@ -56,12 +56,43 @@ export async function getBudgetSpent(db: D1Database, day: string): Promise<numbe
 	return row?.spent ?? 0
 }
 
-export async function addBudget(db: D1Database, day: string, neurons: number): Promise<void> {
-	await db
+/**
+ * Reserves `neurons` of the day's budget, unless it is already spent.
+ *
+ * One statement, so parallel requests cannot all pass on the same reading. The
+ * reservation is the most the call may cost; {@link settleBudget} corrects it
+ * afterwards. A call that never gets that far stays charged at its reservation.
+ *
+ * @returns Whether the call may go ahead.
+ */
+export async function reserveBudget(
+	db: D1Database,
+	day: string,
+	neurons: number,
+	budget: number,
+): Promise<boolean> {
+	if (budget <= 0) return false
+	const row = await db
 		.prepare(
-			"INSERT INTO ai_budget (day, spent) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET spent = spent + ?",
+			`INSERT INTO ai_budget (day, spent) VALUES (?, ?)
+			 ON CONFLICT(day) DO UPDATE SET spent = spent + excluded.spent WHERE spent < ?
+			 RETURNING spent`,
 		)
-		.bind(day, neurons, neurons)
+		.bind(day, neurons, budget)
+		.first()
+	return row !== null
+}
+
+/** Replaces a call's reservation with what it turned out to cost. */
+export async function settleBudget(
+	db: D1Database,
+	day: string,
+	reserved: number,
+	neurons: number,
+): Promise<void> {
+	await db
+		.prepare("UPDATE ai_budget SET spent = MAX(0, spent + ?) WHERE day = ?")
+		.bind(neurons - reserved, day)
 		.run()
 }
 
@@ -98,7 +129,7 @@ const MAX_UNLOCK_ATTEMPTS = 5
 /**
  * The closed-beta gate every AI route passes first: the `X-Drop-AI-Code`
  * header against `AI_PASSCODE`, with failed attempts counted per IP-hash and
- * hour.
+ * hour. Past the limit the code is not looked at, right or wrong.
  *
  * @param passcode - `env.AI_PASSCODE`, already known to be set: an unset
  * passcode means the feature is off, which the caller answers with a 404.
@@ -110,8 +141,6 @@ export async function checkAiPasscode(
 	passcode: string,
 	now: number,
 ): Promise<Response | null> {
-	const code = request.headers.get("X-Drop-AI-Code") ?? ""
-	if (timingSafeEqual(code, passcode)) return null
 	const ipHash = env.REPORT_IP_SALT
 		? await hashIp(clientIp(request), env.REPORT_IP_SALT)
 		: clientIp(request)
@@ -119,11 +148,47 @@ export async function checkAiPasscode(
 	if ((await countFailedUnlocks(env.DB, ipHash, hour)) >= MAX_UNLOCK_ATTEMPTS) {
 		return json({ error: "too many attempts — try again later" }, { status: 429 })
 	}
+	const code = request.headers.get("X-Drop-AI-Code") ?? ""
+	if (timingSafeEqual(code, passcode)) return null
 	await recordFailedUnlock(env.DB, ipHash, hour)
 	return json({ error: "invalid access code" }, { status: 401 })
 }
 
-// ── Generation rate limit ────────────────────────────────────────────────────
+// ── Model call rate limits ───────────────────────────────────────────────────
+
+/**
+ * Counts one call under `prefix` for the caller, unless they are already at
+ * `max` this hour. One statement, so parallel requests cannot pass together.
+ *
+ * @returns Whether the call may go ahead.
+ */
+async function takeCall(
+	request: Request,
+	env: Env,
+	now: number,
+	prefix: string,
+	max: number,
+): Promise<boolean> {
+	const ipHash = env.REPORT_IP_SALT
+		? await hashIp(clientIp(request), env.REPORT_IP_SALT)
+		: clientIp(request)
+	const row = await env.DB.prepare(
+		`INSERT INTO ai_generate_calls (ip_hash, hour, count) VALUES (?, ?, 1)
+		 ON CONFLICT(ip_hash, hour) DO UPDATE SET count = count + 1 WHERE count < ?
+		 RETURNING count`,
+	)
+		.bind(`${prefix}${ipHash}`, Math.floor(now / 3_600_000), max)
+		.first()
+	return row !== null
+}
+
+/** Uncached AI reviews allowed per IP per hour (doc/drop-v2-spec.md §2.5). */
+export const MAX_REVIEWS_PER_HOUR = 3
+
+/** Counts one uncached review for the caller; false when they have had their share this hour. */
+export function takeReviewCall(request: Request, env: Env, now: number): Promise<boolean> {
+	return takeCall(request, env, now, "review:", MAX_REVIEWS_PER_HOUR)
+}
 
 /**
  * Model calls allowed per IP per hour for describe-to-diagram. A draft and a
@@ -143,27 +208,11 @@ export async function takeGenerateCall(
 	env: Env,
 	now: number,
 ): Promise<Response | null> {
-	const ipHash = env.REPORT_IP_SALT
-		? await hashIp(clientIp(request), env.REPORT_IP_SALT)
-		: clientIp(request)
-	const hour = Math.floor(now / 3_600_000)
-	const row = await env.DB.prepare(
-		"SELECT count FROM ai_generate_calls WHERE ip_hash = ? AND hour = ?",
+	if (await takeCall(request, env, now, "", MAX_GENERATIONS_PER_HOUR)) return null
+	return json(
+		{ error: "That's a lot of drafts for one hour. Please try again later." },
+		{ status: 429 },
 	)
-		.bind(ipHash, hour)
-		.first<{ count: number }>()
-	if ((row?.count ?? 0) >= MAX_GENERATIONS_PER_HOUR) {
-		return json(
-			{ error: "That's a lot of drafts for one hour. Please try again later." },
-			{ status: 429 },
-		)
-	}
-	await env.DB.prepare(
-		"INSERT INTO ai_generate_calls (ip_hash, hour, count) VALUES (?, ?, 1) ON CONFLICT(ip_hash, hour) DO UPDATE SET count = count + 1",
-	)
-		.bind(ipHash, hour)
-		.run()
-	return null
 }
 
 // ── Generation cache ─────────────────────────────────────────────────────────
@@ -244,40 +293,69 @@ function coerceSuggestion(x: unknown): Suggestion | null {
 	return s
 }
 
-/** Run the model and return a validated narrative plus an estimated neuron cost. */
-export async function runLlmReview(
-	ai: AiLike,
-	model: string,
-	compactJson: string,
-	deterministic: Suggestion[],
-): Promise<{ summary: string; suggestions: Suggestion[]; neurons: number }> {
+/** The review's user prompt: the diagram, and what the deterministic pass already found. */
+export function reviewPrompt(compactJson: string, deterministic: Suggestion[]): string {
 	const findingsText =
 		deterministic.length > 0
 			? deterministic.map((f) => `- [${f.severity}] ${f.title}`).join("\n")
 			: "(none)"
-	const userPrompt = `Compact diagram JSON:\n${compactJson}\n\nAutomated findings already detected:\n${findingsText}`
+	return `Compact diagram JSON:\n${compactJson}\n\nAutomated findings already detected:\n${findingsText}`
+}
 
-	const result = await ai.run(model, {
-		messages: [
-			{ role: "system", content: SYSTEM_PROMPT },
-			{ role: "user", content: userPrompt },
-		],
-		response_format: { type: "json_schema", json_schema: RESPONSE_SCHEMA },
-	})
+/** Far more than a summary and five suggestions take: what a review reserves for its answer. */
+const RESERVED_REVIEW_CHARS = 16_000
 
-	const raw =
-		typeof result.response === "string"
-			? (JSON.parse(result.response) as Record<string, unknown>)
-			: ((result.response ?? {}) as Record<string, unknown>)
+/** What to reserve of the budget for a review of this prompt. */
+export function reviewReservation(userPrompt: string): number {
+	return estimateNeurons(SYSTEM_PROMPT.length + userPrompt.length, RESERVED_REVIEW_CHARS)
+}
 
+/**
+ * Run the model and return a validated narrative plus an estimated neuron cost.
+ *
+ * Does not throw: a call that failed, or whose answer cannot be read, has no
+ * `review` but still a cost.
+ */
+export async function runLlmReview(
+	ai: AiLike,
+	model: string,
+	userPrompt: string,
+): Promise<{
+	review: { summary: string; suggestions: Suggestion[] } | null
+	neurons: number
+}> {
+	const promptChars = SYSTEM_PROMPT.length + userPrompt.length
+	let answer: unknown
+	try {
+		const result = await ai.run(model, {
+			messages: [
+				{ role: "system", content: SYSTEM_PROMPT },
+				{ role: "user", content: userPrompt },
+			],
+			response_format: { type: "json_schema", json_schema: RESPONSE_SCHEMA },
+		})
+		answer = result.response ?? {}
+	} catch {
+		return { review: null, neurons: estimateNeurons(promptChars, 0) }
+	}
+
+	const text = typeof answer === "string" ? answer : JSON.stringify(answer)
+	const neurons = estimateNeurons(promptChars, text.length)
+	try {
+		return { review: readReview(JSON.parse(text) as Record<string, unknown>), neurons }
+	} catch {
+		return { review: null, neurons }
+	}
+}
+
+function readReview(raw: Record<string, unknown>): {
+	summary: string
+	suggestions: Suggestion[]
+} {
 	const summary = typeof raw.summary === "string" ? raw.summary.slice(0, 800) : ""
 	const suggestions = (Array.isArray(raw.suggestions) ? raw.suggestions : [])
 		.map(coerceSuggestion)
 		.filter((s): s is Suggestion => s !== null)
 		.slice(0, 5)
-	const neurons = estimateNeurons(
-		SYSTEM_PROMPT.length + userPrompt.length,
-		JSON.stringify(raw).length,
-	)
-	return { summary, suggestions, neurons }
+	return { summary, suggestions }
 }

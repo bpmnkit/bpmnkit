@@ -38,6 +38,15 @@ describe("recordViews", () => {
 		expect(row?.expires_at).toBe(9_000_000)
 	})
 
+	it("keeps a pinned drop pinned", async () => {
+		const pinned = seedFile(db, { shareId: "pinned", fileId: "file9", expiresAt: null })
+		await recordViews(db, pinned.shareId, 2, 2_000_000, 9_000_000)
+		const row = await db
+			.prepare("SELECT view_count, expires_at FROM drops WHERE id = 'pinned'")
+			.first()
+		expect(row).toEqual({ view_count: 2, expires_at: null })
+	})
+
 	it("writes nothing for an empty window", async () => {
 		const before = await drop()
 		await recordViews(db, file.shareId, 0, 2_000_000, 9_000_000)

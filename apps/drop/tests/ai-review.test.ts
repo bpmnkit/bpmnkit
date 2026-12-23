@@ -1,58 +1,20 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Env } from "../src/env.js"
-import type { AiLike } from "../src/lib/ai.js"
+import {
+	type AiLike,
+	MAX_GENERATIONS_PER_HOUR,
+	MAX_REVIEWS_PER_HOUR,
+	getBudgetSpent,
+	takeGenerateCall,
+} from "../src/lib/ai.js"
 import type { ReviewResult } from "../src/lib/review.js"
 import { handleAiReview } from "../src/routes/ai-review.js"
 import { DEMO_SHARE_ID } from "../src/shared/constants.js"
+import { migratedDb, seedFile } from "./d1.js"
+import { SIMPLE_BPMN } from "./fixtures.js"
 
 const NOW = 1_752_000_000_000
 const DEMO_FILE = "loan-approval.bpmn"
-
-/**
- * Focused in-memory D1 stand-in: recognizes the exact ai_* statements the
- * handler issues (by table name) and keeps their rows in maps.
- */
-function fakeDb() {
-	const reviews = new Map<string, { model: string; review: string }>()
-	const budget = new Map<string, number>()
-	const attempts = new Map<string, number>()
-	const stmt = (sql: string) => {
-		let args: unknown[] = []
-		const api = {
-			bind(...a: unknown[]) {
-				args = a
-				return api
-			},
-			async first<T>(): Promise<T | null> {
-				if (sql.includes("FROM ai_reviews"))
-					return (reviews.get(args[0] as string) ?? null) as T | null
-				if (sql.includes("FROM ai_budget")) {
-					const day = args[0] as string
-					return budget.has(day) ? ({ spent: budget.get(day) } as T) : null
-				}
-				if (sql.includes("FROM ai_unlock_attempts")) {
-					const key = `${args[0]}:${args[1]}`
-					return attempts.has(key) ? ({ count: attempts.get(key) } as T) : null
-				}
-				return null
-			},
-			async run() {
-				if (sql.includes("INTO ai_reviews")) {
-					reviews.set(args[0] as string, { model: args[1] as string, review: args[2] as string })
-				} else if (sql.includes("INTO ai_budget")) {
-					const day = args[0] as string
-					budget.set(day, (budget.get(day) ?? 0) + (args[1] as number))
-				} else if (sql.includes("INTO ai_unlock_attempts")) {
-					const key = `${args[0]}:${args[1]}`
-					attempts.set(key, (attempts.get(key) ?? 0) + 1)
-				}
-				return { meta: {} }
-			},
-		}
-		return api
-	}
-	return { prepare: (sql: string) => stmt(sql) } as unknown as D1Database
-}
 
 function makeAi(): AiLike & { calls: number } {
 	return {
@@ -81,7 +43,7 @@ function makeEnv(over: Partial<Env>, ai: AiLike): Env {
 		AI: ai,
 		AI_MODEL: "test-model",
 		AI_DAILY_BUDGET: "8000",
-		DB: fakeDb(),
+		DB: migratedDb(),
 		...over,
 	} as unknown as Env
 }
@@ -115,6 +77,24 @@ describe("handleAiReview gate", () => {
 		expect(blocked.status).toBe(429)
 		expect(ai.calls).toBe(0)
 	})
+
+	it("answers 429 past the limit whatever the code, until the next hour", async () => {
+		const env = makeEnv({ AI_PASSCODE: "sesame" }, ai)
+		for (let i = 0; i < 5; i++) {
+			await handleAiReview(post("nope"), DEMO_SHARE_ID, DEMO_FILE, env, NOW)
+		}
+		const right = await handleAiReview(post("sesame"), DEMO_SHARE_ID, DEMO_FILE, env, NOW)
+		expect(right.status).toBe(429)
+		expect(ai.calls).toBe(0)
+		const later = await handleAiReview(
+			post("sesame"),
+			DEMO_SHARE_ID,
+			DEMO_FILE,
+			env,
+			NOW + 3_600_000,
+		)
+		expect(later.status).toBe(200)
+	})
 })
 
 describe("handleAiReview happy path", () => {
@@ -145,5 +125,95 @@ describe("handleAiReview happy path", () => {
 		expect(r.model).toBeNull()
 		expect(r.note).toBeTruthy()
 		expect(r.deterministic.length).toBeGreaterThan(0)
+	})
+})
+
+describe("handleAiReview spending", () => {
+	const DAY = new Date(NOW).toISOString().slice(0, 10)
+
+	/** `n` drops with different content, so no review is served from the cache. */
+	function seedDrops(env: Env, n: number): string[] {
+		return Array.from({ length: n }, (_, i) => {
+			const shareId = `share${i}`
+			seedFile(env.DB, { shareId, fileId: `file${i}`, hash: `hash${i}`, body: SIMPLE_BPMN })
+			return shareId
+		})
+	}
+
+	const review = async (env: Env, shareId: string, ip: string) => {
+		const request = new Request("http://drop/x", {
+			method: "POST",
+			headers: { "X-Drop-AI-Code": "sesame", "CF-Connecting-IP": ip },
+		})
+		const res = await handleAiReview(request, shareId, "order.bpmn", env, NOW)
+		return (await res.json()) as ReviewResult
+	}
+
+	it("allows each address a few uncached reviews an hour, then automated checks only", async () => {
+		const env = makeEnv({ AI_PASSCODE: "sesame" }, ai)
+		const ids = seedDrops(env, 8)
+		const results = await Promise.all(ids.map((id) => review(env, id, "198.51.100.7")))
+		expect(ai.calls).toBe(MAX_REVIEWS_PER_HOUR)
+		const refused = results.filter((r) => r.model === null)
+		expect(refused).toHaveLength(8 - MAX_REVIEWS_PER_HOUR)
+		for (const r of refused) expect(r.note).toContain("this hour")
+
+		// A cached review is still served, and another address is not affected.
+		const served = ids[results.findIndex((r) => r.model !== null)] as string
+		expect((await review(env, served, "198.51.100.7")).cached).toBe(true)
+		const open = ids[results.findIndex((r) => r.model === null)] as string
+		expect((await review(env, open, "203.0.113.9")).model).toBe("test-model")
+	})
+
+	it("reserves the budget before the call, so parallel reviews cannot overrun it", async () => {
+		const env = makeEnv({ AI_PASSCODE: "sesame" }, ai)
+		const ids = seedDrops(env, 12)
+		await env.DB.prepare("INSERT INTO ai_budget (day, spent) VALUES (?, 7999)").bind(DAY).run()
+		await Promise.all(ids.map((id, i) => review(env, id, `198.51.100.${i}`)))
+		expect(ai.calls).toBe(1)
+	})
+
+	it("settles to an estimate of what the call used", async () => {
+		const env = makeEnv({ AI_PASSCODE: "sesame" }, ai)
+		const [id] = seedDrops(env, 1)
+		let during = 0
+		const run = ai.run.bind(ai)
+		ai.run = async (model, inputs) => {
+			during = await getBudgetSpent(env.DB, DAY)
+			return run(model, inputs)
+		}
+		await review(env, id as string, "198.51.100.7")
+		const after = await getBudgetSpent(env.DB, DAY)
+		expect(after).toBeGreaterThan(0)
+		expect(during).toBeGreaterThan(after)
+	})
+
+	it.each([
+		["an unparseable answer", async () => ({ response: "not json" })],
+		[
+			"a failed call",
+			async () => {
+				throw new Error("capacity")
+			},
+		],
+	])("charges %s", async (_name, run) => {
+		const env = makeEnv({ AI_PASSCODE: "sesame" }, { run })
+		const [id] = seedDrops(env, 1)
+		const result = await review(env, id as string, "198.51.100.7")
+		expect(result.model).toBeNull()
+		expect(result.note).toContain("unavailable")
+		expect(await getBudgetSpent(env.DB, DAY)).toBeGreaterThan(0)
+	})
+})
+
+describe("takeGenerateCall", () => {
+	it("lets no more than the hourly allowance through, however many ask at once", async () => {
+		const env = makeEnv({}, ai)
+		const answers = await Promise.all(
+			Array.from({ length: MAX_GENERATIONS_PER_HOUR + 20 }, () =>
+				takeGenerateCall(post(), env, NOW),
+			),
+		)
+		expect(answers.filter((a) => a === null)).toHaveLength(MAX_GENERATIONS_PER_HOUR)
 	})
 })
