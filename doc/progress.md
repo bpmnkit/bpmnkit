@@ -1,5 +1,14 @@
 # Progress
 
+## 2026-12-23 — hardening: Rust crates, reebe, proxy-rs, desktop
+
+- crates: XML nests at most 128 levels, FEEL 256 (1,000 chained operators, 64 MiB strings, `for`/`some`/`every` steps counted as in TS), DMN requirement chains 256; unterminated FEEL literals no longer panic; process text, layout, lint and distinct values take near-linear time; sub-processes with a repeated id are laid out.
+- crates: DI colours follow `isPlainColor`; ascii drops terminal control characters as TS does; generated Rust and Java keep document text in comments and strings; inlined calls bounded; connector runtime limits chunked responses, timeouts and what a redirect carries; build agent checks the token before the body.
+- reebe: gRPC asks for the same credentials as REST; a config file that does not parse stops the start (behaviour change); extreme durations, deep variables and long call chains no longer end the engine, and a panic in one record is contained; multi-instance bodies run at most 100,000 instances (incident above).
+- proxy-rs: Copilot sees only the diagram tools and none of the user's MCP servers, Gemini starts none; script runs have time and memory limits; CLIs end when the client leaves; private run directories.
+- desktop: content security policy; the AI server stops with the app. Patch releases in the proxy-rs, desktop and wasm lockfiles.
+- core: a `lane` or `msg` line written before its nodes finds them again.
+
 ## 2026-12-23 — limits for call depth, loop instances and generated flows
 
 - engine: `EngineOptions.maxCallDepth` (1,000) and `maxLoopInstances` (100,000); past them the instance fails. FEEL: loop values without a combination count towards *bindings* × 1,000,000; exponents past ±13,000 print short. Process text: at most 10,000 flows led past boundary events.
