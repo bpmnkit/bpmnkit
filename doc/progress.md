@@ -1,5 +1,15 @@
 # Progress
 
+## 2026-12-23 — hardening: second pass
+
+- FEEL (TS and Rust): one evaluation does at most 10,000,000 steps (loops, filters, calls together), past it the result is null; TS also bounds value size, nesting (parser 256, evaluation 640) and string length as Rust does. Regex functions fall back to a linear-time matcher (`linear-regex.ts`) for costly patterns. A context with a `type` entry is a temporal value only with its parts.
+- engine: an exception while an element runs fails the instance instead of ending the host process.
+- core: ids stay inside their code span in generated Markdown; linear scans for attributes, nested compact streams, durations and JUEL nesting.
+- plugins: sanitised HTML keeps no `class` and no computed offsets. markdown CLI: output written through a link must stay inside and end in `.svg`, for `.bpmn` input too. vscode: pasted ASCII uses a fence the content cannot close.
+- proxy: `/http-request` keeps custom headers with the origin they were sent to across redirects and logs the origin only; request bodies stop at 16 MiB (413); file watchers stop with their trigger or profile; model-file links must lead to model files; run history is private (0600); `ask` with Copilot and Gemini prompts follow the chat lockdown. CLI `view` checks `Host`.
+- reebe: served definition XML cannot run scripts; OIDC tokens need the configured audience and honour `nbf` (behaviour change); unknown keys in `[auth]` stop the start (behaviour change); cancelling an instance ends the instances it called; Swagger UI pinned with integrity hashes; Compose files name the allowed host.
+- connector runtime (Rust): a redirect to another origin fails the job when the request carries credentials (behaviour change). proxy-rs: rquickjs 0.15.
+
 ## 2026-12-23 — reebe: environment variable names in Compose files and README
 
 - Compose files, `.env.example` and the README set `REEBE_DATABASE_URL` and `REEBE_PORT`, the names the server reads.
