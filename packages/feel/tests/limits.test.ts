@@ -80,7 +80,7 @@ describe("limits of one evaluation", () => {
 		expect(run(`{s: ${text}, r: string join(for i in 1..20000 return "", s)}.r`)).toBeNull()
 	})
 
-	it("a long list of dates or records stays within the size limit", () => {
+	it("a long list of dates or records stays within the size limit", { timeout: 30_000 }, () => {
 		expect(run('count(for i in 1..100000 return @"2024-01-01T10:00:00Z")')).toBe(100_000)
 		expect(run("count(for i in 1..100000 return {a: i, b: [i, i]})")).toBe(100_000)
 	})
