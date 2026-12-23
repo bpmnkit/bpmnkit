@@ -1,9 +1,13 @@
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { FeelNumber } from "../src/decimal.js"
 import { MAX_ITERATIONS, evaluate, evaluateUnaryTests } from "../src/evaluator.js"
 import type { EvalContext } from "../src/evaluator.js"
 import { parseExpression, parseUnaryTests } from "../src/parser.js"
 import { toJs } from "../src/types.js"
+
+// Some tests here run for tens of seconds on a shared runner without ever yielding. A turn of the
+// event loop between tests lets the worker answer vitest, which otherwise gives up after 60 s.
+afterEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 
 /** Evaluates, with FEEL numbers taken out as JS numbers so results compare with plain literals. */
 function eval_(input: string, vars: Record<string, unknown> = {}): unknown {
