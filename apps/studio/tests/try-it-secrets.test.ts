@@ -62,10 +62,36 @@ describe("Try it with secret placeholders", () => {
 		const { fetch } = await run({ url: URL }, {})
 		expect(fetch).toHaveBeenCalledOnce()
 	})
+})
 
-	it("resolves and sends it in a normal run", async () => {
-		const { fetch } = await run({ url: URL, headers: { "x-key": REF } }, {}, false)
-		expect(resolve).toHaveBeenCalledWith("TOKEN")
+describe("a normal in-browser run with secret placeholders", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals()
+		resolve.mockClear()
+	})
+
+	it.each([
+		["GET", "the URL", { url: `${URL}?k=${REF}` }, {}],
+		["GET", "a header", { url: URL, headers: { "x-key": REF } }, {}],
+		["GET", "a connector header", { url: URL }, { "x-key": REF }],
+		["GET", "a bearer token", { url: URL, authentication: { type: "bearer", token: REF } }, {}],
+		["POST", "the URL", { url: `${URL}?k=${REF}` }, {}],
+		["POST", "a header", { url: URL, headers: { "x-key": REF } }, {}],
+		["POST", "the body", { url: URL, body: { nested: [REF] } }, {}],
+	])("simulates a %s with one in %s", async (method, _where, vars, headers) => {
+		const { fetch, result } = await run({ method, ...vars }, headers, false)
+		expect(fetch).not.toHaveBeenCalled()
+		expect(resolve).not.toHaveBeenCalled()
+		expect(result).toMatchObject({
+			kind: "simulated",
+			note: `${method} not sent: a run in the browser does not use secrets`,
+		})
+	})
+
+	it.each(["GET", "POST"])("sends a %s without one", async (method) => {
+		const { fetch, result } = await run({ method, url: URL, body: { a: 1 } }, {}, false)
 		expect(fetch).toHaveBeenCalledOnce()
+		expect(fetch).toHaveBeenCalledWith(URL, expect.objectContaining({ method }))
+		expect(result).toMatchObject({ kind: "rest-ok" })
 	})
 })

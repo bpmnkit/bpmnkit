@@ -10,7 +10,7 @@ import { resolveSecretString } from "@bpmnkit/engine"
 import type { WasmEngine } from "@bpmnkit/reebe-wasm"
 import { proxySecretResolver } from "../stores/secrets.js"
 import { queryClient } from "./queryClient.js"
-import { tryItDecision } from "./try-it.js"
+import { secretsDecision, tryItDecision } from "./try-it.js"
 import type {
 	ElementInstance,
 	Incident,
@@ -108,7 +108,7 @@ export interface JobResult {
 	kind: "simulated" | "rest-ok" | "rest-error"
 	status?: number
 	error?: string
-	/** Why a job was simulated rather than run, e.g. a POST a Try it run does not send. */
+	/** Why a job was simulated rather than run, e.g. a request that uses secrets. */
 	note?: string
 	processInstanceKey: number
 }
@@ -235,17 +235,18 @@ export async function handleHttpJob(
 	const rawUrl = typeof varMap.url === "string" ? varMap.url : undefined
 	const method = typeof varMap.method === "string" ? varMap.method.toUpperCase() : "GET"
 	// Decided on the unresolved values, so a simulated request never fetches a secret.
+	const request = [
+		rawUrl,
+		varMap.headers,
+		varMap.authentication,
+		varMap.queryParameters,
+		varMap.body,
+		job.custom_headers,
+	]
 	const decision = trying
-		? tryItDecision(job.job_type, method, [
-				rawUrl,
-				varMap.headers,
-				varMap.authentication,
-				varMap.queryParameters,
-				varMap.body,
-				job.custom_headers,
-			])
-		: undefined
-	if (decision && !decision.send) {
+		? tryItDecision(job.job_type, method, request)
+		: secretsDecision(method, request, "a run in the browser")
+	if (!decision.send) {
 		try {
 			eng.complete_job(
 				job.key,

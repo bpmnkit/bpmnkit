@@ -1,3 +1,5 @@
+type Decision = { send: true } | { send: false; note: string }
+
 /**
  * What a **Try it** run does with a job: a generated process is tried against
  * the APIs it reads, without acting on any system (`doc/ai-connector-generation-plan.md`
@@ -10,7 +12,7 @@ export function tryItDecision(
 	jobType: string,
 	method: string | undefined,
 	request?: readonly unknown[],
-): { send: true } | { send: false; note: string } {
+): Decision {
 	if (jobType !== "io.camunda:http-json:1") {
 		return { send: false, note: "Try it simulates every connector but GET requests" }
 	}
@@ -18,7 +20,17 @@ export function tryItDecision(
 	if (verb !== "GET") {
 		return { send: false, note: `${verb} not sent: Try it only sends GET requests` }
 	}
-	return JSON.stringify(request ?? []).includes("{{secrets.")
-		? { send: false, note: "GET not sent: Try it does not use secrets" }
+	return secretsDecision(verb, request ?? [], "Try it")
+}
+
+/**
+ * Whether a request in the browser goes out, by the secrets it uses alone. The diagram picks the
+ * host, so a request whose `request` parts hold a `{{secrets.NAME}}` placeholder is simulated:
+ * sending it could hand the user's secrets to whoever wrote the diagram. `run` names the kind of
+ * run in the note.
+ */
+export function secretsDecision(verb: string, request: readonly unknown[], run: string): Decision {
+	return JSON.stringify(request).includes("{{secrets.")
+		? { send: false, note: `${verb} not sent: ${run} does not use secrets` }
 		: { send: true }
 }

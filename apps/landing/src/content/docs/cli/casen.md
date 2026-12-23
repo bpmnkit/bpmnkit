@@ -499,7 +499,8 @@ your browser can send requests to `localhost`, so the proxy checks every request
   commands on yours. `BPMNKIT_WORKERS=false` and `BPMNKIT_TRIGGERS=false` turn them off.
 - **Secrets.** Studio resolves `{{secrets.NAME}}` through the proxy, which serves only the
   environment variables named in `BPMNKIT_SECRETS`, for example
-  `BPMNKIT_SECRETS=STRIPE_TOKEN,SLACK_TOKEN`.
+  `BPMNKIT_SECRETS=STRIPE_TOKEN,SLACK_TOKEN`. A run in the browser does not send a request
+  that uses a secret; it is shown as simulated, since the diagram chooses where it goes.
 
 | CLI | Flags the proxy passes |
 |---|---|
