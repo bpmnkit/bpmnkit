@@ -1,4 +1,4 @@
-import { Bpmn } from "@bpmnkit/core"
+import { Bpmn, Dmn } from "@bpmnkit/core"
 import type { BpmnDefinitions, BpmnFlowElement, BpmnSequenceFlow } from "@bpmnkit/core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Engine } from "../src/engine.js"
@@ -1524,4 +1524,35 @@ describe("inclusive gateway join", () => {
 		expect(count(events, "subEnd")).toBe(1)
 		expect(count(events, "end")).toBe(1)
 	})
+})
+
+describe("an exception while an element runs", () => {
+	const decision = `<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="d" name="d" namespace="n"><decision id="pick"><decisionTable id="tt" hitPolicy="UNIQUE">
+<input id="i"><inputExpression id="ie"><text>x</text></inputExpression></input>
+<output id="o" name="o"/>
+<rule id="r0"><inputEntry id="a0"><text>-</text></inputEntry><outputEntry id="b0"><text>1</text></outputEntry></rule>
+<rule id="r1"><inputEntry id="a1"><text>-</text></inputEntry><outputEntry id="b1"><text>2</text></outputEntry></rule>
+</decisionTable></decision></definitions>`
+	const rule = `<bpmn:businessRuleTask id="rule"><bpmn:extensionElements><zeebe:calledDecision decisionId="pick" resultVariable="r"/></bpmn:extensionElements></bpmn:businessRuleTask>`
+
+	// Vitest reports a rejection nobody handles as an error of the run.
+	it("fails the instance", async () => {
+		const xml = `<bpmn:process id="p" isExecutable="true"><bpmn:startEvent id="start"/>${rule}<bpmn:endEvent id="end"/>${flow("f1", "start", "rule")}${flow("f2", "rule", "end")}</bpmn:process>`
+		const { instance, events } = run(xml, "p", { x: 1 }, (engine) =>
+			engine.deploy({ decisions: [Dmn.parse(decision)] }),
+		)
+		await flush()
+		expect(instance.state).toBe("failed")
+		expect(instance.error).toContain("Hit policy UNIQUE violated")
+		expect(events).toContainEqual(
+			expect.objectContaining({ type: "element:failed", elementId: "rule" }),
+		)
+	})
+})
+
+it("a loop's output element with a long run of spaces is read in linear time", async () => {
+	const xml = `<bpmn:process id="p" isExecutable="true"><bpmn:startEvent id="start"/><bpmn:task id="t"><bpmn:multiInstanceLoopCharacteristics isSequential="true"><bpmn:extensionElements><zeebe:loopCharacteristics inputCollection="=[1, 2]" inputElement="n" outputCollection="out" outputElement="${" ".repeat(200_000)}?"/></bpmn:extensionElements></bpmn:multiInstanceLoopCharacteristics></bpmn:task><bpmn:endEvent id="end"/>${flow("f1", "start", "t")}${flow("f2", "t", "end")}</bpmn:process>`
+	const { instance } = run(xml, "p")
+	await flush()
+	expect(instance.state).not.toBe("active")
 })

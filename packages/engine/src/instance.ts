@@ -324,7 +324,12 @@ export class ProcessInstance {
 			for (const [name, value] of Object.entries(this.variables.getAll(this.rootScopeId))) {
 				this.emit({ type: "variable:set", name, value, scopeId: this.rootScopeId })
 			}
-			this.armEventSubProcesses(ctx)
+			try {
+				this.armEventSubProcesses(ctx)
+			} catch (error) {
+				this.crash(this.processId, error)
+				return
+			}
 			void this.activateAll(
 				starts.map((s) => ({ targetRef: s.id, id: undefined })),
 				ctx,
@@ -700,6 +705,8 @@ export class ProcessInstance {
 				this.syncDepth--
 			}
 			await entered
+		} catch (error) {
+			this.crash(elementId, error)
 		} finally {
 			release()
 		}
@@ -1357,7 +1364,9 @@ export class ProcessInstance {
 			fired = true
 			for (const disarm of disarms) disarm()
 			this.setVariables(vars, ctx.scopeId)
-			void this.complete(token, ctx, [flow], { targetEntry: { kind: "eventTriggered" } })
+			this.complete(token, ctx, [flow], { targetEntry: { kind: "eventTriggered" } }).catch(
+				(error: unknown) => this.crash(el.id, error),
+			)
 		}
 
 		for (const flow of ctx.outgoing.get(el.id) ?? []) {
@@ -1634,7 +1643,7 @@ export class ProcessInstance {
 		// An outputElement that only reads a variable makes that variable local to each iteration.
 		const outputVar =
 			loop.outputElement !== undefined
-				? /^\s*=?\s*([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*\s*$/.exec(loop.outputElement)?.[1]
+				? /^\s*(?:=\s*)?([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*\s*$/.exec(loop.outputElement)?.[1]
 				: undefined
 		const completion = lc.completionCondition?.text.trim() ?? ""
 		const results: unknown[] = items.map(() => null)
@@ -2192,6 +2201,15 @@ export class ProcessInstance {
 		this._state = "failed"
 		this._error = error
 		this.emit({ type: "process:failed", error })
+	}
+
+	/**
+	 * Fail the instance for an exception while an element ran, such as a decision whose result
+	 * has the wrong type. Nobody awaits an activation, so it would end the host process instead.
+	 */
+	private crash(elementId: string, error: unknown): void {
+		if (this._state !== "active") return
+		this.failElement(elementId, error instanceof Error ? error.message : String(error))
 	}
 
 	private failElement(elementId: string, error: string): void {
