@@ -44,6 +44,7 @@ const PROCESS: &str = r#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/B
 
 struct Setup {
     service: GatewayService,
+    pool: reebe_db::DbPool,
     backend: SqlxBackend,
     engine: Arc<reebe_engine::EngineHandle>,
 }
@@ -58,6 +59,7 @@ async fn setup() -> Option<Setup> {
     });
     Some(Setup {
         service,
+        pool: pool.clone(),
         backend: SqlxBackend::new(pool),
         engine,
     })
@@ -441,4 +443,45 @@ async fn deploy_process_deploys_bpmn() {
         .await
         .unwrap_err();
     assert_eq!(rejected.code(), Code::InvalidArgument, "{rejected:?}");
+}
+
+#[tokio::test]
+async fn a_job_is_not_activated_for_a_worker_that_left() {
+    let Some(s) = setup().await else { return };
+    s.deploy_with_engine("proc.bpmn", PROCESS).await;
+    let polling = s
+        .service
+        .activate_jobs(Request::new(ActivateJobsRequest {
+            r#type: "a".into(),
+            worker: "left".into(),
+            timeout: 60_000,
+            max_jobs_to_activate: 1,
+            request_timeout: i64::MAX,
+            ..Default::default()
+        }))
+        .await
+        .unwrap();
+    let streaming = s
+        .service
+        .stream_activated_jobs(Request::new(StreamActivatedJobsRequest {
+            r#type: "a".into(),
+            worker: "left".into(),
+            timeout: 60_000,
+            ..Default::default()
+        }))
+        .await
+        .unwrap();
+    // Let both start to wait, then go away.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop((polling, streaming));
+
+    let pi = s.start().await;
+    s.element(pi, "a", "ACTIVATED").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let jobs = reebe_db::state::jobs::JobRepository::new(&s.pool)
+        .search(None, None, Some(pi), None, 10, None)
+        .await
+        .unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].state, "ACTIVATABLE");
 }

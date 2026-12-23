@@ -46,9 +46,14 @@ struct Setup {
     client: reqwest::Client,
     backend: SqlxBackend,
     engine: Arc<reebe_engine::EngineHandle>,
+    pool: reebe_db::DbPool,
 }
 
 async fn setup() -> Option<Setup> {
+    setup_with(AuthConfig::default()).await
+}
+
+async fn setup_with(auth: AuthConfig) -> Option<Setup> {
     let pool = common::setup_db(5).await?;
     let engine = Arc::new(common::start_engine(pool.clone()));
     let app = reebe_api::create_app(
@@ -57,7 +62,7 @@ async fn setup() -> Option<Setup> {
         1,
         pool.clone(),
         None,
-        AuthConfig::default(),
+        auth,
     )
     .await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -66,8 +71,9 @@ async fn setup() -> Option<Setup> {
     Some(Setup {
         base,
         client: reqwest::Client::new(),
-        backend: SqlxBackend::new(pool),
+        backend: SqlxBackend::new(pool.clone()),
         engine,
+        pool,
     })
 }
 
@@ -322,4 +328,131 @@ async fn decision_evaluation_by_id_and_key_over_rest() {
         body["detail"],
         "At least one of [decisionDefinitionId, decisionDefinitionKey] is required."
     );
+}
+
+#[tokio::test]
+async fn far_away_durations_are_accepted_and_the_engine_goes_on() {
+    let Some(s) = setup().await else { return };
+    s.deploy("proc.bpmn", PROCESS).await;
+    let pi = s.start().await;
+    s.element(pi, "a", "ACTIVATED").await;
+
+    let (_, body) = s.post("/v2/jobs/search", json!({})).await;
+    let job = body["items"][0]["jobKey"].as_str().unwrap().to_string();
+    let path = format!("/v2/jobs/{job}/failure");
+    let failure = s.post(&path, json!({ "retries": 1, "retryBackOff": i64::MAX }));
+    let (status, body) = tokio::time::timeout(Duration::from_secs(10), failure)
+        .await
+        .expect("the engine answers");
+    assert_eq!(status, 204, "{body}");
+
+    // The engine still processes commands, and the stored dates can still be read.
+    let pi = s.start().await;
+    s.element(pi, "a", "ACTIVATED").await;
+    let (status, body) = s
+        .post(
+            "/v2/jobs/activation",
+            json!({ "type": "a", "timeout": i64::MAX, "maxJobsToActivate": 10 }),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["jobs"].as_array().unwrap().len(), 1, "{body}");
+    let (status, body) = s.post("/v2/jobs/search", json!({})).await;
+    assert_eq!(status, 200, "{body}");
+}
+
+#[tokio::test]
+async fn limits_out_of_range_are_bounded_or_rejected() {
+    let Some(s) = setup().await else { return };
+    for limit in [-1, 0, i64::MAX] {
+        let (status, body) = s
+            .post(
+                "/v2/batch-operations/search",
+                json!({ "page": { "limit": limit } }),
+            )
+            .await;
+        assert_eq!(status, 200, "limit {limit}: {body}");
+    }
+    let (status, body) = s
+        .post(
+            "/v2/jobs/activation",
+            json!({ "type": "a", "timeout": 1000, "maxJobsToActivate": -1 }),
+        )
+        .await;
+    assert_eq!(status, 400, "{body}");
+
+    let variable = s
+        .client
+        .get(format!("{}/v2/variables/{}", s.base, i64::MIN))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(variable.status().as_u16(), 404);
+}
+
+#[tokio::test]
+async fn one_activation_returns_a_bounded_number_of_jobs() {
+    let Some(s) = setup().await else { return };
+    let max = reebe_db::state::jobs::MAX_JOBS_PER_ACTIVATION;
+    sqlx::query(
+        "INSERT INTO jobs (key, partition_id, job_type, state, process_instance_key,
+             element_instance_key, process_definition_key, bpmn_process_id, element_id, retries,
+             custom_headers, variables, created_at, tenant_id)
+         SELECT n, 1, 'bulk', 'ACTIVATABLE', 1, 1, 1, 'p', 'e', 3, '{}', '{}', NOW(), '<default>'
+         FROM generate_series(1, $1) n",
+    )
+    .bind(max + 10)
+    .execute(&s.pool)
+    .await
+    .unwrap();
+    for expected in [max, 10] {
+        let (status, body) = s
+            .post(
+                "/v2/jobs/activation",
+                json!({ "type": "bulk", "timeout": 60000, "maxJobsToActivate": i32::MAX }),
+            )
+            .await;
+        assert_eq!(status, 200);
+        assert_eq!(body["jobs"].as_array().unwrap().len() as i64, expected);
+    }
+}
+
+#[tokio::test]
+async fn basic_auth_refuses_disabled_users_and_names_no_reason() {
+    let auth = AuthConfig {
+        enabled: true,
+        method: reebe_api::auth::AuthMethod::Basic,
+        ..Default::default()
+    };
+    let Some(s) = setup_with(auth).await else {
+        return;
+    };
+    let users = reebe_db::state::identity::UserRepository::new(&s.pool);
+    for (name, enabled) in [("ann", true), ("bob", false)] {
+        users
+            .insert(&reebe_db::state::identity::User {
+                username: name.into(),
+                name: None,
+                email: None,
+                password_hash: Some(reebe_api::auth::basic::hash_password("right").unwrap()),
+                enabled,
+                created_at: chrono::Utc::now(),
+            })
+            .await
+            .unwrap();
+    }
+    let topology = |user: &'static str, password: &'static str| {
+        s.client
+            .get(format!("{}/v2/topology", s.base))
+            .basic_auth(user, Some(password))
+            .send()
+    };
+    assert_eq!(topology("ann", "right").await.unwrap().status(), 200);
+    let mut details = Vec::new();
+    for (user, password) in [("ann", "wrong"), ("bob", "right"), ("nobody", "right")] {
+        let response = topology(user, password).await.unwrap();
+        assert_eq!(response.status(), 401, "{user}");
+        details.push(response.text().await.unwrap());
+    }
+    assert!(details.iter().all(|d| d == &details[0]), "{details:?}");
 }

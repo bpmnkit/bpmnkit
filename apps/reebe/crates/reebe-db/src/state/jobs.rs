@@ -5,6 +5,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// The most jobs one activation returns, however many it asks for: every job carries its
+/// variables, and all of them are in memory at once.
+pub const MAX_JOBS_PER_ACTIVATION: i64 = 1000;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Job {
     pub key: i64,
@@ -100,7 +104,7 @@ impl<'a> JobRepository<'a> {
         };
         let retry_back_off_at = retry_back_off_ms
             .filter(|&ms| ms > 0)
-            .map(|ms| chrono::Utc::now() + chrono::Duration::milliseconds(ms));
+            .map(|ms| crate::deadline_after(Utc::now(), ms));
         sqlx::query(
             r#"UPDATE jobs SET state = $1, retries = $2, error_message = $3,
                error_code = $4, worker = NULL, deadline = NULL, retry_back_off_at = $6 WHERE key = $5"#,
@@ -241,6 +245,7 @@ impl<'a> JobRepository<'a> {
     }
 }
 
+/// Activate up to `max_jobs` jobs, and never more than [`MAX_JOBS_PER_ACTIVATION`].
 #[cfg(any(feature = "postgres", feature = "sqlite"))]
 pub async fn activate_jobs(
     pool: &DbPool,
@@ -249,8 +254,9 @@ pub async fn activate_jobs(
     max_jobs: i64,
     timeout_ms: i64,
 ) -> Result<Vec<Job>> {
+    let max_jobs = max_jobs.min(MAX_JOBS_PER_ACTIVATION);
     let mut txn = pool.begin().await?;
-    let deadline = chrono::Utc::now() + chrono::Duration::milliseconds(timeout_ms);
+    let deadline = crate::deadline_after(Utc::now(), timeout_ms);
 
     let rows = {
         #[cfg(feature = "postgres")]

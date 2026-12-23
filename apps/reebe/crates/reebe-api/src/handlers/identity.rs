@@ -23,16 +23,13 @@ pub async fn create_user(
     State(state): State<ApiState>,
     Json(req): Json<CreateUserRequest>,
 ) -> ApiResult<impl IntoResponse> {
-    // Hash password on a blocking thread before sending the engine command.
+    // Hash the password before sending the engine command.
     let password_hash = match req.password {
-        Some(ref pw) => {
-            let pw = pw.clone();
-            let hash = tokio::task::spawn_blocking(move || crate::auth::basic::hash_password(&pw))
+        Some(password) => Some(
+            crate::auth::basic::hash_password_async(password)
                 .await
-                .map_err(|e| ApiError::InternalError(e.to_string()))?
-                .map_err(|e| ApiError::InternalError(e.to_string()))?;
-            Some(hash)
-        }
+                .map_err(|e| ApiError::InternalError(e.to_string()))?,
+        ),
         None => None,
     };
 

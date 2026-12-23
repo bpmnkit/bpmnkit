@@ -73,6 +73,26 @@ pub async fn create_app(
     replica_pool: Option<DbPool>,
     auth_config: AuthConfig,
 ) -> Router {
+    let auth_state = Arc::new(AuthState::new(auth_config, pool.clone()).await);
+    create_app_with_auth(
+        engine,
+        engines,
+        partition_count,
+        pool,
+        replica_pool,
+        auth_state,
+    )
+}
+
+/// [`create_app`] with an [`AuthState`] that other servers share.
+pub fn create_app_with_auth(
+    engine: Arc<EngineHandle>,
+    engines: Vec<Arc<EngineHandle>>,
+    partition_count: usize,
+    pool: DbPool,
+    replica_pool: Option<DbPool>,
+    auth_state: Arc<AuthState>,
+) -> Router {
     let metrics_handle = PrometheusBuilder::new()
         .install_recorder()
         .ok()
@@ -82,12 +102,10 @@ pub async fn create_app(
         engine,
         engines,
         partition_count,
-        pool: pool.clone(),
+        pool,
         replica_pool,
         metrics_handle,
     };
-
-    let auth_state = Arc::new(AuthState::new(auth_config, pool).await);
 
     Router::new()
         // Deployments

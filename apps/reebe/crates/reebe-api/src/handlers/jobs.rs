@@ -16,6 +16,13 @@ pub async fn activate_jobs(
     State(state): State<ApiState>,
     Json(req): Json<ActivateJobsRequest>,
 ) -> ApiResult<impl IntoResponse> {
+    // SQLite reads a negative limit as no limit.
+    if req.max_jobs_to_activate < 0 {
+        return Err(ApiError::InvalidRequest(format!(
+            "The value for maxJobsToActivate is '{}' but must be greater than 0.",
+            req.max_jobs_to_activate
+        )));
+    }
     let max_jobs = req.max_jobs_to_activate as i64;
     let timeout_ms = req.timeout;
     let request_timeout = req.request_timeout.unwrap_or(0);

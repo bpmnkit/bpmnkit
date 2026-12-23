@@ -608,11 +608,14 @@ impl Gateway for GatewayService {
             }
 
             // Long-poll
-            let _ = tokio::time::timeout(
-                Duration::from_millis(request_timeout_ms.unsigned_abs()),
-                notifier.notified(),
-            )
-            .await;
+            tokio::select! {
+                // The client went away: a job activated now would have no worker.
+                _ = tx.closed() => return,
+                _ = tokio::time::timeout(
+                    Duration::from_millis(request_timeout_ms.unsigned_abs()),
+                    notifier.notified(),
+                ) => {}
+            }
 
             // Try again
             match reebe_db::state::jobs::activate_jobs(
@@ -670,8 +673,11 @@ impl Gateway for GatewayService {
                         return;
                     }
                 }
-                // Wait for the next job to become available
-                notifier.notified().await;
+                // Wait for the next job to become available, or for the client to leave
+                tokio::select! {
+                    _ = tx.closed() => return,
+                    _ = notifier.notified() => {}
+                }
             }
         });
 

@@ -19,6 +19,8 @@ tracing = { workspace = true }
 chrono = { workspace = true }
 reebe-engine = { workspace = true, default-features = false, features = ["full-feel", "zeebe-validate"] }
 reebe-db = { workspace = true, default-features = false }
+reebe-api = { workspace = true, default-features = false }
+axum = { workspace = true }
 base64 = { workspace = true }
 
 [dev-dependencies]
@@ -27,5 +29,5 @@ reebe-db = { workspace = true, features = ["postgres"] }
 
 [features]
 default = ["postgres"]
-postgres = ["reebe-db/postgres", "reebe-engine/postgres"]
-sqlite = ["reebe-db/sqlite", "reebe-engine/sqlite"]
+postgres = ["reebe-db/postgres", "reebe-engine/postgres", "reebe-api/postgres"]
+sqlite = ["reebe-db/sqlite", "reebe-engine/sqlite", "reebe-api/sqlite"]

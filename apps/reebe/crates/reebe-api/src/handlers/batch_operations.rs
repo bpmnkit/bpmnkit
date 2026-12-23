@@ -14,7 +14,9 @@ pub async fn search_batch_operations(
         .get("page")
         .and_then(|p| p.get("limit"))
         .and_then(|v| v.as_i64())
-        .unwrap_or(20);
+        .unwrap_or(20)
+        // The bounds of `PageRequest::page_size_or_default`.
+        .clamp(1, 1000);
     let after_key = req
         .get("page")
         .and_then(|p| p.get("searchAfter"))

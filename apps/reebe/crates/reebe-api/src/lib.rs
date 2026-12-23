@@ -14,6 +14,6 @@ pub mod tenant;
 #[allow(clippy::module_inception)]
 pub mod tests;
 
-pub use app::{create_app, ApiState};
-pub use auth::AuthConfig;
+pub use app::{create_app, create_app_with_auth, ApiState};
+pub use auth::{AuthConfig, AuthState};
 pub use error::{ApiError, ApiResult, ProblemDetail};

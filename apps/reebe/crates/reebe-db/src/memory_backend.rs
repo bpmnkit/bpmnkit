@@ -656,7 +656,7 @@ impl StateBackend for InMemoryBackend {
             job.deadline = None;
             job.retry_back_off_at = retry_back_off_ms
                 .filter(|&ms| ms > 0)
-                .map(|ms| Utc::now() + chrono::Duration::milliseconds(ms));
+                .map(|ms| crate::deadline_after(Utc::now(), ms));
             Ok(())
         } else {
             Err(DbError::NotFound(format!("Job {key}")))
