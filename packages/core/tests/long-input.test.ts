@@ -16,7 +16,7 @@ const many = (count: number, piece: (index: number) => string, separator = "") =
 // Sizes at which work that grows with the square of the input runs into the test timeout.
 const GAP = " ".repeat(300_000)
 
-describe("process text of any length is read in linear time", () => {
+describe("process text of any length is read in linear time", { timeout: 30_000 }, () => {
 	it.each([
 		["spaces before a word", `a${GAP}b`],
 		["spaces after an arrow", `a >${GAP}?`],

@@ -17,8 +17,13 @@ import type {
 	BpmnWaypoint,
 	LabelFontCss,
 } from "@bpmnkit/core"
-import { collectLabelStyles, labelFontCss, readDiColor, resolveLabelFont } from "@bpmnkit/core"
-import { isPlainColor } from "./color.js"
+import {
+	collectLabelStyles,
+	isPlainColor,
+	labelFontCss,
+	readDiColor,
+	resolveLabelFont,
+} from "@bpmnkit/core"
 import { AVG_CHAR_PX, LABEL_FONT_FAMILY, LABEL_FONT_SIZE, wrapText } from "./measure.js"
 import type { RenderedEdge, RenderedShape } from "./types.js"
 

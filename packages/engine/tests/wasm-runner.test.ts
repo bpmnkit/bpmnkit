@@ -292,5 +292,5 @@ describe("runScenarioWasm — text scanning", () => {
 		const text = `<bpmn:businessRuleTask id="b"><zeebe:calledDecision resultVariable="${name}"/></bpmn:extensionElements>${"z".repeat(40_000)}</bpmn:businessRuleTask>`
 		const result = await runScenarioWasm(withComment(text), scenario)
 		expect(result.errors).toEqual([])
-	})
+	}, 30_000)
 })

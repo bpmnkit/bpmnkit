@@ -459,7 +459,7 @@ export type {
 export { parseJsonSpans, preserveJsonFormatting } from "./json/index.js"
 export { exportFormPreserving, preserveFormFormatting } from "./form/preserving-writer.js"
 export type { JsonKind, JsonMember, JsonNode, PreservedJson } from "./json/index.js"
-export { readDiColor, writeDiColor, BIOC_NS, COLOR_NS } from "./bpmn/di-color.js"
+export { readDiColor, writeDiColor, isPlainColor, BIOC_NS, COLOR_NS } from "./bpmn/di-color.js"
 export type { DiColor } from "./bpmn/di-color.js"
 export { collectLabelStyles, labelFontCss, resolveLabelFont } from "./bpmn/label-style.js"
 export type { BpmnLabelFont, LabelFontCss } from "./bpmn/label-style.js"

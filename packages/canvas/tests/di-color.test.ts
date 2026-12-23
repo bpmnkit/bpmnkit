@@ -1,7 +1,7 @@
+import { isPlainColor } from "@bpmnkit/core"
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest"
 import { BpmnCanvas } from "../src/canvas.js"
-import { isPlainColor } from "../src/color.js"
 
 const xml = (fill: string, stroke: string) => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"

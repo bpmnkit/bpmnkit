@@ -10,7 +10,7 @@ import type {
 	BpmnSequenceFlow,
 	BpmnTextAnnotation,
 } from "./bpmn-model.js"
-import { readDiColor } from "./di-color.js"
+import { isPlainColor, readDiColor } from "./di-color.js"
 import {
 	type BpmnLabelFont,
 	type LabelFontCss,
@@ -418,12 +418,9 @@ export function exportSvgDetailed(
 }
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/** Names, hex and colour functions: nothing that ends an attribute or a rule, or loads a URL. */
-const PAINT = /^(?![\s\S]*url\s*\()[#\w\s(),.%/+-]*$/i
-
 /** DI colours come from the document and are written into markup and CSS as they are. */
 function paintColor(value: string | undefined): string | undefined {
-	return value !== undefined && PAINT.test(value) ? value : undefined
+	return value !== undefined && isPlainColor(value) ? value : undefined
 }
 
 /** @internal Theme colours and font settings from the shared export options. */
