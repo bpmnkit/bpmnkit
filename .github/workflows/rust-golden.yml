@@ -85,5 +85,10 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # process_e2e builds its scratch workspace with --offline, which needs every locked crate,
+      # not only those these two packages download. A warm cache hides that.
+      - name: Fetch locked crates
+        run: cargo fetch --locked
+
       - name: Test jobspec and codegen
         run: cargo test --locked -p bpmnkit-jobspec -p bpmnkit-codegen
