@@ -7,7 +7,7 @@
 - reebe: gRPC asks for the same credentials as REST; a config file that does not parse stops the start (behaviour change); extreme durations, deep variables and long call chains no longer end the engine, and a panic in one record is contained; multi-instance bodies run at most 100,000 instances (incident above).
 - proxy-rs: Copilot sees only the diagram tools and none of the user's MCP servers, Gemini starts none; script runs have time and memory limits; CLIs end when the client leaves; private run directories.
 - desktop: content security policy; the AI server stops with the app. Patch releases in the proxy-rs, desktop and wasm lockfiles.
-- core: a `lane` or `msg` line written before its nodes finds them again.
+- core: a `lane` or `msg` line written before its nodes finds them again; semantic layout finds unconnected components in linear time.
 
 ## 2026-12-23 — limits for call depth, loop instances and generated flows
 
