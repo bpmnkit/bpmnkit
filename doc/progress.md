@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-23 — reebe-wasm size budget 760 KB
+
+- The input limits take the gzipped module to 752.4 KB; `scripts/check-wasm-size.mjs` allows 760 KB (was 752).
+
 ## 2026-12-23 — hardening: budgets, call depth, cross-site requests
 
 - engine: `EngineOptions.maxProcessInstances` (10,000) and `maxElementActivations` (500,000) bound what follows from one started instance through call activities and thrown signals; past them the instance fails. Chains of starts yield to the event loop, parallel multi-instance starts iterations in batches of 1,000.
