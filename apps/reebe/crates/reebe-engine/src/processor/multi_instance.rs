@@ -31,6 +31,10 @@ pub(crate) const BODY: &str = "MULTI_INSTANCE_BODY";
 /// Body-local variable holding the evaluated input collection.
 const ITEMS: &str = "__mi_items";
 
+/// The most instances one body may run, as in the TypeScript engine. One record starts
+/// all of them, and what it writes is held in memory until it is stored.
+const MAX_INSTANCES: usize = 100_000;
+
 /// Where an element is being activated.
 pub(crate) struct Activation<'a> {
     pub process_instance_key: i64,
@@ -85,6 +89,10 @@ pub(crate) async fn activate_body(
     let ctx = scope::feel_context(state, at.process_instance_key, body.key).await;
     let items = match reebe_feel::parse_and_evaluate_with_warnings(&mi.input_collection, &ctx) {
         Ok(ev) => match serde_json::Value::from(ev.value.clone()) {
+            serde_json::Value::Array(items) if items.len() > MAX_INSTANCES => Err(format!(
+                "{} items, more than the {MAX_INSTANCES} that are allowed",
+                items.len()
+            )),
             serde_json::Value::Array(items) => Ok(items),
             v if ev.warnings.is_empty() => Err(format!("'{v}'")),
             v => Err(format!("'{v}'.{}", ev.warnings_suffix())),
