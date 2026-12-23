@@ -1135,6 +1135,9 @@ function messageLinks(
  */
 function ancestorIndex(defs: BpmnDefinitions, collab: BpmnCollaboration): Map<string, string> {
 	const parents = new Map<string, string>()
+	// A repeated id keeps its first place, or an element could become its own
+	// ancestor and the walks up this map would never end.
+	const seen = new Set(collab.participants.map((p) => p.id))
 	const processById = new Map(defs.processes.map((p) => [p.id, p]))
 
 	for (const participant of collab.participants) {
@@ -1143,7 +1146,8 @@ function ancestorIndex(defs: BpmnDefinitions, collab: BpmnCollaboration): Map<st
 
 		const walk = (elements: BpmnFlowElement[], parent: string): void => {
 			for (const element of elements) {
-				parents.set(element.id, parent)
+				if (!seen.has(element.id)) parents.set(element.id, parent)
+				seen.add(element.id)
 				const container = element as unknown as { flowElements?: BpmnFlowElement[] }
 				if (container.flowElements?.length) walk(container.flowElements, element.id)
 			}
@@ -1985,9 +1989,12 @@ function routeRepair(defs: BpmnDefinitions): (shapes: BpmnDiShape[], edges: Bpmn
 		for (const group of collab.groups ?? []) containers.add(group.id)
 	}
 
+	// As in ancestorIndex: only a first sighting gets a parent, so no cycles.
+	const seen = new Set(participantOf.values())
 	const walk = (elements: BpmnFlowElement[], owner: string | undefined): void => {
 		for (const element of elements) {
-			if (owner) parent.set(element.id, owner)
+			if (owner && !seen.has(element.id)) parent.set(element.id, owner)
+			seen.add(element.id)
 			if (element.type === "boundaryEvent") {
 				attachedTo.set(element.id, element.attachedToRef)
 				const list = attachers.get(element.attachedToRef)

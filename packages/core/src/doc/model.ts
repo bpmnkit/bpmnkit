@@ -225,16 +225,17 @@ function nonEmpty(value: string | undefined): value is string {
 
 // ── ISO 8601 durations ───────────────────────────────────────────────────────
 
+// The lookbehind keeps a unit search from restarting inside a number, which is quadratic.
 const DURATION_UNITS: Array<[RegExp, string]> = [
-	[/(\d+(?:\.\d+)?)Y/, "year"],
-	[/(\d+(?:\.\d+)?)M/, "month"],
-	[/(\d+(?:\.\d+)?)W/, "week"],
-	[/(\d+(?:\.\d+)?)D/, "day"],
+	[/(?<!\d)(\d+(?:\.\d+)?)Y/, "year"],
+	[/(?<!\d)(\d+(?:\.\d+)?)M/, "month"],
+	[/(?<!\d)(\d+(?:\.\d+)?)W/, "week"],
+	[/(?<!\d)(\d+(?:\.\d+)?)D/, "day"],
 ]
 const TIME_UNITS: Array<[RegExp, string]> = [
-	[/(\d+(?:\.\d+)?)H/, "hour"],
-	[/(\d+(?:\.\d+)?)M/, "minute"],
-	[/(\d+(?:\.\d+)?)S/, "second"],
+	[/(?<!\d)(\d+(?:\.\d+)?)H/, "hour"],
+	[/(?<!\d)(\d+(?:\.\d+)?)M/, "minute"],
+	[/(?<!\d)(\d+(?:\.\d+)?)S/, "second"],
 ]
 
 /** `PT48H` → `48 hours`. Returns undefined for anything that is not a plain ISO duration. */

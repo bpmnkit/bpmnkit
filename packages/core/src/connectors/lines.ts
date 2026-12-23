@@ -114,6 +114,8 @@ function templateFor(alias: string, fixes: string[]): string | undefined {
 	let best: { id: string; alias: string; d: number } | undefined
 	for (const template of allTemplates()) {
 		const candidate = connectorAlias(template.id).toLowerCase()
+		// The distance is at least the difference in length; skip its cost for a long alias
+		if (Math.abs(alias.length - candidate.length) > 2) continue
 		const d = distance(alias, candidate)
 		// Two letters off a short alias is another word: "api" is not "a2a"
 		const allowed = Math.min(alias.length, candidate.length) <= 4 ? 1 : 2

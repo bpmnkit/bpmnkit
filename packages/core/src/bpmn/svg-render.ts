@@ -233,7 +233,7 @@ export function exportSvgDetailed(
 
 		const d = waypointsToPath(edge.waypoints)
 		const strokeColor = useDiColors
-			? (readDiColor(edge.unknownAttributes).stroke ?? t.flowStroke)
+			? (paintColor(readDiColor(edge.unknownAttributes).stroke) ?? t.flowStroke)
 			: t.flowStroke
 		const sw = 1.5
 		elements.push({
@@ -301,7 +301,11 @@ export function exportSvgDetailed(
 		// Per-shape palette: DI colours replace fill/stroke for body and markers.
 		const c = useDiColors ? readDiColor(shape.unknownAttributes) : undefined
 		const ts: SvgCtx = c
-			? { ...t, shapeFill: c.fill ?? t.shapeFill, shapeStroke: c.stroke ?? t.shapeStroke }
+			? {
+					...t,
+					shapeFill: paintColor(c.fill) ?? t.shapeFill,
+					shapeStroke: paintColor(c.stroke) ?? t.shapeStroke,
+				}
 			: t
 
 		let inner: string
@@ -413,6 +417,14 @@ export function exportSvgDetailed(
 	return { svg, viewBox: { x: ox, y: oy, w: vw, h: vh }, width, height, elements, warnings }
 }
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/** Names, hex and colour functions: nothing that ends an attribute or a rule, or loads a URL. */
+const PAINT = /^(?![\s\S]*url\s*\()[#\w\s(),.%/+-]*$/i
+
+/** DI colours come from the document and are written into markup and CSS as they are. */
+function paintColor(value: string | undefined): string | undefined {
+	return value !== undefined && PAINT.test(value) ? value : undefined
+}
 
 /** @internal Theme colours and font settings from the shared export options. */
 export function resolveCtx(options: Pick<SvgExportOptions, "theme" | "font"> | undefined): SvgCtx {

@@ -105,6 +105,19 @@ function scopeKind(el: Container): ScopeKind {
 	return "subProcess"
 }
 
+/** Root elements by id. A repeated id keeps the first, as a search from the start would. */
+function firstById<T extends { id: string }>(items: readonly T[]): Map<string, T> {
+	const index = new Map<string, T>()
+	for (const item of items) if (!index.has(item.id)) index.set(item.id, item)
+	return index
+}
+
+function append<T>(index: Map<string, T[]>, key: string, entry: T): void {
+	const entries = index.get(key)
+	if (entries) entries.push(entry)
+	else index.set(key, [entry])
+}
+
 const RULE_INDEX = new Map<string, number>(ZEEBE_RULES.map((r, i) => [r.name, i]))
 const RULE_META = new Map<string, ZeebeRuleMeta>(ZEEBE_RULES.map((r) => [r.name, r]))
 
@@ -128,6 +141,13 @@ export class ZeebeContext {
 	readonly flows: FlowEntry[] = []
 	private readonly nodeIndex = new Map<string, NodeEntry>()
 	private readonly flowIndex = new Map<string, FlowEntry>()
+	private readonly incomingIndex = new Map<string, FlowEntry[]>()
+	private readonly outgoingIndex = new Map<string, FlowEntry[]>()
+	private readonly boundaryIndex = new Map<string, NodeEntry[]>()
+	private readonly messageIndex: ReadonlyMap<string, BpmnMessage>
+	private readonly errorIndex: ReadonlyMap<string, BpmnError>
+	private readonly signalIndex: ReadonlyMap<string, BpmnSignal>
+	private readonly escalationIndex: ReadonlyMap<string, BpmnEscalation>
 	private readonly order = new Map<string, number>()
 	private readonly findings: OptimizationFinding[] = []
 
@@ -136,6 +156,10 @@ export class ZeebeContext {
 		this.version = normalizeCamundaVersion(options.camundaVersion) ?? ZEEBE_LATEST_VERSION
 		this.limits = { ...DEFAULT_ZEEBE_LIMITS, ...options.limits }
 		this.resolver = options.resolver
+		this.messageIndex = firstById(defs.messages)
+		this.errorIndex = firstById(defs.errors)
+		this.signalIndex = firstById(defs.signals)
+		this.escalationIndex = firstById(defs.escalations)
 		for (const process of defs.processes) {
 			this.mark(process.id)
 			this.walk({
@@ -161,6 +185,7 @@ export class ZeebeContext {
 			this.nodes.push(entry)
 			if (!this.nodeIndex.has(node.id)) this.nodeIndex.set(node.id, entry)
 			this.mark(node.id)
+			if (node.type === "boundaryEvent") append(this.boundaryIndex, node.attachedToRef, entry)
 			if (isContainer(node)) {
 				this.walk({
 					kind: scopeKind(node),
@@ -178,6 +203,8 @@ export class ZeebeContext {
 			this.flows.push(entry)
 			if (!this.flowIndex.has(flow.id)) this.flowIndex.set(flow.id, entry)
 			this.mark(flow.id)
+			append(this.incomingIndex, flow.targetRef, entry)
+			append(this.outgoingIndex, flow.sourceRef, entry)
 		}
 	}
 
@@ -199,36 +226,34 @@ export class ZeebeContext {
 	}
 
 	/** Sequence flows whose `targetRef` is the node, as Zeebe's model computes them. */
-	incoming(nodeId: string): FlowEntry[] {
-		return this.flows.filter((f) => f.flow.targetRef === nodeId)
+	incoming(nodeId: string): readonly FlowEntry[] {
+		return this.incomingIndex.get(nodeId) ?? []
 	}
 
 	/** Sequence flows whose `sourceRef` is the node. */
-	outgoing(nodeId: string): FlowEntry[] {
-		return this.flows.filter((f) => f.flow.sourceRef === nodeId)
+	outgoing(nodeId: string): readonly FlowEntry[] {
+		return this.outgoingIndex.get(nodeId) ?? []
 	}
 
 	/** Boundary events attached to the activity. */
-	boundaries(activityId: string): NodeEntry[] {
-		return this.nodes.filter(
-			(n) => n.node.type === "boundaryEvent" && n.node.attachedToRef === activityId,
-		)
+	boundaries(activityId: string): readonly NodeEntry[] {
+		return this.boundaryIndex.get(activityId) ?? []
 	}
 
 	message(id: string | undefined): BpmnMessage | undefined {
-		return id === undefined ? undefined : this.defs.messages.find((m) => m.id === localRef(id))
+		return id === undefined ? undefined : this.messageIndex.get(localRef(id))
 	}
 
 	error(id: string | undefined): BpmnError | undefined {
-		return id === undefined ? undefined : this.defs.errors.find((m) => m.id === localRef(id))
+		return id === undefined ? undefined : this.errorIndex.get(localRef(id))
 	}
 
 	signal(id: string | undefined): BpmnSignal | undefined {
-		return id === undefined ? undefined : this.defs.signals.find((m) => m.id === localRef(id))
+		return id === undefined ? undefined : this.signalIndex.get(localRef(id))
 	}
 
 	escalation(id: string | undefined): BpmnEscalation | undefined {
-		return id === undefined ? undefined : this.defs.escalations.find((m) => m.id === localRef(id))
+		return id === undefined ? undefined : this.escalationIndex.get(localRef(id))
 	}
 
 	/** Whether an element name such as `zeebe:taskDefinition` is in the Zeebe namespace. */

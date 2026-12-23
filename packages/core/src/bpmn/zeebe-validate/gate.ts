@@ -238,6 +238,8 @@ export function assertDeployableXml(
 type Node = BpmnFlowElement & { eventDefinitions?: BpmnEventDefinition[]; messageRef?: string }
 
 const placeholder = (id: string): string => `placeholder-${id}`
+const hasId = (items: readonly { id: string }[], id: string): boolean =>
+	items.some((item) => item.id === id)
 const blank = (v: string | undefined): boolean => v === undefined || v.trim() === ""
 
 /** Flow nodes and sequence flows by id, first occurrence winning, as the validator indexes them. */
@@ -334,8 +336,7 @@ class Filler {
 	 * repeat the generated message id.
 	 */
 	message(node: Node, ref: string | undefined, catches: boolean): string | undefined {
-		if (ref !== undefined && this.defs.messages.some((m) => m.id === localRef(ref)))
-			return undefined
+		if (ref !== undefined && hasId(this.defs.messages, localRef(ref))) return undefined
 		const id = placeholder(node.id)
 		if (!this.defs.messages.some((m) => m.id === id)) {
 			const message: BpmnMessage = { id, name: id, unknownAttributes: {} }
@@ -440,7 +441,7 @@ class Filler {
 				if (node !== undefined) {
 					for (const def of this.defsOf(node, "signal")) {
 						const ref = def.signalRef
-						if (ref !== undefined && this.defs.signals.some((s) => s.id === localRef(ref))) continue
+						if (ref !== undefined && hasId(this.defs.signals, localRef(ref))) continue
 						const sid = placeholder(node.id)
 						if (!this.defs.signals.some((s) => s.id === sid)) {
 							this.defs.signals.push({ id: sid, name: sid, unknownAttributes: {} })
@@ -488,8 +489,7 @@ class Filler {
 				if (node !== undefined) {
 					for (const def of this.defsOf(node, "escalation")) {
 						const ref = def.escalationRef
-						if (ref !== undefined && this.defs.escalations.some((e) => e.id === localRef(ref)))
-							continue
+						if (ref !== undefined && hasId(this.defs.escalations, localRef(ref))) continue
 						const code = placeholder(node.id)
 						if (!this.defs.escalations.some((e) => e.id === code)) {
 							this.defs.escalations.push({
