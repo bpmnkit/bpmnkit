@@ -325,6 +325,57 @@ describe("buildTemplate", () => {
 	})
 })
 
+// ─── Names and URLs in FEEL values ────────────────────────────────────────────
+
+describe("FEEL values from spec names", () => {
+	const op = (path: string, names: Partial<Record<"path" | "query" | "header", string[]>>) => {
+		const params = (["path", "query", "header"] as const).flatMap((where) =>
+			(names[where] ?? []).map((name) => ({ name, in: where, required: true })),
+		)
+		const [first] = getOperations({
+			openapi: "3.0.0",
+			info: { title: "T", version: "1" },
+			servers: [{ url: "https://api.example.com" }],
+			paths: { [path]: { get: { operationId: "x", parameters: params, responses: {} } } },
+		} as unknown as OpenApiDoc)
+		if (!first) throw new Error("no operation")
+		return buildTemplate(first, OPTS)
+	}
+	const input = (tpl: ReturnType<typeof op>, name: string) =>
+		tpl.properties.find((p) => p.binding.type === "zeebe:input" && p.binding.name === name)
+
+	it("puts the base URL in front of the first segment only", () => {
+		const tpl = op("/repos/{owner}/{repo}/issues", { path: ["owner", "repo"] })
+		expect(input(tpl, "url")?.value).toBe(
+			'="https://api.example.com/repos/" + owner + "/" + repo + "/issues"',
+		)
+	})
+
+	it("maps a path parameter that is not a FEEL name to the same safe name everywhere", () => {
+		const tpl = op("/a/{user-id}/{user_id}/{x + secret}/{1st}", {
+			path: ["user-id", "user_id", "x + secret", "1st"],
+		})
+		expect(input(tpl, "url")?.value).toBe(
+			'="https://api.example.com/a/" + user_id_2 + "/" + user_id + "/" + x___secret + "/" + _1st',
+		)
+		expect(input(tpl, "user_id_2")).toMatchObject({ id: "user_id_2", label: "User Id" })
+		expect(input(tpl, "user_id")?.id).toBe("user_id")
+		expect(input(tpl, "x___secret")?.id).toBe("x___secret")
+		expect(input(tpl, "_1st")?.id).toBe("_1st")
+	})
+
+	it("keeps query and header names inside their string and name positions", () => {
+		const name = 'a": secret, "b'
+		const tpl = op("/a", { query: ["page", name], header: ["X-Trace", name] })
+		expect(input(tpl, "queryParameters")?.value).toBe(
+			`={"page": pageValue, ${JSON.stringify(name)}: a___secret___bValue}`,
+		)
+		expect(input(tpl, "headers")?.value).toBe(
+			`={"X-Trace": x-traceValue, ${JSON.stringify(name)}: a-secret-bValue}`,
+		)
+	})
+})
+
 // ─── buildTemplates ───────────────────────────────────────────────────────────
 
 describe("buildTemplates", () => {

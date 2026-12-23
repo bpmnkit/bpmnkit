@@ -38,6 +38,35 @@ function toDisplayName(id: string): string {
 		.trim()
 }
 
+// ─── FEEL names ───────────────────────────────────────────────────────────────
+
+const FEEL_NAME = /^[\p{L}_][\p{L}\p{N}_]*$/u
+
+/** `name` if FEEL reads it as one variable name, else the closest name that it does. */
+function feelName(name: string): string {
+	if (FEEL_NAME.test(name)) return name
+	const safe = name.replace(/[^\p{L}\p{N}_]/gu, "_")
+	return FEEL_NAME.test(safe) ? safe : `_${safe}`
+}
+
+/** The variable of each path parameter; two parameters never share one. */
+function pathParamNames(op: OperationWithMeta): Map<string, string> {
+	const inPath = [...op.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1] ?? "")
+	const all = [...new Set([...op.pathParams.map((p) => p.name), ...inPath])]
+	// Names that need no change keep theirs, whatever the order.
+	const names = new Map(all.filter((n) => FEEL_NAME.test(n)).map((n) => [n, n]))
+	const taken = new Set(names.values())
+	for (const name of all) {
+		if (names.has(name)) continue
+		const base = feelName(name)
+		let safe = base
+		for (let i = 2; taken.has(safe); i++) safe = `${base}_${i}`
+		taken.add(safe)
+		names.set(name, safe)
+	}
+	return names
+}
+
 // ─── FEEL URL construction ────────────────────────────────────────────────────
 
 /**
@@ -45,7 +74,11 @@ function toDisplayName(id: string): string {
  * For paths with parameters (e.g. /repos/{owner}/{repo}), returns a FEEL expression
  * and feel="optional" so it's visible and editable in the modeler.
  */
-function buildUrlField(op: OperationWithMeta, baseUrlOverride?: string): PropertyDef {
+function buildUrlField(
+	op: OperationWithMeta,
+	names: Map<string, string>,
+	baseUrlOverride?: string,
+): PropertyDef {
 	const base = baseUrlOverride ? baseUrlOverride.replace(/\/$/, "") : op.baseUrl
 	const hasPathParams = op.pathParams.length > 0
 
@@ -59,13 +92,13 @@ function buildUrlField(op: OperationWithMeta, baseUrlOverride?: string): Propert
 
 	// Build FEEL expression: ="https://api/repos/" + owner + "/" + repo + "/issues"
 	const parts = op.path.split(/(\{[^}]+\})/)
-	const feelParts = parts.map((part) => {
+	const feelParts = parts.map((part, i) => {
 		const match = /^\{([^}]+)\}$/.exec(part)
 		if (match) {
 			const paramName = match[1] ?? part.slice(1, -1)
-			return paramName // variable reference
+			return names.get(paramName) ?? feelName(paramName) // variable reference
 		}
-		const segment = `${base}${part}`
+		const segment = i === 0 ? `${base}${part}` : part
 		return JSON.stringify(segment) // string literal
 	})
 
@@ -86,15 +119,15 @@ function buildUrlField(op: OperationWithMeta, baseUrlOverride?: string): Propert
 
 // ─── Path parameter fields ────────────────────────────────────────────────────
 
-function buildPathParamField(param: Parameter): PropertyDef {
+function buildPathParamField(param: Parameter, name: string): PropertyDef {
 	return {
-		id: param.name,
+		id: name,
 		label: toDisplayName(param.name),
 		description: param.description,
 		type: "String",
 		group: "endpoint",
 		feel: "optional",
-		binding: { type: "zeebe:input", name: param.name },
+		binding: { type: "zeebe:input", name },
 		constraints: param.required !== false ? { notEmpty: true } : undefined,
 	}
 }
@@ -115,7 +148,9 @@ function buildQueryParamsField(queryParams: Parameter[]): PropertyDef {
 	}
 
 	// Build a FEEL context with all params as example keys
-	const entries = queryParams.map((p) => `"${p.name}": ${p.name}Value`).join(", ")
+	const entries = queryParams
+		.map((p) => `${JSON.stringify(p.name)}: ${feelName(p.name)}Value`)
+		.join(", ")
 	const defaultValue = `={${entries}}`
 
 	const names = queryParams.map((p) => `\`${p.name}\``).join(", ")
@@ -150,7 +185,9 @@ function buildHeadersField(headerParams: Parameter[]): PropertyDef {
 			value: "={}",
 		}
 	}
-	const entries = headerParams.map((p) => `"${p.name}": ${slugify(p.name)}Value`).join(", ")
+	const entries = headerParams
+		.map((p) => `${JSON.stringify(p.name)}: ${slugify(p.name)}Value`)
+		.join(", ")
 	return {
 		label: "Headers",
 		type: "Text",
@@ -513,11 +550,12 @@ export function buildTemplate(op: OperationWithMeta, opts: GeneratorOptions): Co
 	})
 
 	// 3. URL (hidden if no path params, editable FEEL string if path params)
-	properties.push(buildUrlField(op, opts.baseUrl))
+	const names = pathParamNames(op)
+	properties.push(buildUrlField(op, names, opts.baseUrl))
 
 	// 4. Path params as individual inputs (above URL display)
 	for (const param of op.pathParams) {
-		properties.push(buildPathParamField(param))
+		properties.push(buildPathParamField(param, names.get(param.name) ?? feelName(param.name)))
 	}
 
 	// 5. Query parameters

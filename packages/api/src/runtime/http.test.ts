@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { CamundaClient } from "../generated/resources.js"
+import { CamundaAuthError } from "./errors.js"
 
 afterEach(() => {
 	vi.unstubAllGlobals()
@@ -122,5 +123,93 @@ describe("HttpClient retries", () => {
 		vi.stubGlobal("fetch", fetchMock)
 		await mk().authentication.getAuthentication()
 		expect(fetchMock).toHaveBeenCalledTimes(2)
+	})
+})
+
+describe("HttpClient token refresh", () => {
+	/** Answers the token endpoint with a new token each time and the API with `api`, in order. */
+	function setup(api: (() => Response)[]) {
+		const calls = { token: 0, api: 0 }
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string) => {
+				if (url === "http://localhost/token") {
+					calls.token++
+					return Response.json({ access_token: `t${calls.token}`, expires_in: 3600 })
+				}
+				const answer = api[Math.min(calls.api, api.length - 1)] as () => Response
+				calls.api++
+				// Bounds a client that never stops asking
+				if (calls.api > 20) throw new Error("too many requests")
+				return answer()
+			}),
+		)
+		const client = new CamundaClient({
+			baseUrl: "http://localhost:8080/v2",
+			auth: {
+				type: "oauth2",
+				clientId: "id",
+				clientSecret: "s",
+				tokenUrl: "http://localhost/token",
+				tokenCache: { disabled: true },
+			},
+			retry: { initialDelay: 1, maxDelay: 5 },
+			logger: { level: "none" },
+		})
+		return { client, calls }
+	}
+	const status = (code: number) => () => Response.json({}, { status: code })
+
+	it("refreshes the token once, then reports the 401", async () => {
+		const { client, calls } = setup([status(401)])
+		await expect(client.authentication.getAuthentication()).rejects.toBeInstanceOf(CamundaAuthError)
+		expect(calls).toEqual({ token: 2, api: 2 })
+	})
+
+	it("succeeds when the refreshed token is accepted", async () => {
+		const { client, calls } = setup([status(401), status(200)])
+		await client.authentication.getAuthentication()
+		expect(calls).toEqual({ token: 2, api: 2 })
+	})
+
+	it("does not refresh again when a retry of the same request gets a 401", async () => {
+		const { client, calls } = setup([status(401), status(500), status(401)])
+		await expect(client.authentication.getAuthentication()).rejects.toBeInstanceOf(CamundaAuthError)
+		expect(calls).toEqual({ token: 2, api: 3 })
+	})
+
+	it("refreshes when the first 401 comes on a retry", async () => {
+		const { client, calls } = setup([status(500), status(401), status(200)])
+		await client.authentication.getAuthentication()
+		expect(calls).toEqual({ token: 2, api: 3 })
+	})
+})
+
+describe("HttpClient logging", () => {
+	it("keeps credentials out of the log and leaves the events as they are", async () => {
+		stubFetch()
+		const logged: unknown[] = []
+		const client = new CamundaClient({
+			baseUrl: "http://localhost:8080/v2",
+			auth: { type: "bearer", token: "tok-123" },
+			logger: { level: "debug", sink: (_level, _message, data) => logged.push(data) },
+		})
+		const events: { request?: unknown; raw?: unknown } = {}
+		client.on("request", (e) => {
+			events.request = e
+		})
+		client.on("rawResponse", (e) => {
+			events.raw = e
+		})
+
+		await client.user.createUser({ username: "ann", password: "pw-456" } as never)
+
+		expect(JSON.stringify(logged)).toContain("ann")
+		expect(JSON.stringify(logged)).not.toMatch(/tok-123|pw-456/)
+		expect(events.request).toMatchObject({
+			headers: { Authorization: "Bearer tok-123" },
+			body: { username: "ann", password: "pw-456" },
+		})
+		expect(events.raw).toMatchObject({ requestHeaders: { Authorization: "Bearer tok-123" } })
 	})
 })

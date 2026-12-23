@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs"
 import type { CamundaClient } from "@bpmnkit/api"
 import type { Command, RunContext } from "@bpmnkit/cli-sdk"
-import { badge, buildReport } from "../report.js"
+import { badge, buildReport, esc } from "../report.js"
 
 interface IncidentItem {
 	incidentKey: string
@@ -95,7 +95,8 @@ export const incidentsCommand: Command = {
 					{ header: "Incident Key", render: (r) => asIncident(r).incidentKey ?? "", isHtml: false },
 					{
 						header: "Process Instance",
-						render: (r) => `<span class="key">${asIncident(r).processInstanceKey ?? ""}</span>`,
+						render: (r) =>
+							`<span class="key">${esc(String(asIncident(r).processInstanceKey ?? ""))}</span>`,
 						isHtml: true,
 					},
 					{ header: "Process", render: (r) => asIncident(r).processDefinitionId ?? "" },
