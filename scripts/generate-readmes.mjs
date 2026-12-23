@@ -2991,7 +2991,9 @@ CLIs, so it is locked down by default:
   are refused.
 - **AI CLIs without tools.** \`claude\`, \`copilot\` and \`gemini\` run with permission checks
   on, no built-in tools (no shell, file or web access), in an empty temporary folder, and
-  without your own MCP servers, settings or extensions. A \`/chat\` diagram edit may call only
+  without your own MCP servers, settings or extensions. \`copilot\` has no switch for that: it
+  keeps read-only tools for the empty folder, and MCP servers from its plugins can still start,
+  but their tools are refused. A \`/chat\` diagram edit may call only
   the proxy's diagram MCP tools, and \`compose_diagram\` runs the model's code in an
   \`isolated-vm\` isolate. Request data reaches the model fenced as untrusted input.
   \`askText\` gives other callers, such as \`bpmnkit ask\`, the same lockdown.

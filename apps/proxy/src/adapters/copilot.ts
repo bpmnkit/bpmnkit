@@ -3,6 +3,9 @@
  * Note: the old `gh copilot` extension was deprecated Oct 2025 and is no longer supported.
  */
 import { spawn } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
 import {
 	BPMN_MCP_SERVER,
 	BPMN_MCP_TOOL_NAMES,
@@ -27,9 +30,14 @@ export async function available(): Promise<boolean> {
  * lifts the path and URL checks) a prompt-mode run refuses every tool call that
  * needs approval; the `--deny-tool` rules win over any allow rule the developer
  * has saved, and cover the shell, file writes and URL access. The only tools
- * approved are the proxy's own diagram tools, one by one.
+ * approved are the proxy's own diagram tools, one by one. The CLI has no switch
+ * that leaves all of the developer's MCP servers out, so each is disabled by name.
  */
-export function buildArgs(options: { prompt: string; mcpConfigFile: string | null }): string[] {
+export function buildArgs(options: {
+	prompt: string
+	mcpConfigFile: string | null
+	userMcpServers?: readonly string[]
+}): string[] {
 	const args = [
 		"-p",
 		options.prompt,
@@ -41,11 +49,30 @@ export function buildArgs(options: { prompt: string; mcpConfigFile: string | nul
 		"--no-ask-user",
 		"--disallow-temp-dir",
 	]
+	for (const name of options.userMcpServers ?? []) {
+		// The run's own server replaces one of the same name; disabling it would stop both.
+		if (options.mcpConfigFile && name === BPMN_MCP_SERVER) continue
+		args.push(`--disable-mcp-server=${name}`)
+	}
 	if (options.mcpConfigFile) {
 		args.push("--additional-mcp-config", `@${options.mcpConfigFile}`)
 		for (const name of BPMN_MCP_TOOL_NAMES) args.push(`--allow-tool=${BPMN_MCP_SERVER}(${name})`)
 	}
 	return args
+}
+
+/** The names of the MCP servers in the developer's own Copilot configuration. */
+export function userMcpServers(): string[] {
+	const file = join(process.env.COPILOT_HOME || join(homedir(), ".copilot"), "mcp-config.json")
+	try {
+		const config = JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: unknown } | null
+		return Object.keys(config?.mcpServers ?? {})
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+			console.warn(`[copilot] cannot read ${file}: MCP servers it configures are not disabled`)
+		}
+		return []
+	}
 }
 
 export async function stream(
@@ -55,7 +82,7 @@ export async function stream(
 	onToken: (text: string) => void,
 ): Promise<void> {
 	const prompt = `${withUntrustedInputRule(systemPrompt)}\n\n${renderLastUserTurn(messages)}`
-	const args = buildArgs({ prompt, mcpConfigFile })
+	const args = buildArgs({ prompt, mcpConfigFile, userMcpServers: userMcpServers() })
 
 	console.log(`[copilot] spawning with MCP: ${mcpConfigFile !== null}`)
 

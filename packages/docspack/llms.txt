@@ -53,7 +53,7 @@ npx bpmnkit-docs ask "how do I deploy a process"
 - [bpmnkit CLI — Worker commands](.llms/chunks/cli.casen.worker-commands.md) — 233 tokens
 - [bpmnkit CLI — Local engine (Reebe)](.llms/chunks/cli.casen.local-engine-reebe.md) — 369 tokens
 - [bpmnkit CLI — Local proxy](.llms/chunks/cli.casen.local-proxy.md) — 305 tokens
-- [bpmnkit CLI — Local proxy — Who can use the proxy](.llms/chunks/cli.casen.local-proxy-who-can-use-the-proxy.md) — 842 tokens
+- [bpmnkit CLI — Local proxy — Who can use the proxy](.llms/chunks/cli.casen.local-proxy-who-can-use-the-proxy.md) — 917 tokens
 - [bpmnkit CLI — Local proxy — Who can use the proxy (2)](.llms/chunks/cli.casen.local-proxy-who-can-use-the-proxy-2.md) — 105 tokens
 - [bpmnkit CLI — MCP Server Mode](.llms/chunks/cli.casen.mcp-server-mode.md) — 204 tokens
 - [bpmnkit check](.llms/chunks/cli.check.md) — 224 tokens

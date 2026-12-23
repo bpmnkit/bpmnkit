@@ -45,9 +45,12 @@ proxy. The things most worth reporting are therefore:
   and writes project files, and starts AI CLIs. By default it listens on loopback only, answers
   only requests whose `Host` is a loopback name, and serves only first-party and loopback
   browser origins (others get `403`); its file routes are confined to workspace roots and model
-  files. The AI CLIs it starts (`claude`, `copilot`, `gemini`) run with permission checks on,
-  no built-in tools — no shell, file or web access — and none of the developer's own MCP
-  servers or settings; a `/chat` run may call only the proxy's own diagram-editing MCP tools,
+  files. The AI CLIs it starts (`claude`, `copilot`, `gemini`) run with permission checks on, in
+  an empty folder, without shell, file-write or web access. `claude` and `gemini` get no built-in
+  tools and start none of the developer's own MCP servers. `copilot` has no switch for either: it
+  keeps its read-only tools, which need an approval that a run never gives outside the empty
+  folder; the MCP servers in the developer's `mcp-config.json` are disabled by name, and servers
+  from other places, such as plugins, can still start, but their tools are refused. A `/chat` run may call only the proxy's own diagram-editing MCP tools,
   which run model-written code in an `isolated-vm` isolate. Request data reaches the model
   fenced and marked as untrusted. The built-in job workers
   and file triggers serve only a cluster on this machine unless `BPMNKIT_WORKERS_REMOTE=true`. Anything that gets a web page, or a machine on the network,

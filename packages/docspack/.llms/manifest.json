@@ -503,14 +503,16 @@
 		{
 			"id": "cli.casen.local-proxy-who-can-use-the-proxy",
 			"file": "chunks/cli.casen.local-proxy-who-can-use-the-proxy.md",
-			"tokens": 842,
+			"tokens": 917,
 			"tags": [
 				"cli",
 				"casen",
 				"local",
 				"proxy"
 			],
-			"entities": []
+			"entities": [
+				"mcp-config.json"
+			]
 		},
 		{
 			"id": "cli.casen.local-proxy-who-can-use-the-proxy-2",

@@ -24,7 +24,9 @@ your browser can send requests to `localhost`, so the proxy checks every request
   `bpmnkit ask` start `claude`, `copilot` or `gemini` with permission checks on and no
   built-in tools: the model cannot run commands, read or write files, or open URLs. Each run
   starts in an empty temporary folder and loads none of your own MCP servers, settings,
-  plugins or extensions. A `/chat` run that edits a diagram gets only the proxy's diagram
+  plugins or extensions. `copilot` is the exception, because it has no switch for that: it keeps
+  its read-only tools for the empty folder, the MCP servers in your `mcp-config.json` are
+  disabled by name, and servers from plugins can still start, but their tools are refused. A `/chat` run that edits a diagram gets only the proxy's diagram
   tools (`get_diagram`, `compose_diagram`, `add_elements`, `remove_elements`,
   `update_element`, `set_condition`, `add_http_call`, `find_connectors`, `add_connector`,
   `replace_diagram`); they change the diagram in the MCP server's memory, and
@@ -43,8 +45,8 @@ your browser can send requests to `localhost`, so the proxy checks every request
 | CLI | Flags the proxy passes |
 |---|---|
 | `claude` | `-p --system-prompt … --tools "" --strict-mcp-config --setting-sources "" --permission-mode dontAsk --disable-slash-commands --no-session-persistence`, plus `--mcp-config <run config> --allowedTools mcp__bpmn__…` for diagram edits. The conversation goes on stdin. |
-| `copilot` | `-p … --deny-tool=shell --deny-tool=write --deny-tool=url --disable-builtin-mcps --no-custom-instructions --no-ask-user --disallow-temp-dir`, plus `--additional-mcp-config @<run config> --allow-tool=bpmn(<tool>)` per diagram tool. |
-| `gemini` | `--prompt … --approval-mode default --admin-policy <deny-all> --policy <deny-all> --extensions none --skip-trust`, where the policy denies every tool and trust covers only the empty run folder. |
+| `copilot` | `-p … --deny-tool=shell --deny-tool=write --deny-tool=url --disable-builtin-mcps --no-custom-instructions --no-ask-user --disallow-temp-dir`, `--disable-mcp-server=<name>` per server in your `mcp-config.json`, plus `--additional-mcp-config @<run config> --allow-tool=bpmn(<tool>)` per diagram tool. |
+| `gemini` | `--prompt … --approval-mode default --admin-policy <deny-all> --policy <deny-all> --extensions none --allowed-mcp-server-names bpmnkit-allows-none --skip-trust`, where the policy denies every tool and trust covers only the empty run folder. |
 
 ---
 Source: https://bpmnkit.com/docs/cli/casen
