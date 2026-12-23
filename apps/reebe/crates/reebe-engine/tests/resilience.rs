@@ -5,7 +5,8 @@ mod common;
 
 use base64::Engine as _;
 use reebe_db::records::DbRecord;
-use reebe_db::{InMemoryBackend, StateBackend};
+use reebe_db::state::process_instances::ProcessInstance;
+use reebe_db::{InMemoryBackend, SqlxBackend, StateBackend};
 use reebe_engine::{Engine, EngineHandle, RealClock};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -302,6 +303,162 @@ async fn cancelling_an_instance_ends_the_instances_it_called() {
     let jobs = backend.list_jobs();
     let open = jobs.iter().filter(|j| j.state == "ACTIVATABLE").count();
     assert_eq!(open, 1, "{jobs:?}");
+}
+
+/// Two processes that call each other, `ping` and `pong`.
+fn calling_in_a_loop() -> [String; 2] {
+    [("ping", "pong"), ("pong", "ping")].map(|(id, called)| {
+        let body = format!(
+            r#"<bpmn:startEvent id="s"/><bpmn:callActivity id="c"><bpmn:extensionElements><zeebe:calledElement processId="{called}"/></bpmn:extensionElements></bpmn:callActivity>
+<bpmn:sequenceFlow id="f" sourceRef="s" targetRef="c"/>"#
+        );
+        document(id, &body)
+    })
+}
+
+/// Process instances 1 to `count`, each called by the one before it, as if the engine had
+/// started them.
+async fn insert_call_chain(backend: &dyn StateBackend, count: i64) {
+    for key in 1..=count {
+        let instance = ProcessInstance {
+            key,
+            partition_id: 1,
+            process_definition_key: 1,
+            bpmn_process_id: "caller".to_string(),
+            version: 1,
+            state: "ACTIVE".to_string(),
+            start_date: chrono::Utc::now(),
+            end_date: None,
+            parent_process_instance_key: (key > 1).then_some(key - 1),
+            parent_element_instance_key: None,
+            root_process_instance_key: key,
+            tenant_id: "<default>".to_string(),
+        };
+        backend.insert_process_instance(&instance).await.unwrap();
+    }
+}
+
+/// The commands are processed here one by one, up to a number of them: an engine that runs
+/// the loop without a limit would never let the test go on.
+#[tokio::test]
+async fn processes_that_call_each_other_stop_at_the_call_depth_limit() {
+    let backend = Arc::new(InMemoryBackend::new());
+    let (engine, _handle) = Engine::new(
+        backend.clone() as Arc<dyn StateBackend>,
+        1,
+        Arc::new(RealClock),
+    );
+    let mut position = 0;
+    let mut run = async |value_type: &str, intent: &str, payload: Value| {
+        let record = DbRecord {
+            partition_id: 1,
+            position: 0,
+            record_type: "COMMAND".to_string(),
+            value_type: value_type.to_string(),
+            intent: intent.to_string(),
+            record_key: 0,
+            timestamp_ms: 0,
+            payload,
+            source_position: None,
+            tenant_id: "<default>".to_string(),
+        };
+        backend
+            .append_command(record, Box::new(|_| ()))
+            .await
+            .unwrap();
+        for _ in 0..500 {
+            let commands = backend
+                .fetch_commands_from(1, position + 1, 1)
+                .await
+                .unwrap();
+            let Some(command) = commands.first() else {
+                return;
+            };
+            assert!(engine.process_one(command).await);
+            position = command.position;
+        }
+        panic!("the processes still call each other");
+    };
+    for xml in calling_in_a_loop() {
+        let content = base64::engine::general_purpose::STANDARD.encode(xml);
+        let resources = json!({ "resources": [{ "name": "p.bpmn", "content": content }] });
+        run("DEPLOYMENT", "CREATE", resources).await;
+    }
+    insert_call_chain(backend.as_ref(), 980).await;
+    let payload =
+        json!({ "bpmnProcessId": "ping", "version": -1, "parentProcessInstanceKey": "980" });
+    run("PROCESS_INSTANCE_CREATION", "CREATE", payload).await;
+
+    // The first instance and the 1,000 below it.
+    let instances = backend.list_process_instances();
+    assert_eq!(instances.len(), 1001);
+    let incidents = backend.list_incidents();
+    assert_eq!(incidents.len(), 1, "{incidents:?}");
+    assert_eq!(incidents[0].error_type, "CALLED_ELEMENT_ERROR");
+    assert_eq!(incidents[0].element_id, "c");
+    let message = incidents[0].error_message.as_deref().unwrap();
+    assert!(message.contains("1001 calls deep"), "{message}");
+
+    // Resolving the incident tries the call again, which is still too deep.
+    let resolve = json!({ "incidentKey": incidents[0].key.to_string() });
+    run("INCIDENT", "RESOLVE", resolve).await;
+    assert_eq!(backend.list_incidents().len(), 2);
+    assert_eq!(backend.list_process_instances().len(), 1001);
+
+    let started = instances
+        .iter()
+        .find(|p| p.parent_process_instance_key == Some(980))
+        .unwrap();
+    let cancel = json!({ "processInstanceKey": started.key.to_string() });
+    run("PROCESS_INSTANCE", "CANCEL", cancel).await;
+    let instances = backend.list_process_instances();
+    let active = instances.iter().filter(|p| p.state == "ACTIVE").count();
+    assert_eq!(active, 980);
+}
+
+#[tokio::test]
+async fn the_call_depth_limit_holds_on_a_database() {
+    let Some(pool) = common::setup_db(5).await else {
+        eprintln!("REEBE_DATABASE__URL not set — skipping");
+        return;
+    };
+    let engine = common::start_engine_with_clock(pool.clone(), Arc::new(RealClock));
+    for xml in calling_in_a_loop() {
+        deploy(&engine.handle, &xml).await.expect("deployed");
+    }
+    insert_call_chain(&SqlxBackend::new(pool.clone()), 980).await;
+    let payload =
+        json!({ "bpmnProcessId": "ping", "version": -1, "parentProcessInstanceKey": "980" });
+    send(
+        &engine.handle,
+        "PROCESS_INSTANCE_CREATION",
+        "CREATE",
+        payload,
+    )
+    .await
+    .expect("instance creation");
+    let mut found = None;
+    for _ in 0..1000 {
+        found = sqlx::query_as::<_, (String, String)>(
+            "SELECT error_type, error_message FROM incidents",
+        )
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
+        if found.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (error_type, message) = found.expect("an incident");
+    assert_eq!(error_type, "CALLED_ELEMENT_ERROR");
+    assert!(message.contains("1001 calls deep"), "{message}");
+    let instances: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM process_instances")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(instances, 1001);
+    engine.stop();
 }
 
 /// A process that calls itself keeps running if one call escapes the cancellation, so it

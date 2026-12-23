@@ -329,6 +329,30 @@ impl StateBackend for SqlxBackend {
             .await
     }
 
+    async fn count_calling_process_instances(&self, key: i64, limit: i64) -> Result<i64> {
+        // Planned each time: PostgreSQL keeps the plan of a prepared statement, and one made
+        // while the table was small scans the whole table for every caller. For the same
+        // reason the recursive term is a subquery and not a join, which PostgreSQL plans
+        // for more callers than there are.
+        let count = sqlx::query_scalar::<_, i64>(
+            "WITH RECURSIVE callers(key, depth) AS (
+                 SELECT parent_process_instance_key, CAST(1 AS BIGINT)
+                 FROM process_instances WHERE key = $1
+                 UNION ALL
+                 SELECT (SELECT p.parent_process_instance_key
+                         FROM process_instances p WHERE p.key = c.key), c.depth + 1
+                 FROM callers c WHERE c.key IS NOT NULL AND c.depth < $2
+             )
+             SELECT COUNT(key) FROM callers",
+        )
+        .persistent(false)
+        .bind(key)
+        .bind(limit)
+        .fetch_one(&mut *self.conn().acquire().await?)
+        .await?;
+        Ok(count)
+    }
+
     async fn count_active_process_instances(&self) -> Result<i64> {
         ProcessInstanceRepository::with_conn(self.conn())
             .count_active()

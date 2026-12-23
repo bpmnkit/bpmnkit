@@ -510,6 +510,18 @@ impl StateBackend for InMemoryBackend {
             .ok_or_else(|| DbError::NotFound(format!("Process instance {key}")))
     }
 
+    async fn count_calling_process_instances(&self, key: i64, limit: i64) -> Result<i64> {
+        let store = self.store.lock().unwrap();
+        let caller = |key: &i64| {
+            store
+                .process_instances
+                .get(key)?
+                .parent_process_instance_key
+        };
+        let callers = std::iter::successors(caller(&key), caller);
+        Ok(callers.zip(0..limit).count() as i64)
+    }
+
     async fn count_active_process_instances(&self) -> Result<i64> {
         let store = self.store.lock().unwrap();
         let count = store
