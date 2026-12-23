@@ -1,13 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import { evaluate, evaluateUnaryTests } from "../src/evaluator.js"
 import { BoundedRegExp } from "../src/linear-regex.js"
 import { parseExpression, parseUnaryTests } from "../src/parser.js"
 import type { FeelFunction } from "../src/types.js"
 import { toJs } from "../src/types.js"
-
-// The tests of the step budget run for seconds without yielding. A turn of the event loop
-// between tests lets the worker answer vitest, which otherwise gives up after 60 s.
-afterEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+import { settle } from "./settle.js"
 
 function run(expression: string, vars: Record<string, unknown> = {}): unknown {
 	const { ast, errors } = parseExpression(expression)
@@ -47,7 +44,8 @@ describe("limits of one evaluation", () => {
 		],
 		["function calls count too", fib(80), null],
 		["function calls within the budget return", fib(15), 987],
-	])("%s", { timeout: 120_000 }, (_name, expression, expected) => {
+	])("%s", { timeout: 120_000 }, async (_name, expression, expected) => {
+		await settle()
 		expect(run(expression)).toBe(expected)
 	})
 

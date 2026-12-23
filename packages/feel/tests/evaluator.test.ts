@@ -1,13 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { FeelNumber } from "../src/decimal.js"
 import { MAX_ITERATIONS, evaluate, evaluateUnaryTests } from "../src/evaluator.js"
 import type { EvalContext } from "../src/evaluator.js"
 import { parseExpression, parseUnaryTests } from "../src/parser.js"
 import { toJs } from "../src/types.js"
-
-// Some tests here run for tens of seconds on a shared runner without ever yielding. A turn of the
-// event loop between tests lets the worker answer vitest, which otherwise gives up after 60 s.
-afterEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+import { settle } from "./settle.js"
 
 /** Evaluates, with FEEL numbers taken out as JS numbers so results compare with plain literals. */
 function eval_(input: string, vars: Record<string, unknown> = {}): unknown {
@@ -458,7 +455,8 @@ describe("fuzz regressions", () => {
 		expect(eval_("union([{a: 1}], [{a: 1}], [1, 1])")).toEqual([{ a: 1 }, 1])
 	})
 
-	it("stops at MAX_ITERATIONS: a bigger range or for/some/every is null (fuzz 45751539260)", () => {
+	it("stops at MAX_ITERATIONS: a bigger range or for/some/every is null (fuzz 45751539260)", async () => {
+		await settle()
 		expect(MAX_ITERATIONS).toBe(1_000_000)
 		// Up to the limit, and combinations that only pass it while iterating, do ~1M steps:
 		// no wall-clock bound, as shared CI runners are an order of magnitude slower.
@@ -466,14 +464,15 @@ describe("fuzz regressions", () => {
 		expect(eval_("count(for x in 1..1000, y in 1..1000 return 1)")).toBe(1000000)
 		expect(eval_("for x in 1..1000, y in 1..1001 return 1")).toBeNull()
 		expect(eval_("every x in 1..1001, y in 1..1000 satisfies x > 0")).toBeNull()
-	}, 60_000)
+	}, 180_000)
 
 	// `for` and `some` each step to the limit: one test each, so vitest hears from the worker between.
 	const loops = "a in 1..1000000, b in 1..1000000, c in []"
 	it.each([`for ${loops} return 1`, `some ${loops} satisfies true`])(
 		"counts values that lead to no combination towards the limit: %s",
 		{ timeout: 180_000 },
-		(expression) => {
+		async (expression) => {
+			await settle()
 			expect(eval_(expression)).toBeNull()
 		},
 	)
