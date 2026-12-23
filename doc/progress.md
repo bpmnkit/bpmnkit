@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-23 — hardening: proxy, CLI, drop, API client, workflows
+
+- `apps/proxy`: CLI worker passes placeholder values as environment variables and checks every command against `BPMNKIT_CLI_ALLOWED`; secrets resolve only in task headers and are redacted from logs and job errors; JS worker runs in `isolated-vm`; async sandbox runs are bounded after an `await`; MCP tools call only operations in the spec and write only plain file names; request errors answer 400/500; metadata and `configFolder` stay in the workspace root.
+- `apps/drop`: pinned drops stay pinned; delete and expiry empty the live room; expiry works in chunks; AI limits and budget are atomic, with 3 uncached reviews per hour; restore takes the human check.
+- CLI, `@bpmnkit/api`, `@bpmnkit/connector-gen`, `casen-report`: credentials hidden in error output and logs; one token refresh per request; control characters replaced in terminal output; names from specs stay in their FEEL position and the base URL is added once; report values escaped. `yaml` ^2.8.3.
+- Workflows: the consumable check runs in its own read-only job before release; checksum-verified wasm-pack everywhere; explicit read-only permissions.
+
 ## 2026-12-23 — mainfix #386: stale Cargo.lock after version packages
 
 - #376 bumped the landkit crates to 0.10.0 in their `Cargo.toml` but left `Cargo.lock` at 0.9.1, so `cargo clippy --locked` (bosun `lint` gate) failed on main. `Cargo.lock` regenerated (`cargo update -w`, 4 workspace entries only). Closes #386.

@@ -2205,7 +2205,7 @@ proxy's built-in worker daemon picks up jobs automatically.
 
 | Job type | Purpose |
 |---|---|
-| `io.bpmnkit:cli:1` | Run any shell command; `{{var}}` interpolation; outputs stdout/stderr/exitCode |
+| `io.bpmnkit:cli:1` | Run any shell command; `{{var}}` values are passed as environment variables, never as shell text; outputs stdout/stderr/exitCode |
 | `io.bpmnkit:llm:1` | Call Claude/Copilot/Gemini with a prompt; auto-detects available adapter |
 | `io.bpmnkit:fs:read:1` | Read a file into a process variable |
 | `io.bpmnkit:fs:write:1` | Write a process variable to a file |

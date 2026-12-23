@@ -31,18 +31,49 @@ type WorkerHandler = (job: WorkerJob) => Promise<Record<string, unknown>>
 const VAR_RE = /\{\{([\w.]+)\}\}/g
 
 /**
- * Replace `{{varName}}` and `{{secrets.NAME}}` placeholders in a string.
+ * The value of one placeholder key (`varName` or `secrets.NAME`), if it has one.
  * Secrets are read from `process.env` (proxy runs in Node.js).
  */
-export function interpolate(template: string, vars: Record<string, unknown>): string {
-	return template.replace(VAR_RE, (match, key: string) => {
-		if (key.startsWith("secrets.")) {
-			const secretName = key.slice("secrets.".length)
-			return process.env[secretName] ?? match
+export function resolvePlaceholder(key: string, vars: Record<string, unknown>): string | undefined {
+	if (key.startsWith("secrets.")) return process.env[key.slice("secrets.".length)]
+	const val = vars[key]
+	return val !== undefined ? String(val) : undefined
+}
+
+/**
+ * Replace `{{varName}}` and `{{secrets.NAME}}` placeholders in a string, in a
+ * single pass. Pass `secrets: false` when the template is itself a variable's
+ * value, or when the result is shown: secret placeholders then stay as they are.
+ */
+export function interpolate(
+	template: string,
+	vars: Record<string, unknown>,
+	{ secrets = true }: { secrets?: boolean } = {},
+): string {
+	return template.replace(VAR_RE, (match, key: string) =>
+		!secrets && key.startsWith("secrets.") ? match : (resolvePlaceholder(key, vars) ?? match),
+	)
+}
+
+/** `text` with the value of every secret the job's headers use replaced by its placeholder. */
+export function redactSecrets(job: WorkerJob, text: string): string {
+	const replacements: Array<[value: string, placeholder: string]> = []
+	for (const header of Object.values(job.customHeaders)) {
+		for (const [placeholder, key = ""] of String(header).matchAll(VAR_RE)) {
+			const value = key.startsWith("secrets.") ? resolvePlaceholder(key, {}) : undefined
+			if (!value) continue
+			// Command output is trimmed before it is reported, so a trimmed secret counts too.
+			for (const form of [value, value.trim(), encodeURI(value), encodeURIComponent(value)]) {
+				if (form) replacements.push([form, placeholder])
+			}
 		}
-		const val = vars[key]
-		return val !== undefined ? String(val) : match
-	})
+	}
+	// Longest first, so one secret inside another does not leave a remainder.
+	replacements.sort((a, b) => b[0].length - a[0].length)
+	return replacements.reduce(
+		(acc, [value, placeholder]) => acc.replaceAll(value, () => placeholder),
+		text,
+	)
 }
 
 // ── Registry ──────────────────────────────────────────────────────────────────
@@ -138,7 +169,8 @@ async function failJob(
 
 // ── Dispatch ──────────────────────────────────────────────────────────────────
 
-async function dispatchJob(
+/** Runs one job and reports its outcome. Exported for tests. */
+export async function dispatchJob(
 	baseUrl: string,
 	authHeader: string,
 	job: WorkerJob,
@@ -155,7 +187,7 @@ async function dispatchJob(
 		console.log(`[worker] job ${job.jobKey} completed in ${durationMs}ms`)
 	} catch (err) {
 		const durationMs = Date.now() - startMs
-		const message = err instanceof Error ? err.message : String(err)
+		const message = redactSecrets(job, err instanceof Error ? err.message : String(err))
 		console.error(`[worker] job ${job.jobKey} failed: ${message}`)
 		await failJob(baseUrl, authHeader, job.jobKey, message, 0)
 		onJobFail(job, message, durationMs)

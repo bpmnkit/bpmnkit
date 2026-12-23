@@ -98,6 +98,10 @@ describe("GET /element-templates", () => {
 			new URLSearchParams({ root, file: "a/order.bpmn", configFolder: "../.camunda" }),
 		)
 		expect(status).toBe(400)
+		const whole = await handleElementTemplates(
+			new URLSearchParams({ root, configFolder: "../.camunda" }),
+		)
+		expect(whole.status).toBe(400)
 	})
 
 	it("needs an existing root and file", async () => {

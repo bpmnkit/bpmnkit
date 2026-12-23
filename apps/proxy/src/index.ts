@@ -299,7 +299,7 @@ function collectFiles(root: string, dir: string): FsFileInfo[] {
 			} catch {
 				/* skip unreadable files */
 			}
-			const meta = readMeta(abs)
+			const meta = workspace.contains(root, sidecarPath(abs)) ? readMeta(abs) : null
 			const nameNoExt = basename(entry.name, extname(entry.name))
 			results.push({ relativePath: rel, name: nameNoExt, absPath: abs, fileType, content, meta })
 		}
@@ -318,10 +318,29 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
 	res.end(JSON.stringify(body))
 }
 
-const handleRequest: http.RequestListener = async (req, res) => {
+const handleRequest: http.RequestListener = (req, res) => {
+	routeRequest(req, res).catch((err: unknown) => {
+		// Only the kind of error: its message can carry a URL or a credential.
+		const { name, code, cause } = err as { name?: string; code?: string; cause?: { code?: string } }
+		const path = (req.url ?? "").split("?")[0]
+		console.error(
+			`[server] ${req.method} ${path} failed: ${name ?? "Error"} ${code ?? cause?.code ?? ""}`.trimEnd(),
+		)
+		if (res.headersSent) res.destroy()
+		else sendJson(res, 500, { error: "Internal error" })
+	})
+}
+
+async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
 	if (guardRequest(accessPolicy, req, res)) return
 
-	const url = new URL(req.url ?? "/", `http://localhost:${PORT}`)
+	let url: URL
+	try {
+		url = new URL(req.url ?? "/", `http://localhost:${PORT}`)
+	} catch {
+		sendJson(res, 400, { error: "Invalid URL" })
+		return
+	}
 
 	console.log(`[server] ${req.method} ${url.pathname}`)
 

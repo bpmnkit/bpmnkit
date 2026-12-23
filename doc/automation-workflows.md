@@ -56,7 +56,7 @@ All built-in workers follow this convention:
 | **Job type** | `io.bpmnkit:<name>:<version>` |
 | **Primary inputs** | Process variables (set via IO mapping) |
 | **Static config** | Zeebe task headers (set at design time, never change at runtime) |
-| **Secrets** | `{{secrets.NAME}}` in any header or variable value |
+| **Secrets** | `{{secrets.NAME}}` in any header (not in variable values) |
 | **Outputs** | Returned as output variables via `job.complete({ ... })` |
 | **Errors** | Job fails → incident created → visible in Studio |
 
@@ -290,7 +290,7 @@ actually execute shell commands, call an LLM, and read/write files.
 - [x] Worker security hardening
   - CLI worker: optional `allowedCommands` allowlist via `BPMNKIT_CLI_ALLOWED` env var
   - FS worker: optional `rootDir` restriction via `BPMNKIT_FS_ROOT` env var
-  - JS worker: stricter sandbox using `node:vm` `runInNewContext`
+  - JS worker: runs in an `isolated-vm` isolate (10 s, 64 MB)
 
 ---
 
