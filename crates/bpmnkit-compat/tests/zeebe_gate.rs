@@ -186,3 +186,23 @@ fn assert_deployable_xml_checks_the_bytes_for_their_declared_version() {
         .expect_err("refused");
     assert_eq!(err.camunda_version, "8.7");
 }
+
+/// Each gateway and condition used to scan every flow of the process.
+#[test]
+fn many_gateways_are_checked_quickly() {
+    let n = 15_000;
+    let mut xml = String::from(
+        r#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d" targetNamespace="t"><bpmn:process id="p" isExecutable="true"><bpmn:exclusiveGateway id="g0"/>"#,
+    );
+    for i in 1..=n {
+        let p = i - 1;
+        xml += &format!(
+            r#"<bpmn:exclusiveGateway id="g{i}"/><bpmn:task id="t{i}"/><bpmn:sequenceFlow id="a{i}" sourceRef="g{p}" targetRef="g{i}"/><bpmn:sequenceFlow id="b{i}" sourceRef="g{p}" targetRef="t{i}"/><bpmn:sequenceFlow id="c{i}" sourceRef="t{i}" targetRef="g{i}"/>"#
+        );
+    }
+    xml += "</bpmn:process></bpmn:definitions>";
+    let start = std::time::Instant::now();
+    validate_deployable_xml(&xml, &ValidateOptions::default());
+    let took = start.elapsed();
+    assert!(took.as_secs() < 15, "{took:?}");
+}

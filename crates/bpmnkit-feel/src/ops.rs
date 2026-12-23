@@ -11,7 +11,7 @@ use crate::temporal::{
     format_time, format_years_months_duration, same_time_kind, shift_months, shift_time,
     time_to_seconds, weekday,
 };
-use crate::value::{Context, DaysTimeDuration, Value, YearsMonthsDuration};
+use crate::value::{DaysTimeDuration, Value, YearsMonthsDuration, MAX_STRING_LEN};
 use crate::{Decimal, RoundingStrategy};
 use std::cmp::Ordering;
 
@@ -409,46 +409,66 @@ pub fn get_property(v: &Value, key: &str) -> Value {
 
 /// Renders a value the way FEEL's `string()` does. Strings nested inside a
 /// list or context are quoted; a string rendered on its own is not.
-fn stringify(v: &Value, nested: bool) -> Option<String> {
-    match v {
-        Value::Null | Value::Range(_) | Value::Function(_) => None,
-        Value::String(s) if nested => Some(serde_json::to_string(s).unwrap_or_default()),
-        Value::String(s) => Some(s.clone()),
-        Value::List(items) => {
-            let parts: Vec<String> = items
-                .iter()
-                .map(|i| stringify(i, true).unwrap_or_else(|| "null".to_owned()))
-                .collect();
-            Some(format!("[{}]", parts.join(", ")))
-        }
-        Value::Context(c) => Some(stringify_context(c)),
-        Value::Boolean(b) => Some(b.to_string()),
-        // As Camunda's `string()`: `BigDecimal.toPlainString`, scale kept (`110.0`).
-        Value::Number(n) => Some(n.to_string()),
-        Value::Date(d) => Some(format_date(d)),
-        Value::Time(t) => Some(format_time(t)),
-        Value::DateTime(dt) => Some(format_date_time(dt)),
-        Value::DaysTimeDuration(d) => Some(format_days_time_duration(d.seconds)),
-        Value::YearsMonthsDuration(d) => Some(format_years_months_duration(d.months)),
+///
+/// Writes to `out`; `false` for a value without a text, and `Err` once `out` passes
+/// [`MAX_STRING_LEN`] (a list of `1e6000`s holds little and prints a lot).
+fn stringify(v: &Value, nested: bool, out: &mut String) -> Result<bool, TooLong> {
+    if out.len() > MAX_STRING_LEN {
+        return Err(TooLong);
     }
+    let nested_text = |v: &Value, out: &mut String| {
+        if !stringify(v, true, out)? {
+            out.push_str("null");
+        }
+        Ok(())
+    };
+    match v {
+        Value::Null | Value::Range(_) | Value::Function(_) => return Ok(false),
+        Value::String(s) if nested => out.push_str(&serde_json::to_string(s).unwrap_or_default()),
+        Value::String(s) => out.push_str(s),
+        Value::List(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                nested_text(item, out)?;
+            }
+            out.push(']');
+        }
+        Value::Context(c) => {
+            out.push('{');
+            for (i, (k, v)) in c.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(k);
+                out.push_str(": ");
+                nested_text(v, out)?;
+            }
+            out.push('}');
+        }
+        Value::Boolean(b) => out.push_str(if *b { "true" } else { "false" }),
+        // As Camunda's `string()`: `BigDecimal.toPlainString`, scale kept (`110.0`).
+        Value::Number(n) => out.push_str(&n.to_string()),
+        Value::Date(d) => out.push_str(&format_date(d)),
+        Value::Time(t) => out.push_str(&format_time(t)),
+        Value::DateTime(dt) => out.push_str(&format_date_time(dt)),
+        Value::DaysTimeDuration(d) => out.push_str(&format_days_time_duration(d.seconds)),
+        Value::YearsMonthsDuration(d) => out.push_str(&format_years_months_duration(d.months)),
+    }
+    Ok(true)
 }
 
-fn stringify_context(c: &Context) -> String {
-    let parts: Vec<String> = c
-        .iter()
-        .map(|(k, v)| {
-            format!(
-                "{k}: {}",
-                stringify(v, true).unwrap_or_else(|| "null".to_owned())
-            )
-        })
-        .collect();
-    format!("{{{}}}", parts.join(", "))
-}
+struct TooLong;
 
-/// FEEL `string()`; `None` for null.
+/// FEEL `string()`; `None` for null and for a text longer than [`MAX_STRING_LEN`].
 pub fn to_feel_string(v: &Value) -> Option<String> {
-    stringify(v, false)
+    let mut out = String::new();
+    match stringify(v, false, &mut out) {
+        Ok(true) => Some(out),
+        Ok(false) | Err(TooLong) => None,
+    }
 }
 
 #[cfg(test)]

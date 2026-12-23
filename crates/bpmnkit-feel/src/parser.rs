@@ -1,6 +1,6 @@
 //! Parser. Port of `packages/feel/src/parser.ts`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::str::FromStr;
 use std::sync::{Arc, OnceLock};
 
@@ -130,12 +130,25 @@ fn is_word(tok: &Token) -> bool {
     matches!(tok.kind, TokenKind::Name | TokenKind::Keyword)
 }
 
+/// Tallest syntax tree [`parse_expression`] and [`parse_unary_tests`] return. Trees are
+/// evaluated, printed and dropped by recursion, so their height has to be bounded for that to
+/// fit a 2 MiB thread stack. A postfix form (`a.b`, `a[1]`, `f()()`) counts twice: the
+/// evaluator and printer recurse into those, but loop over the operators of `a + b + c`.
+const MAX_HEIGHT: usize = 1000;
+
+/// Deepest nesting the parser follows (brackets, `if`s, prefix operators, type names). Lower
+/// than [`MAX_HEIGHT`], which long operator chains reach without recursion: one level passes
+/// through several parser functions.
+const MAX_NESTING: usize = 256;
+
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
-    names: HashSet<String>,
-    name_prefixes: HashSet<String>,
+    names: BTreeSet<String>,
     errors: Vec<ParseError>,
+    nesting: usize,
+    /// Height of the tallest subtree parsed since the enclosing construct began.
+    tallest: usize,
 }
 
 impl Parser {
@@ -144,18 +157,18 @@ impl Parser {
             .into_iter()
             .filter(|t| !matches!(t.kind, TokenKind::Whitespace | TokenKind::Comment))
             .collect();
-        let scope_names: Vec<&str> = options
-            .names
-            .iter()
-            .map(String::as_str)
-            .filter(|n| n.contains(' '))
-            .collect();
         Parser {
             tokens,
             pos: 0,
-            name_prefixes: prefixes_of(scope_names.iter().copied()),
-            names: scope_names.into_iter().map(String::from).collect(),
+            names: options
+                .names
+                .iter()
+                .filter(|n| n.contains(' '))
+                .cloned()
+                .collect(),
             errors: Vec::new(),
+            nesting: 0,
+            tallest: 0,
         }
     }
 
@@ -164,7 +177,16 @@ impl Parser {
     }
 
     fn is_known_prefix(&self, name: &str) -> bool {
-        builtin_names().1.contains(name) || self.name_prefixes.contains(name)
+        if builtin_names().1.contains(name) {
+            return true;
+        }
+        // The names starting with `name` sort together. Looked up rather than stored: every
+        // prefix of a long name takes the square of its length.
+        let words = format!("{name} ");
+        self.names
+            .range(words.clone()..)
+            .next()
+            .is_some_and(|n| n.starts_with(&words))
     }
 
     fn peek(&self, offset: usize) -> Option<&Token> {
@@ -254,15 +276,57 @@ impl Parser {
     // Expression parsing (Pratt)
     // -------------------------------------------------------------------------
 
+    /// Runs `parse` one nesting level down. Past [`MAX_NESTING`] it gives up on the input.
+    fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        if self.nesting >= MAX_NESTING {
+            self.too_deep(MAX_NESTING);
+            return None;
+        }
+        self.nesting += 1;
+        let result = parse(self);
+        self.nesting -= 1;
+        result
+    }
+
+    /// Reports the limit and skips the rest of the input, so that no caller parses on.
+    fn too_deep(&mut self, limit: usize) {
+        if let Some(tok) = self.peek(0).or(self.tokens.last()) {
+            let (start, end) = (tok.start, tok.end);
+            self.error(
+                format!("Expression is nested more than {limit} levels deep"),
+                start,
+                end,
+            );
+        }
+        self.pos = self.tokens.len();
+    }
+
     fn parse_expression(&mut self, min_prec: u8) -> Option<Node> {
+        let siblings = std::mem::take(&mut self.tallest);
+        let result = self.nested(|p| p.parse_operators(min_prec));
+        self.tallest = self.tallest.max(siblings);
+        result
+    }
+
+    /// Leaves the height of the expression in `tallest`.
+    fn parse_operators(&mut self, min_prec: u8) -> Option<Node> {
         self.peek(0)?;
         let mut left = self.parse_prefix()?;
+        self.tallest += 1;
         loop {
             let prec = self.infix_prec();
             if prec <= min_prec {
                 break;
             }
-            match self.parse_infix(left, prec) {
+            let height = std::mem::take(&mut self.tallest);
+            let next = self.parse_infix(left, prec);
+            let binary = matches!(&next, Ok(n) if matches!(n.kind, NodeKind::Binary { .. }));
+            self.tallest = self.tallest.max(height) + if binary { 1 } else { 2 };
+            if self.tallest > MAX_HEIGHT {
+                self.too_deep(MAX_HEIGHT);
+                return None;
+            }
+            match next {
                 Ok(next) => left = next,
                 // The failed operator has been consumed, as in the TS parser.
                 Err(unchanged) => {
@@ -1002,6 +1066,10 @@ impl Parser {
     /// arguments (`list<number>`, `function<number> -> string`) are consumed and
     /// ignored: this package checks the outer type only.
     fn parse_type_name(&mut self) -> Option<String> {
+        self.nested(Self::parse_one_type_name)
+    }
+
+    fn parse_one_type_name(&mut self) -> Option<String> {
         let tok = self.peek(0).filter(|t| is_word(t))?.clone();
         let name = match MULTIWORD_TYPES.iter().find(|c| self.try_consume_words(c)) {
             Some(candidate) => (*candidate).to_string(),
@@ -1077,6 +1145,13 @@ impl Parser {
     }
 
     fn parse_one_unary_test(&mut self) -> Option<Node> {
+        let siblings = std::mem::take(&mut self.tallest);
+        let result = self.nested(Self::parse_test);
+        self.tallest = (self.tallest + 1).max(siblings);
+        result
+    }
+
+    fn parse_test(&mut self) -> Option<Node> {
         let tok = self.peek(0)?.clone();
         let value = tok.value.as_str();
 

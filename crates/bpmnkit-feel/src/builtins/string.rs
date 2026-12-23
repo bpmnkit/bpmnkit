@@ -10,7 +10,7 @@ use super::numeric::random_u64;
 use super::BuiltinFn;
 use crate::ops::number_to_string;
 use crate::temporal::{date_to_epoch_days, format_date, format_time, zone_offset_seconds};
-use crate::value::{Context, Time, Value};
+use crate::value::{Context, Time, Value, MAX_STRING_LEN, MAX_VALUE_SIZE};
 use crate::Decimal;
 use regex::{Captures, Regex, RegexBuilder};
 use std::cell::RefCell;
@@ -256,14 +256,15 @@ fn matches(args: &[Value]) -> Value {
         .map_or(Value::Null, |re| Value::Boolean(re.is_match(s)))
 }
 
-/// JS `String.replace` template expansion over one match.
+/// JS `String.replace` template expansion over one match. Stops once `out` is past
+/// [`MAX_STRING_LEN`].
 fn expand(template: &str, re: &Regex, caps: &Captures<'_>, haystack: &str, out: &mut String) {
     let whole = caps.get(0).expect("group 0");
     let groups = re.captures_len() - 1;
     let named = re.capture_names().flatten().next().is_some();
     let b = template.as_bytes();
     let mut i = 0;
-    while i < b.len() {
+    while i < b.len() && out.len() <= MAX_STRING_LEN {
         if b[i] != b'$' || i + 1 >= b.len() {
             let ch = template[i..].chars().next().expect("char");
             out.push(ch);
@@ -343,6 +344,10 @@ fn replace(args: &[Value]) -> Value {
         let m = caps.get(0).expect("group 0");
         out.push_str(&s[last..m.start()]);
         expand(&template, &re, &caps, s, &mut out);
+        // `$'` copies the rest of the string for every match.
+        if out.len() > MAX_STRING_LEN {
+            return Value::Null;
+        }
         last = m.end();
     }
     out.push_str(&s[last..]);
@@ -389,6 +394,9 @@ fn split(args: &[Value]) -> Value {
         for g in caps.iter().skip(1) {
             out.push(g.map_or(Value::Null, |g| Value::from(g.as_str())));
         }
+        if out.len() > MAX_VALUE_SIZE {
+            return Value::Null;
+        }
         p = m.end();
         q = p;
     }
@@ -401,7 +409,15 @@ fn extract(args: &[Value]) -> Value {
         return Value::Null;
     };
     cached_regex(p, "g").map_or(Value::Null, |re| {
-        Value::List(re.find_iter(s).map(|m| Value::from(m.as_str())).collect())
+        let found: Vec<Value> = re
+            .find_iter(s)
+            .take(MAX_VALUE_SIZE + 1)
+            .map(|m| Value::from(m.as_str()))
+            .collect();
+        if found.len() > MAX_VALUE_SIZE {
+            return Value::Null;
+        }
+        Value::List(found)
     })
 }
 
@@ -443,6 +459,15 @@ fn string_join(args: &[Value]) -> Value {
     ) else {
         return Value::Null;
     };
+    let text: usize = parts.iter().map(|p| p.len()).sum();
+    let len = parts
+        .len()
+        .saturating_sub(1)
+        .saturating_mul(between.len())
+        .saturating_add(text + head.len() + tail.len());
+    if len > MAX_STRING_LEN {
+        return Value::Null;
+    }
     Value::String(format!("{head}{}{tail}", parts.join(between)))
 }
 
@@ -530,25 +555,44 @@ fn json_string(s: &str) -> String {
 }
 
 /// A value's JSON text, or `None` for one JSON has no form for (a function, a range).
+/// `None` for a value JSON has no form for, or a text longer than [`MAX_STRING_LEN`].
 pub(crate) fn json_text(v: &Value) -> Option<String> {
-    Some(match v {
-        Value::Null => "null".to_owned(),
-        Value::Boolean(b) => b.to_string(),
-        Value::Number(n) => number_to_string(*n),
-        Value::String(s) => json_string(s),
+    let mut out = String::new();
+    write_json(v, &mut out)?;
+    Some(out)
+}
+
+fn write_json(v: &Value, out: &mut String) -> Option<()> {
+    if out.len() > MAX_STRING_LEN {
+        return None;
+    }
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Boolean(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) => out.push_str(&number_to_string(*n)),
+        Value::String(s) => out.push_str(&json_string(s)),
         Value::List(items) => {
-            let parts: Option<Vec<String>> = items.iter().map(json_text).collect();
-            format!("[{}]", parts?.join(","))
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_json(item, out)?;
+            }
+            out.push(']');
         }
         Value::Context(c) => {
-            let mut parts = Vec::new();
-            for (k, value) in c {
-                parts.push(format!("{}:{}", json_string(k), json_text(value)?));
+            out.push('{');
+            for (i, (k, value)) in c.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&json_string(k));
+                out.push(':');
+                write_json(value, out)?;
             }
-            format!("{{{}}}", parts.join(","))
+            out.push('}');
         }
-        // A zoned date and time carries its offset as well, the form Java
-        // writes: 2025-11-24T10:00:00+01:00[Europe/Berlin].
         Value::DateTime(dt) if dt.time.timezone.is_some() && dt.time.offset.is_none() => {
             let zone = dt.time.timezone.as_deref()?;
             let offset = zone_offset_seconds(zone, date_to_epoch_days(&dt.date));
@@ -557,11 +601,15 @@ pub(crate) fn json_text(v: &Value) -> Option<String> {
                 timezone: None,
                 ..dt.time.clone()
             });
-            json_string(&format!("{}T{time}[{zone}]", format_date(&dt.date)))
+            out.push_str(&json_string(&format!(
+                "{}T{time}[{zone}]",
+                format_date(&dt.date)
+            )));
         }
         Value::Range(_) | Value::Function(_) => return None,
-        other => json_string(&crate::ops::to_feel_string(other)?),
-    })
+        other => out.push_str(&json_string(&crate::ops::to_feel_string(other)?)),
+    }
+    Some(())
 }
 
 fn to_json(args: &[Value]) -> Value {

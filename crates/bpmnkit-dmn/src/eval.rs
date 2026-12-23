@@ -18,6 +18,10 @@ use std::collections::HashMap;
 /// that change a parse). Per thread, so no lock.
 const PARSE_CACHE_LIMIT: usize = 2048;
 
+/// Longest chain of decisions requiring one another that is evaluated: each holds the variables
+/// in scope while the ones it requires run.
+const MAX_REQUIREMENT_DEPTH: usize = 256;
+
 type Parsed<T> = (Option<T>, Vec<ParseError>);
 
 thread_local! {
@@ -505,6 +509,11 @@ pub fn evaluate_decision_graph(
             .ok_or_else(|| EvalError::NotFound(id.to_string()))?;
         if g.visiting.iter().any(|v| v == id) {
             return Err(EvalError::Cycle(id.to_string()));
+        }
+        if g.visiting.len() >= MAX_REQUIREMENT_DEPTH {
+            return Err(EvalError::Invalid(format!(
+                "Decision '{id}' is required through more than {MAX_REQUIREMENT_DEPTH} other decisions"
+            )));
         }
         g.visiting.push(id.to_string());
         let mut scope = vars.clone();

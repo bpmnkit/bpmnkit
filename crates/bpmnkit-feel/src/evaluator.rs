@@ -5,7 +5,7 @@
 //! scope, to outlive the evaluation that created it.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::slice;
 use std::sync::Arc;
@@ -13,7 +13,9 @@ use std::sync::Arc;
 use crate::Decimal;
 
 use crate::ast::{BinaryOp, Binding, Node, NodeKind};
-use crate::value::{Context, Function, Range, Value};
+use crate::value::{
+    size_of_value, Context, Function, Range, Value, MAX_STRING_LEN, MAX_VALUE_SIZE,
+};
 use crate::{builtins, ops, temporal, Warning, WarningKind};
 
 static NULL: Value = Value::Null;
@@ -23,6 +25,77 @@ static NULL: Value = Value::Null;
 /// warning instead of running for minutes or exhausting memory; Camunda has no
 /// such bound. `@bpmnkit/feel` uses the same number so both evaluators agree.
 pub const MAX_ITERATIONS: usize = 1_000_000;
+
+/// Deepest nesting of [`eval`], sized like the parser's `MAX_HEIGHT` for a 2 MiB thread stack:
+/// what a tree of that height needs, as chains of operators take one level.
+const MAX_DEPTH: usize = 640;
+
+/// Deepest nesting of a value. `from json` accepts 512 levels.
+const MAX_VALUE_DEPTH: usize = 640;
+
+/// Most suppressed failures one evaluation reports, and the longest text of a value in one:
+/// a loop can fail on every item, with a large value each time.
+const MAX_WARNINGS: usize = 1000;
+const MAX_SHOWN_BYTES: usize = 64 << 10;
+
+thread_local! {
+    /// Nested [`eval`] calls, those inside called functions included.
+    static DEPTH: Cell<usize> = const { Cell::new(0) };
+    /// Nodes held by the values that enclosing constructs are still collecting.
+    static HELD: Cell<usize> = const { Cell::new(0) };
+    /// A limit was hit: the whole evaluation is null, so nothing more is worth computing.
+    static ABORTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// One level of [`DEPTH`]; leaving the outermost ends an abort.
+struct Level;
+
+impl Level {
+    fn enter() -> Self {
+        DEPTH.set(DEPTH.get() + 1);
+        Level
+    }
+}
+
+impl Drop for Level {
+    fn drop(&mut self) {
+        DEPTH.set(DEPTH.get() - 1);
+        if DEPTH.get() == 0 {
+            ABORTED.set(false);
+        }
+    }
+}
+
+/// The part of [`HELD`] that one construct collected, given back when it is done.
+#[derive(Default)]
+struct Held(usize);
+
+impl Held {
+    /// Counts `v`. `false`, aborting the evaluation, when the values collected so far would pass
+    /// [`MAX_VALUE_SIZE`].
+    fn add(&mut self, v: &Value, scope: &Scope<'_>) -> bool {
+        let left = MAX_VALUE_SIZE.saturating_sub(HELD.get());
+        let Some(size) = size_of_value(v, left, MAX_VALUE_DEPTH) else {
+            abort(scope, "Value exceeds the size limit");
+            return false;
+        };
+        HELD.set(HELD.get() + size);
+        self.0 += size;
+        true
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        HELD.set(HELD.get() - self.0);
+    }
+}
+
+fn abort(scope: &Scope<'_>, message: &str) {
+    if !ABORTED.replace(true) {
+        scope.warn(WarningKind::IterationLimitExceeded, || message.to_string());
+    }
+}
 
 enum Frame<'a> {
     Empty,
@@ -55,7 +128,7 @@ impl<'a> Scope<'a> {
 
     /// Records why a result became null. The message is only built when collected.
     fn warn(&self, kind: WarningKind, message: impl FnOnce() -> String) {
-        if let Some(sink) = self.warnings {
+        if let Some(sink) = self.warnings.filter(|w| w.borrow().len() < MAX_WARNINGS) {
             sink.borrow_mut().push(Warning {
                 kind,
                 message: message(),
@@ -110,10 +183,15 @@ pub fn evaluate_root(
 
 /// A value as FEEL-Scala quotes it in a warning: strings in double quotes.
 fn show(v: &Value) -> String {
-    match v {
+    let mut text = match v {
         Value::String(s) => format!("\"{s}\""),
         other => other.to_string(),
+    };
+    if text.len() > MAX_SHOWN_BYTES {
+        text.truncate(text.floor_char_boundary(MAX_SHOWN_BYTES));
+        text.push('…');
     }
+    text
 }
 
 fn show_args(args: &[Value]) -> String {
@@ -123,6 +201,17 @@ fn show_args(args: &[Value]) -> String {
 /// A built-in whose null result is an answer, not a failure.
 fn null_is_an_answer(name: &str) -> bool {
     matches!(name, "get value" | "get or else")
+}
+
+/// What a call of built-in `name` that returned `v` evaluates to.
+fn builtin_result(scope: &Scope<'_>, name: &str, args: &[Value], v: Value) -> Value {
+    warn_failed_call(scope, name, args, &v);
+    // Some build lists and texts larger than their arguments.
+    if Held::default().add(&v, scope) {
+        v
+    } else {
+        Value::Null
+    }
 }
 
 fn warn_failed_call(scope: &Scope<'_>, name: &str, args: &[Value], result: &Value) {
@@ -169,11 +258,38 @@ fn eval_ref<'a>(node: &Node, scope: &'a Scope<'a>) -> Cow<'a, Value> {
     Cow::Owned(eval(node, scope))
 }
 
-fn eval_all(nodes: &[Node], scope: &Scope<'_>) -> Vec<Value> {
-    nodes.iter().map(|n| eval(n, scope)).collect()
+/// Evaluates `nodes`; `None` when the evaluation is aborted.
+fn eval_all<'n>(
+    nodes: impl IntoIterator<Item = &'n Node>,
+    scope: &Scope<'_>,
+    held: &mut Held,
+) -> Option<Vec<Value>> {
+    nodes
+        .into_iter()
+        .map(|n| Some(eval(n, scope)).filter(|v| held.add(v, scope)))
+        .collect()
 }
 
+/// Evaluates `node`. Null for the whole expression when it goes past a limit: functions can
+/// call themselves (`(function(f) f(f))(function(f) f(f))`), so the height of the tree does
+/// not bound the recursion here, and stopping at the first call that is too deep keeps the
+/// ones above it from going on to the next.
 fn eval<'a>(node: &Node, scope: &'a Scope<'a>) -> Value {
+    if DEPTH.get() >= MAX_DEPTH {
+        abort(scope, "Evaluation is nested too deeply");
+    }
+    if ABORTED.get() {
+        return Value::Null;
+    }
+    let _level = Level::enter();
+    let value = eval_node(node, scope);
+    if ABORTED.get() {
+        return Value::Null;
+    }
+    value
+}
+
+fn eval_node<'a>(node: &Node, scope: &'a Scope<'a>) -> Value {
     match &node.kind {
         NodeKind::Null => Value::Null,
         NodeKind::Boolean(b) => Value::Boolean(*b),
@@ -210,12 +326,15 @@ fn eval<'a>(node: &Node, scope: &'a Scope<'a>) -> Value {
             }
             result
         }
-        NodeKind::Binary { op, left, right } => eval_binary(*op, left, right, scope),
-        NodeKind::List(items) => Value::List(eval_all(items, scope)),
+        NodeKind::Binary { op, left, right } => eval_operators(*op, left, right, scope),
+        NodeKind::List(items) => {
+            eval_all(items, scope, &mut Held::default()).map_or(Value::Null, Value::List)
+        }
         NodeKind::Context(entries) => {
             // Entries are evaluated in order in a scope that already holds the
             // preceding ones, so `{a: 1, b: a + 1}` resolves `a` in `b`.
             let mut result = Context::new();
+            let mut held = Held::default();
             for (key, value) in entries {
                 // A key given twice names two different values, which is not a
                 // context at all.
@@ -226,6 +345,9 @@ fn eval<'a>(node: &Node, scope: &'a Scope<'a>) -> Value {
                     let inner = scope.child(Frame::Ctx(&result));
                     eval(value, &inner)
                 };
+                if !held.add(&v, scope) {
+                    return Value::Null;
+                }
                 result.insert(key.clone(), v);
             }
             Value::Context(result)
@@ -256,10 +378,12 @@ fn eval<'a>(node: &Node, scope: &'a Scope<'a>) -> Value {
         },
         NodeKind::Filter { base, condition } => eval_filter(base, condition, scope),
         NodeKind::Call { callee, args } => {
-            let args = eval_all(args, scope);
+            let mut held = Held::default();
+            let Some(args) = eval_all(args, scope, &mut held) else {
+                return Value::Null;
+            };
             if let Some(v) = builtins::call(callee, &args) {
-                warn_failed_call(scope, callee, &args, &v);
-                return v;
+                return builtin_result(scope, callee, &args, v);
             }
             match scope.lookup(callee) {
                 Some(Value::Function(f)) => f.call(&args),
@@ -275,12 +399,18 @@ fn eval<'a>(node: &Node, scope: &'a Scope<'a>) -> Value {
             }
         }
         NodeKind::CallExpr { target, args } => match eval(target, scope) {
-            Value::Function(f) => f.call(&eval_all(args, scope)),
+            Value::Function(f) => {
+                let mut held = Held::default();
+                eval_all(args, scope, &mut held).map_or(Value::Null, |args| f.call(&args))
+            }
             _ => Value::Null,
         },
         NodeKind::CallNamed { callee, args } => {
             let names: Vec<&str> = args.iter().map(|(n, _)| n.as_str()).collect();
-            let values: Vec<Value> = args.iter().map(|(_, v)| eval(v, scope)).collect();
+            let mut held = Held::default();
+            let Some(values) = eval_all(args.iter().map(|(_, v)| v), scope, &mut held) else {
+                return Value::Null;
+            };
             if builtins::exists(callee) {
                 let Some(order) = builtins::order_named_args(callee, &names) else {
                     return Value::Null;
@@ -290,8 +420,7 @@ fn eval<'a>(node: &Node, scope: &'a Scope<'a>) -> Value {
                     .map(|i| values.get(i).cloned().unwrap_or(Value::Null))
                     .collect();
                 let v = builtins::call(callee, &ordered).unwrap_or(Value::Null);
-                warn_failed_call(scope, callee, &ordered, &v);
-                return v;
+                return builtin_result(scope, callee, &ordered, v);
             }
             match scope.lookup(callee) {
                 Some(Value::Function(f)) => f.call(&order_args(f.params(), &names, values)),
@@ -319,18 +448,25 @@ fn eval<'a>(node: &Node, scope: &'a Scope<'a>) -> Value {
         }
         NodeKind::For { bindings, body } => {
             let mut results: Vec<Value> = Vec::new();
-            // Copying the results for `partial` on every iteration is quadratic, so it is
-            // bound only when the body can read it.
+            let mut held = Held::default();
             let reads_partial = mentions(body, "partial");
             let ok = walk(bindings, scope, &mut |inner| {
                 let v = if reads_partial {
-                    // The body sees the results produced so far as `partial`.
-                    let partial = Value::List(results.clone());
-                    eval(body, &inner.child(Frame::One("partial", partial)))
+                    // The body sees the results produced so far as `partial`: lent, since
+                    // copying them on every iteration is quadratic.
+                    let partial = Value::List(std::mem::take(&mut results));
+                    let child = inner.child(Frame::One("partial", partial));
+                    let v = eval(body, &child);
+                    if let Frame::One(_, Value::List(lent)) = child.frame {
+                        results = lent;
+                    }
+                    v
                 } else {
                     eval(body, inner)
                 };
+                let ok = held.add(&v, scope);
                 results.push(v);
+                ok
             });
             if ok {
                 Value::List(results)
@@ -390,27 +526,41 @@ fn eval<'a>(node: &Node, scope: &'a Scope<'a>) -> Value {
     }
 }
 
-fn eval_binary<'a>(op: BinaryOp, left: &Node, right: &Node, scope: &'a Scope<'a>) -> Value {
+/// Evaluates a chain of operators (`a + b + c`, a tree leaning left) in a loop: hundreds of
+/// operands are ordinary, and recursion would spend stack on each.
+fn eval_operators<'a>(op: BinaryOp, left: &Node, right: &Node, scope: &'a Scope<'a>) -> Value {
+    let mut pending = Vec::new();
+    let mut first = left;
+    while let NodeKind::Binary { op, left, right } = &first.kind {
+        pending.push((*op, &**right));
+        first = left;
+    }
+    let mut value = eval_ref(first, scope);
+    while let Some((op, right)) = pending.pop() {
+        value = Cow::Owned(eval_binary(op, value, right, scope));
+    }
+    eval_binary(op, value, right, scope)
+}
+
+fn eval_binary<'a>(op: BinaryOp, l: Cow<'a, Value>, right: &Node, scope: &'a Scope<'a>) -> Value {
     // Three-valued logic with short-circuiting: anything that is not a boolean
     // leaves the result unknown.
     match op {
         BinaryOp::And => {
-            let l = eval(left, scope);
-            if matches!(l, Value::Boolean(false)) {
+            if matches!(*l, Value::Boolean(false)) {
                 return Value::Boolean(false);
             }
-            return match (l, eval(right, scope)) {
+            return match (&*l, eval(right, scope)) {
                 (_, Value::Boolean(false)) => Value::Boolean(false),
                 (Value::Boolean(true), Value::Boolean(true)) => Value::Boolean(true),
                 _ => Value::Null,
             };
         }
         BinaryOp::Or => {
-            let l = eval(left, scope);
-            if matches!(l, Value::Boolean(true)) {
+            if matches!(*l, Value::Boolean(true)) {
                 return Value::Boolean(true);
             }
-            return match (l, eval(right, scope)) {
+            return match (&*l, eval(right, scope)) {
                 (_, Value::Boolean(true)) => Value::Boolean(true),
                 (Value::Boolean(false), Value::Boolean(false)) => Value::Boolean(false),
                 _ => Value::Null,
@@ -419,7 +569,12 @@ fn eval_binary<'a>(op: BinaryOp, left: &Node, right: &Node, scope: &'a Scope<'a>
         _ => {}
     }
 
-    let l = eval_ref(left, scope);
+    let mut held = Held::default();
+    if let Cow::Owned(v @ (Value::String(_) | Value::List(_) | Value::Context(_))) = &l {
+        if !held.add(v, scope) {
+            return Value::Null;
+        }
+    }
     let r = eval_ref(right, scope);
     let (l, r) = (&*l, &*r);
     let arithmetic = |result: Value, verb: fn(&str, &str) -> String| {
@@ -435,6 +590,13 @@ fn eval_binary<'a>(op: BinaryOp, left: &Node, right: &Node, scope: &'a Scope<'a>
                 return Value::Null;
             };
             Value::Boolean(eq == (op == BinaryOp::Eq))
+        }
+        BinaryOp::Add
+            if matches!((l, r), (Value::String(a), Value::String(b))
+                if a.len() + b.len() > MAX_STRING_LEN) =>
+        {
+            abort(scope, "String exceeds the size limit");
+            Value::Null
         }
         BinaryOp::Add => arithmetic(ops::add(l, r), |a, b| format!("Can't add '{b}' to '{a}'")),
         BinaryOp::Sub => arithmetic(ops::sub(l, r), |a, b| {
@@ -478,6 +640,10 @@ fn eval_filter<'a>(base: &Node, condition: &Node, scope: &'a Scope<'a>) -> Value
     let value = eval_ref(base, scope);
     if value.is_null() {
         return Value::List(Vec::new());
+    }
+    let mut held = Held::default();
+    if matches!(value, Cow::Owned(_)) && !held.add(&value, scope) {
+        return Value::Null;
     }
     // A value that is not a list is filtered as a list holding just it, so
     // `true[1]` is true and `true[0]` is null.
@@ -596,12 +762,12 @@ fn warn_iteration_limit(scope: &Scope<'_>) {
 
 /// Visits every combination of the bindings. Each domain is evaluated with the
 /// bindings to its left in scope, so `for x in xs, y in x` works. `false`
-/// when some domain cannot be iterated or the combinations exceed
-/// [`MAX_ITERATIONS`].
+/// when some domain cannot be iterated, the combinations exceed
+/// [`MAX_ITERATIONS`], or `leaf` returns it to stop.
 fn walk<'a>(
     bindings: &'a [Binding],
     scope: &'a Scope<'a>,
-    leaf: &mut impl FnMut(&Scope<'_>),
+    leaf: &mut impl FnMut(&Scope<'_>) -> bool,
 ) -> bool {
     walk_from(bindings, 0, scope, &mut 0, leaf)
 }
@@ -611,7 +777,7 @@ fn walk_from<'a>(
     idx: usize,
     scope: &'a Scope<'a>,
     visited: &mut usize,
-    leaf: &mut impl FnMut(&Scope<'_>),
+    leaf: &mut impl FnMut(&Scope<'_>) -> bool,
 ) -> bool {
     let Some(binding) = bindings.get(idx) else {
         if *visited >= MAX_ITERATIONS {
@@ -619,12 +785,15 @@ fn walk_from<'a>(
             return false;
         }
         *visited += 1;
-        leaf(scope);
-        return true;
+        return leaf(scope);
     };
     let Some(domain) = iteration_values(eval(&binding.domain, scope), scope) else {
         return false;
     };
+    let mut held = Held::default();
+    if !domain.iter().all(|v| held.add(v, scope)) {
+        return false;
+    }
     for value in domain {
         let inner = scope.child(Frame::One(&binding.name, value));
         if !walk_from(bindings, idx + 1, &inner, visited, leaf) {
@@ -644,10 +813,13 @@ fn eval_quantifier<'a>(
     scope: &'a Scope<'a>,
 ) -> Value {
     let (mut saw_true, mut saw_false, mut saw_unknown) = (false, false, false);
-    let ok = walk(bindings, scope, &mut |inner| match eval(satisfies, inner) {
-        Value::Boolean(true) => saw_true = true,
-        Value::Boolean(false) => saw_false = true,
-        _ => saw_unknown = true,
+    let ok = walk(bindings, scope, &mut |inner| {
+        match eval(satisfies, inner) {
+            Value::Boolean(true) => saw_true = true,
+            Value::Boolean(false) => saw_false = true,
+            _ => saw_unknown = true,
+        }
+        !ABORTED.get()
     });
     if !ok {
         return Value::Null;
@@ -709,13 +881,22 @@ fn make_function(params: &[String], body: &Arc<Node>, scope: &Scope<'_>) -> Valu
             }
         }
     }
+    let copied = Value::Context(vars);
+    let mut held = Held::default();
+    if !held.add(&copied, scope) {
+        return Value::Null;
+    }
+    let (nodes, depth) = (held.0, depth_of(&copied));
+    let Value::Context(vars) = copied else {
+        return Value::Null;
+    };
     let cap = Arc::new(Captured {
         vars,
         input: scope.input.cloned(),
         params: params.to_vec(),
         body: Arc::clone(body),
     });
-    Value::Function(Function::new(Some(params.to_vec()), move |args| {
+    let function = Function::new(Some(params.to_vec()), move |args| {
         let root = Scope {
             frame: Frame::Ctx(&cap.vars),
             parent: None,
@@ -730,7 +911,19 @@ fn make_function(params: &[String], body: &Arc<Node>, scope: &Scope<'_>) -> Valu
             .collect();
         let inner = root.child(Frame::Vars(bound));
         eval(&cap.body, &inner)
-    }))
+    });
+    Value::Function(function.capturing(nodes, depth))
+}
+
+/// The levels of nesting in `v`.
+fn depth_of(v: &Value) -> usize {
+    1 + match v {
+        Value::List(items) => items.iter().map(depth_of).max().unwrap_or(0),
+        Value::Context(c) => c.iter().map(|(_, v)| depth_of(v)).max().unwrap_or(0),
+        Value::Range(r) => depth_of(&r.start).max(depth_of(&r.end)),
+        Value::Function(f) => f.captured_depth(),
+        _ => 0,
+    }
 }
 
 fn test_includes(test: &Value, val: &Value) -> Option<bool> {

@@ -69,6 +69,51 @@ pub struct Range {
     pub end_included: bool,
 }
 
+/// Most nodes a value built by an evaluation may hold: ten for each of the
+/// [`MAX_ITERATIONS`](crate::MAX_ITERATIONS) items a loop may yield. Values are plain trees, so
+/// without a bound `{a: [1, 1], b: [a, a], c: [b, b], ...}` doubles in memory with each entry.
+pub(crate) const MAX_VALUE_SIZE: usize = 10 * crate::MAX_ITERATIONS;
+
+/// Longest string a built-in or `+` produces, in bytes.
+pub(crate) const MAX_STRING_LEN: usize = 64 << 20;
+
+/// String bytes that count as one node: about the memory a node takes.
+const BYTES_PER_NODE: usize = 64;
+
+/// The nodes in `v`, or `None` past `limit` or when it nests deeper than `depth` (which
+/// recursion over it could not follow).
+pub(crate) fn size_of_value(v: &Value, limit: usize, depth: usize) -> Option<usize> {
+    fn walk(v: &Value, left: &mut usize, depth: usize) -> Option<()> {
+        let depth = depth.checked_sub(1)?;
+        let own = match v {
+            Value::String(s) => 1 + s.len() / BYTES_PER_NODE,
+            Value::Function(f) => {
+                depth.checked_sub(f.captured_depth)?;
+                1 + f.captured
+            }
+            // An entry also holds its key.
+            Value::Context(c) => 1 + c.len(),
+            _ => 1,
+        };
+        *left = left.checked_sub(own)?;
+        match v {
+            Value::List(items) => items.iter().try_for_each(|i| walk(i, left, depth)),
+            Value::Context(c) => c.iter().try_for_each(|(k, i)| {
+                *left = left.checked_sub(k.len() / BYTES_PER_NODE)?;
+                walk(i, left, depth)
+            }),
+            Value::Range(r) => {
+                walk(&r.start, left, depth)?;
+                walk(&r.end, left, depth)
+            }
+            _ => Some(()),
+        }
+    }
+    let mut left = limit;
+    walk(v, &mut left, depth)?;
+    Some(limit - left)
+}
+
 type Call = dyn Fn(&[Value]) -> Value + Send + Sync;
 
 /// A callable value: a built-in, a `function(..)` literal, or a host function.
@@ -76,6 +121,10 @@ type Call = dyn Fn(&[Value]) -> Value + Send + Sync;
 pub struct Function {
     call: Arc<Call>,
     params: Option<Arc<[String]>>,
+    /// Nodes and nesting of the variables a `function(..)` literal copied, for
+    /// [`size_of_value`].
+    captured: usize,
+    captured_depth: usize,
 }
 
 impl Function {
@@ -87,7 +136,19 @@ impl Function {
         Function {
             call: Arc::new(call),
             params: params.map(Into::into),
+            captured: 0,
+            captured_depth: 0,
         }
+    }
+
+    pub(crate) fn captured_depth(&self) -> usize {
+        self.captured_depth
+    }
+
+    pub(crate) fn capturing(mut self, nodes: usize, depth: usize) -> Self {
+        self.captured = nodes;
+        self.captured_depth = depth;
+        self
     }
 
     pub fn call(&self, args: &[Value]) -> Value {

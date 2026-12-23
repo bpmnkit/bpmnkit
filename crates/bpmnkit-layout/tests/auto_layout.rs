@@ -385,3 +385,23 @@ fn owned_variant_matches_borrowing_variant() {
         apply_auto_layout(&empty, LayoutEngine::Semantic, None)
     );
 }
+
+/// Crossings were counted over all levels for each move; 1500 parallel branches took
+/// over a minute in a debug build.
+#[test]
+fn a_wide_fan_out_is_laid_out_quickly() {
+    let n = 1_500;
+    let mut xml = String::from(
+        r#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="t"><bpmn:process id="P"><bpmn:parallelGateway id="s" /><bpmn:parallelGateway id="e" />"#,
+    );
+    for i in 0..n {
+        xml += &format!(
+            r#"<bpmn:task id="t{i}" /><bpmn:sequenceFlow id="a{i}" sourceRef="s" targetRef="t{i}" /><bpmn:sequenceFlow id="b{i}" sourceRef="t{i}" targetRef="e" />"#
+        );
+    }
+    let start = std::time::Instant::now();
+    let laid = laid_out(&(xml + "</bpmn:process></bpmn:definitions>"));
+    assert_eq!(shapes(&laid).len(), n + 2);
+    let took = start.elapsed();
+    assert!(took.as_secs() < 60, "{took:?}");
+}

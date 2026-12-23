@@ -948,12 +948,11 @@ fn boundary_duplicates(ctx: &mut ZeebeContext) {
             continue;
         }
         let id = &node.base().id;
-        let contents = ctx.scopes[scope].contents;
-        let defs: Vec<&BpmnEventDefinition> = contents
-            .flow_elements
-            .iter()
-            .filter(|e| matches!(e, BpmnFlowElement::BoundaryEvent(b) if b.attached_to_ref == *id))
-            .flat_map(|e| event_definitions(e).iter())
+        let defs: Vec<&BpmnEventDefinition> = ctx
+            .boundaries(id)
+            .into_iter()
+            .filter(|b| b.scope == scope)
+            .flat_map(|b| event_definitions(b.node).iter())
             .collect();
         verify_names(ctx, "duplicate-boundary-trigger", id, &defs);
         verify_handlers(ctx, id, &defs);

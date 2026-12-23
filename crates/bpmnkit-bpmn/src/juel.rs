@@ -286,9 +286,13 @@ fn comparison(op: &str) -> &str {
     }
 }
 
+/// Deepest nesting of parentheses and prefix operators the parser follows by recursion.
+const MAX_NESTING: usize = 100;
+
 struct Parser<'a> {
     tokens: Vec<Token>,
     pos: usize,
+    nesting: usize,
     options: &'a JuelToFeelOptions,
 }
 
@@ -410,6 +414,16 @@ impl<'a> Parser<'a> {
     }
 
     fn unary(&mut self) -> Res<Emitted> {
+        if self.nesting >= MAX_NESTING {
+            return refuse("expression is nested too deeply");
+        }
+        self.nesting += 1;
+        let result = self.operand();
+        self.nesting -= 1;
+        result
+    }
+
+    fn operand(&mut self) -> Res<Emitted> {
         if self.accept(&["!", "not"]).is_some() {
             let operand = self.unary()?;
             return Ok(Emitted {
@@ -558,6 +572,7 @@ pub fn translate_juel_to_feel(expression: &str, options: JuelToFeelOptions) -> J
         Parser {
             tokens,
             pos: 0,
+            nesting: 0,
             options: &options,
         }
         .parse()
@@ -706,5 +721,17 @@ mod tests {
         assert_eq!(feel_string("a\"b\\c\n\t"), "\"a\\\"b\\\\c\\n\\t\"");
         assert!(is_feel_name("a_1") && !is_feel_name("1a") && !is_feel_name("for"));
         assert!(!is_feel_name("function") && !is_feel_name(""));
+    }
+
+    #[test]
+    fn deep_nesting_is_refused() {
+        for (open, close) in [("(", ")"), ("!", ""), ("-", ""), ("!(", ")")] {
+            let src = format!("${{{}a{}}}", open.repeat(20_000), close.repeat(20_000));
+            assert!(!matches!(t(&src), JuelToFeelResult::Ok { .. }), "{open}");
+        }
+        assert!(matches!(
+            t(&format!("${{{}a{}}}", "(".repeat(50), ")".repeat(50))),
+            JuelToFeelResult::Ok { .. }
+        ));
     }
 }

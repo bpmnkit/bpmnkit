@@ -18,7 +18,7 @@ const PREC_ATOM: u8 = 100;
 
 /// Formats a syntax tree as FEEL source that parses back to the same tree.
 pub fn format(node: &Node) -> String {
-    fmt(node, 0).text
+    fmt(node, 0, false).text
 }
 
 struct Out {
@@ -110,22 +110,25 @@ fn open_form(text: String) -> Out {
     }
 }
 
-fn bindings(list: &[Binding], depth: usize) -> String {
+fn bindings(list: &[Binding], depth: usize, flat: bool) -> String {
     list.iter()
-        .map(|b| format!("{} in {}", b.name, fmt(&b.domain, depth).text))
+        .map(|b| format!("{} in {}", b.name, fmt(&b.domain, depth, flat).text))
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-fn join(items: &[Node], depth: usize) -> String {
+fn join(items: &[Node], depth: usize, flat: bool) -> String {
     items
         .iter()
-        .map(|i| fmt(i, depth).text)
+        .map(|i| fmt(i, depth, flat).text)
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-fn fmt(node: &Node, depth: usize) -> Out {
+/// `flat` prints everything on one line. Whether a list or context fits is decided on that
+/// text (a broken line is never shorter), so each level prints its items twice at most instead
+/// of doubling the work of the level above.
+fn fmt(node: &Node, depth: usize, flat: bool) -> Out {
     let ind = INDENT.repeat(depth);
     let ind1 = INDENT.repeat(depth + 1);
 
@@ -140,7 +143,7 @@ fn fmt(node: &Node, depth: usize) -> Out {
 
         NodeKind::UnaryMinus(operand) => {
             // The operand is parsed above `**`: -2 ** 2 is (-2) ** 2.
-            let (text, open) = fmt(operand, depth).after(PREC_UNARY + 1);
+            let (text, open) = fmt(operand, depth, flat).after(PREC_UNARY + 1);
             Out {
                 text: format!("-{text}"),
                 prec: PREC_UNARY,
@@ -148,20 +151,31 @@ fn fmt(node: &Node, depth: usize) -> Out {
             }
         }
 
-        NodeKind::Binary { op, left, right } => {
-            let (sym, prec) = op_info(*op);
-            // Every infix operator is left-associative, `**` included.
-            let l = fmt(left, depth).before(prec);
-            let (r, open) = fmt(right, depth).after(prec + 1);
-            Out {
-                text: format!("{l} {sym} {r}"),
-                prec,
-                open,
+        NodeKind::Binary { .. } => {
+            // Every infix operator is left-associative, `**` included, so a chain of them is a
+            // tree leaning left: printed in a loop, as the evaluator runs it.
+            let mut chain = Vec::new();
+            let mut first = node;
+            while let NodeKind::Binary { op, left, right } = &first.kind {
+                chain.push((*op, right));
+                first = left;
             }
+            let mut out = fmt(first, depth, flat);
+            while let Some((op, right)) = chain.pop() {
+                let (sym, prec) = op_info(op);
+                let l = out.before(prec);
+                let (r, open) = fmt(right, depth, flat).after(prec + 1);
+                out = Out {
+                    text: format!("{l} {sym} {r}"),
+                    prec,
+                    open,
+                };
+            }
+            out
         }
 
         NodeKind::Path { base, key } => Out {
-            text: format!("{}.{key}", fmt(base, depth).before(PREC_POSTFIX)),
+            text: format!("{}.{key}", fmt(base, depth, flat).before(PREC_POSTFIX)),
             prec: PREC_POSTFIX,
             open: false,
         },
@@ -169,8 +183,8 @@ fn fmt(node: &Node, depth: usize) -> Out {
         NodeKind::Filter { base, condition } => Out {
             text: format!(
                 "{}[{}]",
-                fmt(base, depth).before(PREC_POSTFIX),
-                fmt(condition, depth).text
+                fmt(base, depth, flat).before(PREC_POSTFIX),
+                fmt(condition, depth, flat).text
             ),
             prec: PREC_POSTFIX,
             open: false,
@@ -184,8 +198,8 @@ fn fmt(node: &Node, depth: usize) -> Out {
         } => Out::atom(format!(
             "{}{}..{}{}",
             if *start_included { "[" } else { "(" },
-            fmt(low, depth).text,
-            fmt(high, depth).text,
+            fmt(low, depth, flat).text,
+            fmt(high, depth, flat).text,
             if *end_included { "]" } else { ")" },
         )),
 
@@ -193,13 +207,13 @@ fn fmt(node: &Node, depth: usize) -> Out {
             if items.is_empty() {
                 return Out::atom("[]".into());
             }
-            let inline = format!("[{}]", join(items, depth));
-            if fits(&inline, depth) {
+            let inline = format!("[{}]", join(items, depth, true));
+            if flat || fits(&inline, depth) {
                 return Out::atom(inline);
             }
             let lines: Vec<String> = items
                 .iter()
-                .map(|i| format!("{ind1}{}", fmt(i, depth + 1).text))
+                .map(|i| format!("{ind1}{}", fmt(i, depth + 1, false).text))
                 .collect();
             Out::atom(format!("[\n{}\n{ind}]", lines.join(",\n")))
         }
@@ -212,27 +226,29 @@ fn fmt(node: &Node, depth: usize) -> Out {
                 "{{{}}}",
                 entries
                     .iter()
-                    .map(|(k, v)| format!("{k}: {}", fmt(v, depth).text))
+                    .map(|(k, v)| format!("{k}: {}", fmt(v, depth, true).text))
                     .collect::<Vec<_>>()
                     .join(", ")
             );
-            if fits(&inline, depth) {
+            if flat || fits(&inline, depth) {
                 return Out::atom(inline);
             }
             let lines: Vec<String> = entries
                 .iter()
-                .map(|(k, v)| format!("{ind1}{k}: {}", fmt(v, depth + 1).text))
+                .map(|(k, v)| format!("{ind1}{k}: {}", fmt(v, depth + 1, false).text))
                 .collect();
             Out::atom(format!("{{\n{}\n{ind}}}", lines.join(",\n")))
         }
 
-        NodeKind::Call { callee, args } => Out::atom(format!("{callee}({})", join(args, depth))),
+        NodeKind::Call { callee, args } => {
+            Out::atom(format!("{callee}({})", join(args, depth, flat)))
+        }
 
         NodeKind::CallExpr { target, args } => Out {
             text: format!(
                 "{}({})",
-                fmt(target, depth).before(PREC_POSTFIX),
-                join(args, depth)
+                fmt(target, depth, flat).before(PREC_POSTFIX),
+                join(args, depth, flat)
             ),
             prec: PREC_POSTFIX,
             open: false,
@@ -241,7 +257,7 @@ fn fmt(node: &Node, depth: usize) -> Out {
         NodeKind::CallNamed { callee, args } => Out::atom(format!(
             "{callee}({})",
             args.iter()
-                .map(|(n, v)| format!("{n}: {}", fmt(v, depth).text))
+                .map(|(n, v)| format!("{n}: {}", fmt(v, depth, flat).text))
                 .collect::<Vec<_>>()
                 .join(", ")
         )),
@@ -251,21 +267,21 @@ fn fmt(node: &Node, depth: usize) -> Out {
             then,
             otherwise,
         } => {
-            let cond = fmt(condition, depth).text;
-            let thn = fmt(then, depth).text;
-            let els = fmt(otherwise, depth).text;
+            let cond = fmt(condition, depth, flat).text;
+            let thn = fmt(then, depth, flat).text;
+            let els = fmt(otherwise, depth, flat).text;
             let inline = format!("if {cond} then {thn} else {els}");
-            if fits(&inline, depth) {
+            if flat || fits(&inline, depth) {
                 return open_form(inline);
             }
             open_form(format!("if {cond}\n{ind1}then {thn}\n{ind1}else {els}"))
         }
 
         NodeKind::For { bindings: b, body } => {
-            let binds = bindings(b, depth);
-            let body = fmt(body, depth).text;
+            let binds = bindings(b, depth, flat);
+            let body = fmt(body, depth, flat).text;
             let inline = format!("for {binds} return {body}");
-            if fits(&inline, depth) {
+            if flat || fits(&inline, depth) {
                 return open_form(inline);
             }
             open_form(format!("for {binds}\n{ind1}return {body}"))
@@ -284,20 +300,20 @@ fn fmt(node: &Node, depth: usize) -> Out {
             } else {
                 "every"
             };
-            let binds = bindings(b, depth);
-            let sat = fmt(satisfies, depth).text;
+            let binds = bindings(b, depth, flat);
+            let sat = fmt(satisfies, depth, flat).text;
             let inline = format!("{word} {binds} satisfies {sat}");
-            if fits(&inline, depth) {
+            if flat || fits(&inline, depth) {
                 return open_form(inline);
             }
             open_form(format!("{word} {binds}\n{ind1}satisfies {sat}"))
         }
 
         NodeKind::Between { value, low, high } => {
-            let v = fmt(value, depth).before(PREC_COMPARE);
+            let v = fmt(value, depth, flat).before(PREC_COMPARE);
             // Bounds are parsed above + and -.
-            let lo = fmt(low, depth).before(PREC_ADD + 1);
-            let (hi, open) = fmt(high, depth).after(PREC_ADD + 1);
+            let lo = fmt(low, depth, flat).before(PREC_ADD + 1);
+            let (hi, open) = fmt(high, depth, flat).after(PREC_ADD + 1);
             Out {
                 text: format!("{v} between {lo} and {hi}"),
                 prec: PREC_COMPARE,
@@ -306,12 +322,12 @@ fn fmt(node: &Node, depth: usize) -> Out {
         }
 
         NodeKind::InTest { value, test } => {
-            let v = fmt(value, depth).before(PREC_COMPARE);
+            let v = fmt(value, depth, flat).before(PREC_COMPARE);
             // A list of tests needs its parentheses; a single test is parsed as a
             // whole expression, so the `in` swallows whatever follows it.
             let t = match &test.kind {
-                NodeKind::UnaryTestList(tests) => format!("({})", join(tests, depth)),
-                _ => fmt(test, depth).text,
+                NodeKind::UnaryTestList(tests) => format!("({})", join(tests, depth, flat)),
+                _ => fmt(test, depth, flat).text,
             };
             Out {
                 text: format!("{v} in {t}"),
@@ -323,7 +339,7 @@ fn fmt(node: &Node, depth: usize) -> Out {
         NodeKind::InstanceOf { value, type_name } => Out {
             text: format!(
                 "{} instance of {type_name}",
-                fmt(value, depth).before(PREC_COMPARE)
+                fmt(value, depth, flat).before(PREC_COMPARE)
             ),
             prec: PREC_COMPARE,
             open: false,
@@ -332,16 +348,16 @@ fn fmt(node: &Node, depth: usize) -> Out {
         NodeKind::FunctionDef { params, body } => open_form(format!(
             "function({}) {}",
             params.join(", "),
-            fmt(body, depth).text
+            fmt(body, depth, flat).text
         )),
 
         NodeKind::UnaryTestList(tests) => Out {
-            text: join(tests, depth),
+            text: join(tests, depth, flat),
             prec: 0,
             open: true,
         },
 
-        NodeKind::UnaryNot(tests) => Out::atom(format!("not({})", join(tests, depth))),
+        NodeKind::UnaryNot(tests) => Out::atom(format!("not({})", join(tests, depth, flat))),
     }
 }
 

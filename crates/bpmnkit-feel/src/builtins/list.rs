@@ -2,9 +2,12 @@
 
 use super::BuiltinFn;
 use crate::ops::{compare, deep_equals, same_item};
+use crate::temporal::{date_time_to_seconds, time_to_seconds};
 use crate::value::Value;
 use crate::Decimal;
 use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub fn lookup(name: &str) -> Option<BuiltinFn> {
     Some(match name {
@@ -380,14 +383,60 @@ fn index_of(args: &[Value]) -> Value {
     )
 }
 
-fn dedup<'a>(items: impl Iterator<Item = &'a Value>) -> Value {
-    let mut out: Vec<Value> = Vec::new();
-    for v in items {
-        if !out.iter().any(|o| deep_equals(o, v)) {
-            out.push(v.clone());
+/// A hash that equal items share, by [`deep_equals`] or [`same_item`], so that finding the
+/// duplicates in a list does not compare every pair.
+fn hash_item(v: &Value) -> u64 {
+    let mut h = DefaultHasher::new();
+    std::mem::discriminant(v).hash(&mut h);
+    match v {
+        Value::Null | Value::Range(_) | Value::Function(_) => {}
+        Value::Boolean(b) => b.hash(&mut h),
+        Value::Number(n) => n.hash(&mut h),
+        Value::String(s) => s.hash(&mut h),
+        Value::Date(d) => d.hash(&mut h),
+        // As `compare` orders them: the same instant may be written in several ways.
+        Value::Time(t) => time_to_seconds(t, 0).hash(&mut h),
+        Value::DateTime(dt) => date_time_to_seconds(dt).hash(&mut h),
+        Value::DaysTimeDuration(d) => d.hash(&mut h),
+        Value::YearsMonthsDuration(d) => d.hash(&mut h),
+        Value::List(items) => items.iter().for_each(|i| hash_item(i).hash(&mut h)),
+        // The order of the entries does not matter.
+        Value::Context(c) => c
+            .iter()
+            .fold(0u64, |sum, (k, v)| {
+                let mut entry = DefaultHasher::new();
+                (k, hash_item(v)).hash(&mut entry);
+                sum.wrapping_add(entry.finish())
+            })
+            .hash(&mut h),
+    }
+    h.finish()
+}
+
+/// Splits `items` into groups of equal ones, in the order each first occurs: its first item
+/// and how many there are.
+fn group<'a>(
+    items: impl Iterator<Item = &'a Value>,
+    equal: fn(&Value, &Value) -> bool,
+) -> Vec<(&'a Value, usize)> {
+    let mut groups: Vec<(&Value, usize)> = Vec::new();
+    let mut by_hash: HashMap<u64, Vec<usize>> = HashMap::new();
+    for item in items {
+        let candidates = by_hash.entry(hash_item(item)).or_default();
+        match candidates.iter().find(|&&g| equal(groups[g].0, item)) {
+            Some(&g) => groups[g].1 += 1,
+            None => {
+                candidates.push(groups.len());
+                groups.push((item, 1));
+            }
         }
     }
-    Value::List(out)
+    groups
+}
+
+fn dedup<'a>(items: impl Iterator<Item = &'a Value>) -> Value {
+    let groups = group(items, deep_equals);
+    Value::List(groups.into_iter().map(|(v, _)| v.clone()).collect())
 }
 
 fn union(args: &[Value]) -> Value {
@@ -406,15 +455,8 @@ fn duplicate_values(args: &[Value]) -> Value {
         return Value::Null;
     };
     // Each value occurring more than once, in the order it first occurs.
-    let mut groups: Vec<(&Value, usize)> = Vec::new();
-    for item in list {
-        match groups.iter_mut().find(|(g, _)| same_item(g, item)) {
-            Some((_, n)) => *n += 1,
-            None => groups.push((item, 1)),
-        }
-    }
     Value::List(
-        groups
+        group(list.iter(), same_item)
             .into_iter()
             .filter(|(_, n)| *n > 1)
             .map(|(v, _)| v.clone())

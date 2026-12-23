@@ -163,3 +163,24 @@ fn a_string_converts_to_a_temporal_type_ref() {
         .unwrap_err()
         .contains("typeRef is 'date'"));
 }
+
+#[test]
+fn a_long_requirement_chain_is_an_error() {
+    let chain = |n: usize| {
+        let mut xml = String::from(
+            r#"<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="d" name="d" namespace="n"><decision id="d0" name="d0"><literalExpression id="l0"><text>1</text></literalExpression></decision>"#,
+        );
+        for i in 1..=n {
+            let p = i - 1;
+            xml += &format!(
+                r##"<decision id="d{i}" name="d{i}"><informationRequirement id="q{i}"><requiredDecision href="#d{p}"/></informationRequirement><literalExpression id="l{i}"><text>d{p} + 1</text></literalExpression></decision>"##
+            );
+        }
+        parse_dmn(&(xml + "</definitions>")).unwrap()
+    };
+    let ctx = bpmnkit_feel::Context::new();
+    let e = evaluate_decision_graph(&chain(5_000), "d5000", &ctx).unwrap_err();
+    assert!(e.to_string().contains("required through more than"), "{e}");
+    let ok = evaluate_decision_graph(&chain(50), "d50", &ctx).unwrap();
+    assert_eq!(ok.result, bpmnkit_feel::Value::from(51));
+}

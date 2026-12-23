@@ -2700,6 +2700,9 @@ pub fn keep_di_attributes<'s>(
     let mut used_generated: FxIndexSet<String> = FxIndexSet::default();
     // An empty source id means the source omitted it; that is not one to keep.
     // Takes the generated id by value: its buffer is reused for whichever id is kept.
+    // The next number to try for a generated id already taken, so that many elements sharing an
+    // id do not each count up from the start.
+    let mut next_number: FxIndexMap<String, usize> = FxIndexMap::default();
     let mut keep_id = |generated: String, previous: Option<&'s str>| -> String {
         let used = |id: &str, source: &FxIndexSet<&str>, generated: &FxIndexSet<String>| {
             source.contains(id) || generated.contains(id)
@@ -2719,10 +2722,10 @@ pub fn keep_di_attributes<'s>(
         let source_ids = source_ids.get_or_insert_with(all_source_ids);
         if source_ids.contains(id.as_str()) || used(&id, &used_source, &used_generated) {
             let base = id.clone();
-            let mut n = 2;
+            let n = next_number.entry(base.clone()).or_insert(2);
             loop {
                 id = format!("{base}_{n}");
-                n += 1;
+                *n += 1;
                 if !(source_ids.contains(id.as_str()) || used(&id, &used_source, &used_generated)) {
                     break;
                 }
@@ -3184,6 +3187,20 @@ mod tests {
         let out = keep_di_attributes(&source, laid);
         let ids: Vec<&str> = out[0].plane.shapes.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, ["B_di_2", "B_di_3"]);
+    }
+
+    #[test]
+    fn keep_di_numbers_many_duplicates_quickly() {
+        let n = 20_000;
+        let laid = vec![diagram("D", "P", vec![shape("A_di", "A"); n])];
+        let start = std::time::Instant::now();
+        let out = keep_di_attributes(&[], laid);
+        let took = start.elapsed();
+        let shapes = &out[0].plane.shapes;
+        assert_eq!(shapes[0].id, "A_di");
+        assert_eq!(shapes[1].id, "A_di_2");
+        assert_eq!(shapes[n - 1].id, format!("A_di_{n}"));
+        assert!(took.as_secs() < 10, "{took:?}");
     }
 
     #[test]
