@@ -419,3 +419,28 @@ fn fuzz_invalid_repetition_and_exact_duration_seconds() {
         ("(@\"P1DT2H3M4.3S\" * 3).seconds", "12.9"),
     ]);
 }
+
+/// Loops inside loops, and functions that call themselves, share one budget (TS twin).
+#[test]
+fn work_of_one_evaluation_is_limited() {
+    check(&[
+        (
+            "count(for i in 1..1000000 return count(for j in 1..1000000 return j))",
+            "null",
+        ),
+        (
+            "{f: function(n) if n < 2 then n else f(n - 1) + f(n - 2), r: f(60)}.r",
+            "null",
+        ),
+        (
+            "{xs: for i in 1..4000 return i, r: count(xs[count(xs[item > 0]) > 0])}.r",
+            "null",
+        ),
+        (
+            "count(for i in 1..1000 return count(for j in 1..1000 return j))",
+            "1000",
+        ),
+    ]);
+    // The budget is per evaluation: the next one starts afresh.
+    check(&[("sum(for i in 1..1000 return i)", "500500")]);
+}

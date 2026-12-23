@@ -26,6 +26,11 @@ static NULL: Value = Value::Null;
 /// such bound. `@bpmnkit/feel` uses the same number so both evaluators agree.
 pub const MAX_ITERATIONS: usize = 1_000_000;
 
+/// Work one evaluation may do, all its loops, filters and function calls together: the limit
+/// per loop does not bound loops inside loops, nor functions that call themselves.
+/// `@bpmnkit/feel` uses the same number.
+const MAX_STEPS: usize = 10 * MAX_ITERATIONS;
+
 /// Deepest nesting of [`eval`], sized like the parser's `MAX_HEIGHT` for a 2 MiB thread stack:
 /// what a tree of that height needs, as chains of operators take one level.
 const MAX_DEPTH: usize = 640;
@@ -45,6 +50,8 @@ thread_local! {
     static HELD: Cell<usize> = const { Cell::new(0) };
     /// A limit was hit: the whole evaluation is null, so nothing more is worth computing.
     static ABORTED: Cell<bool> = const { Cell::new(false) };
+    /// Work done since the outermost [`eval`] began, counted against [`MAX_STEPS`].
+    static STEPS: Cell<usize> = const { Cell::new(0) };
 }
 
 /// One level of [`DEPTH`]; leaving the outermost ends an abort.
@@ -62,6 +69,7 @@ impl Drop for Level {
         DEPTH.set(DEPTH.get() - 1);
         if DEPTH.get() == 0 {
             ABORTED.set(false);
+            STEPS.set(0);
         }
     }
 }
@@ -89,6 +97,17 @@ impl Drop for Held {
     fn drop(&mut self) {
         HELD.set(HELD.get() - self.0);
     }
+}
+
+/// Counts work against [`MAX_STEPS`]. `false`, aborting the evaluation, past it.
+fn charge(work: usize, scope: &Scope<'_>) -> bool {
+    let steps = STEPS.get().saturating_add(work);
+    STEPS.set(steps);
+    if steps > MAX_STEPS {
+        abort(scope, "Evaluation takes too many steps");
+        return false;
+    }
+    true
 }
 
 fn abort(scope: &Scope<'_>, message: &str) {
@@ -672,6 +691,9 @@ fn eval_filter<'a>(base: &Node, condition: &Node, scope: &'a Scope<'a>) -> Value
     }
     let mut out = Vec::new();
     for (i, item) in items.iter().enumerate() {
+        if i > 0 && !charge(1, scope) {
+            return Value::Null;
+        }
         let keep = if i == 0 { first.clone() } else { test(item) };
         if matches!(keep, Value::Boolean(true)) {
             out.push(item.clone());
@@ -812,6 +834,9 @@ fn walk_from<'a>(
             return false;
         }
         left.steps -= 1;
+        if !charge(1, scope) {
+            return false;
+        }
         let inner = scope.child(Frame::One(&binding.name, value));
         if !walk_from(bindings, idx + 1, &inner, left, leaf) {
             return false;
@@ -927,6 +952,10 @@ fn make_function(params: &[String], body: &Arc<Node>, scope: &Scope<'_>) -> Valu
             .map(|(i, p)| (p.as_str(), args.get(i).cloned().unwrap_or(Value::Null)))
             .collect();
         let inner = root.child(Frame::Vars(bound));
+        // A call sets up a scope and evaluates a body: about four steps of a loop.
+        if !charge(4, &inner) {
+            return Value::Null;
+        }
         eval(&cap.body, &inner)
     });
     Value::Function(function.capturing(nodes, depth))
