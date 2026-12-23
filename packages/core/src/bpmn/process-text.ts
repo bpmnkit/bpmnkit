@@ -254,7 +254,8 @@ export const MESSAGE_LINE =
 	/^msg\s+([A-Za-z_][\w.-]*)\s*-{0,2}>\s*(?:\(([^()]*)\)\s*)?([A-Za-z_][\w.-]*)\s*$/
 
 /** A title segment that is only attributes of a known key: `camunda=8.10`. */
-const HEADER_SEGMENT = /^[\s,]*(?:camunda=[^\s,|]*[\s,]*)+$/
+// A separator is required between attributes, so a match cannot backtrack exponentially.
+const HEADER_SEGMENT = /^[\s,]*(?:camunda=[^\s,|]*(?:[\s,]+|$))+$/
 
 /** Index just past the whitespace that starts at `at`. */
 function skipSpace(text: string, at: number): number {
