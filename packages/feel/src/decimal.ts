@@ -146,7 +146,8 @@ export class FeelNumber {
 
 	private static addPrec(a: FeelNumber, b: FeelNumber, precision: number): FeelNumber {
 		const e = Math.min(a.exponent, b.exponent)
-		if (Math.abs(a.exponent - b.exponent) > FAR_APART) {
+		// Closer than this, spelling out the zeros costs less than looking for a way around it.
+		if (Math.abs(a.exponent - b.exponent) > 4 * precision) {
 			const [high, low] = a.exponent > b.exponent ? [a, b] : [b, a]
 			// So far below the last kept digit, `low` only decides which way a tie rounds. Its sign,
 			// just under the kept digits, does that without spelling out every zero in between.

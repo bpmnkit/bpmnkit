@@ -108,9 +108,19 @@ const NAME_SYMBOLS = new Set([".", "/", "-", "'", "+", "*"])
 // Multi-word type names, longest first: a prefix must not win over the whole name.
 const MULTIWORD_TYPES = ["years and months duration", "days and time duration", "date and time"]
 
+// Syntax trees are evaluated, printed and analysed by recursion, so what the parser returns has
+// to fit a call stack. Both limits are those of the Rust `bpmnkit-feel`.
+/** Deepest nesting the parser follows: brackets, `if`s, prefix operators, type names. */
+const MAX_NESTING = 256
+/** Tallest tree it returns, which long operator chains reach without nesting. */
+const MAX_HEIGHT = 1000
+
 class Parser {
 	private tokens: FeelToken[]
 	private pos = 0
+	private nesting = 0
+	/** Height of the tallest subtree parsed since the enclosing construct began. */
+	private tallest = 0
 	private readonly scopeNames: NameTree | null
 	readonly errors: ParseError[] = []
 
@@ -185,17 +195,60 @@ class Parser {
 	// Expression parsing (Pratt)
 	// -------------------------------------------------------------------------
 
+	/** Runs `parse` one nesting level down; past the limit it gives up on the input. */
+	private nested<T>(parse: () => T | null): T | null {
+		if (this.nesting >= MAX_NESTING) {
+			this.tooDeep(MAX_NESTING)
+			return null
+		}
+		this.nesting++
+		const result = parse()
+		this.nesting--
+		return result
+	}
+
+	/** Reports the limit and skips the rest of the input, so that no caller parses on. */
+	private tooDeep(limit: number): void {
+		const tok = this.peek() ?? this.tokens[this.tokens.length - 1]
+		if (tok) {
+			this.errors.push({
+				message: `Expression is nested more than ${limit} levels deep`,
+				start: tok.start,
+				end: tok.end,
+			})
+		}
+		this.pos = this.tokens.length
+	}
+
 	parseExpression(minPrec = 0): FeelNode | null {
+		const siblings = this.tallest
+		this.tallest = 0
+		const result = this.nested(() => this.parseOperators(minPrec))
+		this.tallest = Math.max(this.tallest, siblings)
+		return result
+	}
+
+	/** Leaves the height of the expression in `tallest`. */
+	private parseOperators(minPrec: number): FeelNode | null {
 		const tok = this.peek()
 		if (!tok) return null
 
 		let left = this.parsePrefix()
 		if (!left) return null
+		this.tallest++
 
 		while (true) {
 			const prec = this.infixPrec()
 			if (prec <= minPrec) break
+			const height = this.tallest
+			this.tallest = 0
 			const next = this.parseInfix(left, prec)
+			// The evaluator loops over binary operators but recurses into the postfix forms.
+			this.tallest = Math.max(this.tallest, height) + (next?.kind === "binary" ? 1 : 2)
+			if (this.tallest > MAX_HEIGHT) {
+				this.tooDeep(MAX_HEIGHT)
+				return null
+			}
 			if (!next) break
 			left = next
 		}
@@ -898,6 +951,10 @@ class Parser {
 	 * ignored: this package checks the outer type only.
 	 */
 	private parseTypeName(): string | null {
+		return this.nested(() => this.parseOneTypeName())
+	}
+
+	private parseOneTypeName(): string | null {
 		const tok = this.peek()
 		if (!tok || (tok.kind !== "name" && tok.kind !== "keyword")) return null
 
@@ -981,6 +1038,14 @@ class Parser {
 	}
 
 	private parseOneUnaryTest(): FeelNode | null {
+		const siblings = this.tallest
+		this.tallest = 0
+		const result = this.nested(() => this.parseTest())
+		this.tallest = Math.max(this.tallest + 1, siblings)
+		return result
+	}
+
+	private parseTest(): FeelNode | null {
 		const tok = this.peek()
 		if (!tok) return null
 

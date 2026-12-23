@@ -1,6 +1,7 @@
 import { FeelNumber, type RoundingMode, isFeelNumber } from "./decimal.js"
 import { evaluate } from "./evaluator.js"
 import { PARAM_SIGNATURES, VARIADIC } from "./generated/builtin-signatures.js"
+import { BoundedRegExp } from "./linear-regex.js"
 import { parseExpression } from "./parser.js"
 import type {
 	FeelContext,
@@ -583,7 +584,7 @@ reg("ends with", (str, match) => {
 // Patterns in FEEL come from static expression text, so the same few regexes
 // are compiled over and over inside loops and decision tables; keep them.
 const REGEX_CACHE_LIMIT = 256
-const regexCache = new Map<string, RegExp | null>()
+const regexCache = new Map<string, BoundedRegExp | null>()
 
 /** Compiled regex for `pattern`/`flags`, or null when the pattern is invalid. */
 /**
@@ -592,7 +593,7 @@ const regexCache = new Map<string, RegExp | null>()
  * (treat the pattern as a literal) have no JavaScript equivalent and are
  * applied to the pattern instead. Any other flag makes the call fail.
  */
-function toJsRegExp(pattern: string, flags: string): RegExp | null {
+function toJsRegExp(pattern: string, flags: string): BoundedRegExp | null {
 	let jsFlags = ""
 	for (const flag of flags) {
 		if (flag === "i" || flag === "s" || flag === "m" || flag === "g") {
@@ -609,7 +610,7 @@ function toJsRegExp(pattern: string, flags: string): RegExp | null {
 	}
 	try {
 		const normalised = normaliseCountedRepetitions(escapeLeadingClassBracket(source))
-		return normalised === null ? null : new RegExp(normalised, jsFlags)
+		return normalised === null ? null : new BoundedRegExp(normalised, jsFlags)
 	} catch {
 		return null
 	}
@@ -712,7 +713,7 @@ function stripPatternWhitespace(pattern: string): string {
 	return out
 }
 
-function cachedRegExp(pattern: string, flags: string): RegExp | null {
+function cachedRegExp(pattern: string, flags: string): BoundedRegExp | null {
 	const key = `${flags}/${pattern}`
 	const hit = regexCache.get(key)
 	if (hit !== undefined) return hit
@@ -728,9 +729,7 @@ reg("matches", (str, pattern, flags) => {
 	if (s === null || p === null) return null
 	const f = flags !== undefined && flags !== null ? (toStr(flags) ?? "") : ""
 	const re = cachedRegExp(p, f)
-	if (re === null) return null
-	re.lastIndex = 0
-	return re.test(s)
+	return re === null ? null : re.test(s)
 })
 
 reg("replace", (str, pattern, replacement, flags) => {
@@ -739,11 +738,10 @@ reg("replace", (str, pattern, replacement, flags) => {
 	const r = toStr(replacement)
 	if (s === null || p === null || r === null) return null
 	const f = flags !== undefined && flags !== null ? (toStr(flags) ?? "g") : "g"
-	const re = cachedRegExp(p, f.includes("g") ? f : `${f}g`)
+	const re = cachedRegExp(p, f)
 	if (re === null) return null
-	re.lastIndex = 0
 	// $0 is XPath's whole match, which JavaScript spells $&.
-	return s.replace(re, r.replace(/\$&/g, "$$$$&").replace(/\$0/g, "$$&"))
+	return re.replace(s, r.replace(/\$&/g, "$$$$&").replace(/\$0/g, "$$&"))
 })
 
 reg("split", (str, delimiter) => {
@@ -751,7 +749,7 @@ reg("split", (str, delimiter) => {
 	const d = toStr(delimiter)
 	if (s === null || d === null) return null
 	const re = cachedRegExp(d, "")
-	return re === null ? s.split(d) : s.split(re)
+	return re === null ? s.split(d) : re.split(s)
 })
 
 reg("string join", (value, delimiter, prefix, suffix) => {
@@ -792,13 +790,11 @@ reg("extract", (str, pattern) => {
 	const s = toStr(str)
 	const p = toStr(pattern)
 	if (s === null || p === null) return null
-	const re = cachedRegExp(p, "g")
-	if (re === null) return null
+	const matches = cachedRegExp(p, "")?.matchAll(s)
+	if (!matches) return null
 	// Without the "u" flag an empty match also lands between the halves of a
 	// surrogate pair; FEEL (and Java) step over whole characters.
-	return [...s.matchAll(re)]
-		.filter((m) => m[0] !== "" || !splitsSurrogatePair(s, m.index))
-		.map((m) => m[0])
+	return matches.filter((m) => m.text !== "" || !splitsSurrogatePair(s, m.index)).map((m) => m.text)
 })
 
 function splitsSurrogatePair(s: string, index: number): boolean {
@@ -1715,22 +1711,26 @@ reg("from json", (text) => {
 				? FeelNumber.from(context.source)
 				: value,
 		)
+		return fromJson(parsed, 0)
 	} catch {
 		return null
 	}
-	return fromJson(parsed)
 })
 
-function fromJson(v: unknown): FeelValue {
+/** Deepest JSON read, as in the Rust `bpmnkit-feel`. */
+const MAX_JSON_DEPTH = 512
+
+function fromJson(v: unknown, depth: number): FeelValue {
 	if (v === null || typeof v === "boolean" || typeof v === "string") return v
 	if (typeof v === "number") return num(v)
 	if (isFeelNumber(v)) return v
-	if (Array.isArray(v)) return v.map(fromJson)
+	if (depth >= MAX_JSON_DEPTH) throw new RangeError("JSON is nested too deeply")
+	if (Array.isArray(v)) return v.map((item) => fromJson(item, depth + 1))
 	const context: FeelContext = {}
 	for (const [key, value] of Object.entries(v as Record<string, unknown>)) {
 		// defineProperty, so that a "__proto__" key is an entry rather than a prototype.
 		Object.defineProperty(context, key, {
-			value: fromJson(value),
+			value: fromJson(value, depth + 1),
 			enumerable: true,
 			writable: true,
 			configurable: true,
@@ -2044,8 +2044,7 @@ function valueType(v: FeelValue): string {
 	if (isFeelNumber(v)) return "number"
 	if (Array.isArray(v)) return "list"
 	if (typeof v !== "object") return typeof v
-	const tagged = (v as { type?: unknown }).type
-	return typeof tagged === "string" ? tagged : "context"
+	return isFeelContext(v) ? "context" : (v as { type: string }).type
 }
 
 /** Whether two list items are equal: the same instant, number or string, or equal structures. */

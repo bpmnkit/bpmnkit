@@ -7945,7 +7945,7 @@
 		{
 			"id": "packages.feel.camunda-parity",
 			"file": "chunks/packages.feel.camunda-parity.md",
-			"tokens": 798,
+			"tokens": 583,
 			"tags": [
 				"packages",
 				"feel",
@@ -7958,6 +7958,20 @@
 				"@bpmnkit/camunda-docspack",
 				"now()"
 			]
+		},
+		{
+			"id": "packages.feel.camunda-parity-iteration-limit",
+			"file": "chunks/packages.feel.camunda-parity-iteration-limit.md",
+			"tokens": 380,
+			"tags": [
+				"packages",
+				"feel",
+				"camunda",
+				"parity",
+				"iteration",
+				"limit"
+			],
+			"entities": []
 		},
 		{
 			"id": "packages.feel.formatting-and-highlighting",
