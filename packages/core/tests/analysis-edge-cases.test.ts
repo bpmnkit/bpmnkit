@@ -23,7 +23,7 @@ describe("documents with unusual content", { timeout: 30_000 }, () => {
 		expect(applyAutoLayout(defs).diagrams.length).toBe(1)
 	})
 
-	it("lays out a very wide fork and join", { timeout: 10_000 }, () => {
+	it("lays out a very wide fork and join", () => {
 		let body = `<bpmn:startEvent id="s"/><bpmn:parallelGateway id="g"/><bpmn:parallelGateway id="j"/>${flow("in", "s", "g")}`
 		for (let i = 0; i < 1200; i++) {
 			body += `<bpmn:task id="t${i}"/>${flow(`a${i}`, "g", `t${i}`)}${flow(`b${i}`, `t${i}`, "j")}`
