@@ -18,7 +18,9 @@ pub use oidc::JwksClient;
 use serde::{Deserialize, Serialize};
 
 /// Top-level auth configuration (mirrors Zeebe's `security.authentication` config).
+/// An unknown key is an error: a misspelt `enabled` would leave authentication off.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct AuthConfig {
     /// Enable authentication. Defaults to `false` (same as Zeebe default).
     #[serde(default)]
@@ -53,8 +55,9 @@ pub enum AuthMethod {
     Basic,
 }
 
-/// OIDC provider configuration.
+/// OIDC provider configuration. As in [`AuthConfig`], a misspelt `audience` is an error.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct OidcConfig {
     /// OIDC issuer URL. JWKS is fetched from `{issuer_url}/.well-known/jwks.json`.
     pub issuer_url: String,

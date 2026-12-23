@@ -4,6 +4,7 @@
 mod common;
 
 use base64::Engine as _;
+use reebe_db::records::DbRecord;
 use reebe_db::{InMemoryBackend, StateBackend};
 use reebe_engine::{Engine, EngineHandle, RealClock};
 use serde_json::{json, Value};
@@ -246,6 +247,130 @@ async fn terminating_a_long_call_chain_works() {
             .then_some(())
     })
     .await;
+}
+
+/// Cancels `process_instance_key` as the API does.
+async fn cancel(handle: &EngineHandle, process_instance_key: i64) {
+    let payload = json!({ "processInstanceKey": process_instance_key.to_string() });
+    send(handle, "PROCESS_INSTANCE", "CANCEL", payload)
+        .await
+        .expect("cancelled");
+}
+
+#[tokio::test]
+async fn cancelling_an_instance_ends_the_instances_it_called() {
+    let (backend, handle) = start();
+    let call = |id: &str, called: &str| {
+        document(
+            id,
+            &format!(
+                r#"<bpmn:startEvent id="s"/><bpmn:callActivity id="c"><bpmn:extensionElements><zeebe:calledElement processId="{called}"/></bpmn:extensionElements></bpmn:callActivity>
+<bpmn:sequenceFlow id="f" sourceRef="s" targetRef="c"/>"#
+            ),
+        )
+    };
+    for xml in [
+        document("leaf", &TASK.replace("LOOP", "")),
+        call("middle", "leaf"),
+        call("root", "middle"),
+    ] {
+        deploy(&handle, &xml).await.expect("deployed");
+    }
+    create(&handle, "root", json!({})).await;
+    create(&handle, "root", json!({})).await;
+    eventually("both jobs", || {
+        (backend.list_jobs().len() == 2).then_some(())
+    })
+    .await;
+
+    let instances = backend.list_process_instances();
+    let root = instances
+        .iter()
+        .find(|p| p.bpmn_process_id == "root")
+        .unwrap();
+    cancel(&handle, root.key).await;
+
+    // The other root instance and what it called are not affected.
+    let mut active: Vec<String> = backend
+        .list_process_instances()
+        .into_iter()
+        .filter(|p| p.state == "ACTIVE")
+        .map(|p| p.bpmn_process_id)
+        .collect();
+    active.sort();
+    assert_eq!(active, ["leaf", "middle", "root"]);
+    let jobs = backend.list_jobs();
+    let open = jobs.iter().filter(|j| j.state == "ACTIVATABLE").count();
+    assert_eq!(open, 1, "{jobs:?}");
+}
+
+/// A process that calls itself keeps running if one call escapes the cancellation, so it
+/// is cancelled here after a call activity asked for an instance and before it exists.
+#[tokio::test]
+async fn cancelling_ends_a_call_whose_instance_does_not_exist_yet() {
+    let backend = Arc::new(InMemoryBackend::new());
+    let (engine, _handle) = Engine::new(
+        backend.clone() as Arc<dyn StateBackend>,
+        1,
+        Arc::new(RealClock),
+    );
+    let append = |value_type: &str, intent: &str, payload: Value| {
+        let record = DbRecord {
+            partition_id: 1,
+            position: 0,
+            record_type: "COMMAND".to_string(),
+            value_type: value_type.to_string(),
+            intent: intent.to_string(),
+            record_key: 0,
+            timestamp_ms: 0,
+            payload,
+            source_position: None,
+            tenant_id: "<default>".to_string(),
+        };
+        backend.append_command(record, Box::new(|_| ()))
+    };
+    let xml = document(
+        "p",
+        r#"<bpmn:startEvent id="s"/><bpmn:callActivity id="c"><bpmn:extensionElements><zeebe:calledElement processId="p"/></bpmn:extensionElements></bpmn:callActivity>
+<bpmn:sequenceFlow id="f" sourceRef="s" targetRef="c"/>"#,
+    );
+    let content = base64::engine::general_purpose::STANDARD.encode(xml);
+    let resources = json!({ "resources": [{ "name": "p.bpmn", "content": content }] });
+    append("DEPLOYMENT", "CREATE", resources).await.unwrap();
+    let payload = json!({ "bpmnProcessId": "p", "version": -1 });
+    append("PROCESS_INSTANCE_CREATION", "CREATE", payload)
+        .await
+        .unwrap();
+
+    let mut position = 0;
+    let mut cancelled = false;
+    for _ in 0..100 {
+        let commands = backend
+            .fetch_commands_from(1, position + 1, 1)
+            .await
+            .unwrap();
+        let Some(command) = commands.first() else {
+            assert!(cancelled);
+            let instances = backend.list_process_instances();
+            assert!(instances.iter().all(|p| p.state != "ACTIVE"));
+            return;
+        };
+        if !cancelled && command.payload["parentElementInstanceKey"].is_string() {
+            let root = &command.payload["parentProcessInstanceKey"];
+            let payload = json!({ "processInstanceKey": root });
+            let cancel = DbRecord {
+                value_type: "PROCESS_INSTANCE".to_string(),
+                intent: "CANCEL".to_string(),
+                payload,
+                ..command.clone()
+            };
+            assert!(engine.process_one(&cancel).await);
+            cancelled = true;
+        }
+        assert!(engine.process_one(command).await);
+        position = command.position;
+    }
+    panic!("the process still runs");
 }
 
 #[tokio::test]

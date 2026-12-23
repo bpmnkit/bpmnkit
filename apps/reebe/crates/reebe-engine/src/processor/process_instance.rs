@@ -74,6 +74,15 @@ impl RecordProcessor for ProcessInstanceCreationProcessor {
             .and_then(|s| s.parse().ok())
             .or_else(|| payload["parentElementInstanceKey"].as_i64());
 
+        // The call activity was terminated while this command waited: nothing would end
+        // the instance it asked for.
+        if let Some(caller) = parent_element_instance_key {
+            let caller = state.backend.get_element_instance_by_key(caller).await;
+            if caller.is_ok_and(|ei| ei.state == "TERMINATED") {
+                return Ok(());
+            }
+        }
+
         // Insert process instance
         let pi = ProcessInstance {
             key: instance_key,
@@ -290,6 +299,7 @@ impl RecordProcessor for ProcessInstanceCancelProcessor {
                     .update_element_instance_state(ei.key, "TERMINATED")
                     .await?;
                 super::catch_event::close_waits(state, ei.key).await?;
+                super::throw_event::terminate_called_instances(state, writers, ei).await?;
                 writers.events.push(EventToWrite {
                     value_type: "PROCESS_INSTANCE".to_string(),
                     intent: "ELEMENT_TERMINATED".to_string(),

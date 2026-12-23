@@ -113,9 +113,14 @@ impl JwksClient {
 
         let mut validation = Validation::new(header.alg);
         match &self.config.audience {
-            Some(aud) => validation.set_audience(&[aud]),
+            // `set_audience` alone accepts a token that names no audience at all.
+            Some(aud) => {
+                validation.set_audience(&[aud]);
+                validation.set_required_spec_claims(&["exp", "aud"]);
+            }
             None => validation.validate_aud = false,
         }
+        validation.validate_nbf = true;
 
         let token_data = decode::<serde_json::Value>(token, &decoding_key, &validation)
             .map_err(|e| AuthError::InvalidToken(e.to_string()))?;
@@ -179,5 +184,58 @@ mod tests {
         }
         // One when the client starts, one for the first unknown key.
         assert_eq!(fetches.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_token_needs_the_configured_audience_and_a_valid_period() {
+        // The base64 of "secret".
+        let jwks = serde_json::json!({ "keys": [{ "kty": "oct", "kid": "k", "k": "c2VjcmV0" }] });
+        let app = axum::Router::new().fallback(move || async move { axum::Json(jwks) });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let issuer_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let config = |audience: Option<&str>| OidcConfig {
+            issuer_url: issuer_url.clone(),
+            audience: audience.map(str::to_string),
+            ..Default::default()
+        };
+        let reebe = JwksClient::new(config(Some("reebe"))).await;
+        let any = JwksClient::new(config(None)).await;
+
+        let now = chrono::Utc::now().timestamp();
+        let (past, future) = (now - 3600, now + 3600);
+        for (claims, for_reebe, for_any) in [
+            (
+                serde_json::json!({ "exp": future, "aud": "reebe" }),
+                true,
+                true,
+            ),
+            (
+                serde_json::json!({ "exp": future, "aud": "other" }),
+                false,
+                true,
+            ),
+            (serde_json::json!({ "exp": future }), false, true),
+            (serde_json::json!({ "aud": "reebe" }), false, false),
+            (
+                serde_json::json!({ "exp": past, "aud": "reebe" }),
+                false,
+                false,
+            ),
+            (
+                serde_json::json!({ "exp": future, "nbf": future, "aud": "reebe" }),
+                false,
+                false,
+            ),
+        ] {
+            let header = jsonwebtoken::Header {
+                kid: Some("k".to_string()),
+                ..Default::default()
+            };
+            let key = jsonwebtoken::EncodingKey::from_secret(b"secret");
+            let token = jsonwebtoken::encode(&header, &claims, &key).unwrap();
+            assert_eq!(reebe.validate(&token).await.is_ok(), for_reebe, "{claims}");
+            assert_eq!(any.validate(&token).await.is_ok(), for_any, "{claims}");
+        }
     }
 }

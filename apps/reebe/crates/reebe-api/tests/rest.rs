@@ -509,3 +509,30 @@ async fn browsers_are_served_for_known_origins_only() {
     assert_eq!(get("host", "other.example").await.unwrap().status(), 403);
     assert_eq!(get("accept", "*/*").await.unwrap().status(), 200);
 }
+
+#[tokio::test]
+async fn a_deployed_document_cannot_run_scripts_in_a_browser() {
+    let Some(s) = setup().await else { return };
+    let part = reqwest::multipart::Part::bytes(PROCESS.as_bytes()).file_name("p.bpmn");
+    let form = reqwest::multipart::Form::new().part("resources", part);
+    let deployment: Value = s
+        .client
+        .post(format!("{}/v2/deployments", s.base))
+        .multipart(form)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let key = &deployment["deployments"][0]["processDefinition"]["processDefinitionKey"];
+    let url = format!(
+        "{}/v2/process-definitions/{}/xml",
+        s.base,
+        key.as_str().unwrap()
+    );
+    let response = s.client.get(url).send().await.unwrap();
+    let policy = response.headers()["content-security-policy"].to_str();
+    assert_eq!(policy.unwrap(), "default-src 'none'; sandbox");
+    assert_eq!(response.text().await.unwrap(), PROCESS);
+}

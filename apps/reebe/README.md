@@ -191,7 +191,8 @@ not restricted. To open it up:
 | `--allowed-origins <list>` | `REEBE_ALLOWED_ORIGINS` | `allowed_origins` | More browser origins, comma-separated; `*` for every website |
 | `--allowed-hosts <list>` | `REEBE_ALLOWED_HOSTS` | `allowed_hosts` | More `Host` names. Checked on a loopback address, and elsewhere once this is set |
 
-The Docker image sets `REEBE_HOST=0.0.0.0`, and the Compose files publish its ports on `127.0.0.1`.
+The Docker image sets `REEBE_HOST=0.0.0.0`, and the Compose files publish its ports on `127.0.0.1`
+and set `REEBE_ALLOWED_HOSTS=reebe`, the service's name for other containers.
 Turn on `[auth]` before other machines can reach the server.
 
 ---

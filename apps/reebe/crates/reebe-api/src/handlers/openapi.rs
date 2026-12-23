@@ -17,6 +17,9 @@ pub async fn openapi_spec() -> Response {
 }
 
 /// Serve Swagger UI pointing at the OpenAPI spec.
+///
+/// The page may use the whole API, so it runs only the known files: `integrity` is the
+/// SHA-384 of the file in the npm package of that version (update both together).
 pub async fn swagger_ui() -> Html<String> {
     Html(
         r#"<!DOCTYPE html>
@@ -25,11 +28,13 @@ pub async fn swagger_ui() -> Html<String> {
   <title>Reebe API — Swagger UI</title>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" type="text/css" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+  <link rel="stylesheet" type="text/css" href="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui.css"
+    integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous">
 </head>
 <body>
 <div id="swagger-ui"></div>
-<script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script src="https://unpkg.com/swagger-ui-dist@5.36.0/swagger-ui-bundle.js"
+  integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"></script>
 <script>
 window.onload = function() {
   SwaggerUIBundle({
@@ -45,4 +50,17 @@ window.onload = function() {
 </html>"#
             .to_string(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn swagger_ui_loads_only_files_with_a_known_hash() {
+        let page = super::swagger_ui().await.0;
+        let external = page.matches("https://").count();
+        assert_eq!(external, 2);
+        assert_eq!(page.matches("integrity=\"sha384-").count(), external);
+        assert_eq!(page.matches("crossorigin=").count(), external);
+        assert!(!page.contains("swagger-ui-dist@5/"));
+    }
 }

@@ -340,6 +340,31 @@ async fn terminate_process_instance(
     terminate(state, writers, steps).await
 }
 
+/// Terminate the process instances that `ei` called, if it is a call activity.
+pub(crate) async fn terminate_called_instances(
+    state: &EngineState,
+    writers: &mut Writers,
+    ei: &ElementInstance,
+) -> EngineResult<()> {
+    let called = called_instances(state, ei).await?;
+    terminate(state, writers, called).await
+}
+
+/// The steps that terminate the process instances `ei` called.
+async fn called_instances(
+    state: &EngineState,
+    ei: &ElementInstance,
+) -> EngineResult<Vec<Terminate>> {
+    if ei.element_type != "CALL_ACTIVITY" {
+        return Ok(Vec::new());
+    }
+    let called = state
+        .backend
+        .get_child_process_instance_keys(ei.key)
+        .await?;
+    Ok(called.into_iter().rev().map(Terminate::Instance).collect())
+}
+
 /// A step of a termination.
 enum Terminate {
     /// Everything running inside a scope.
@@ -394,16 +419,9 @@ async fn terminate(
                 super::catch_event::close_waits(state, ei.key).await?;
                 state.backend.delete_join_tokens(ei.key).await?;
                 // A terminated call activity takes the process instance it called with it.
-                let called = if ei.element_type == "CALL_ACTIVITY" {
-                    state
-                        .backend
-                        .get_child_process_instance_keys(ei.key)
-                        .await?
-                } else {
-                    Vec::new()
-                };
+                let called = called_instances(state, &ei).await?;
                 steps.push(Terminate::ElementEvent(ei));
-                steps.extend(called.into_iter().rev().map(Terminate::Instance));
+                steps.extend(called);
             }
             Terminate::ElementEvent(ei) => writers.events.push(EventToWrite {
                 value_type: "PROCESS_INSTANCE".to_string(),

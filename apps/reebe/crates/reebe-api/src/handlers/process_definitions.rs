@@ -49,6 +49,10 @@ pub async fn get_xml(
     Ok(axum::response::Response::builder()
         .status(200)
         .header("content-type", "application/xml")
+        // A browser that opens the document would run XHTML scripts in it, with this
+        // server's origin and so with access to the whole API.
+        .header("content-security-policy", "default-src 'none'; sandbox")
+        .header("x-content-type-options", "nosniff")
         .body(axum::body::Body::from(xml))
         .unwrap())
 }

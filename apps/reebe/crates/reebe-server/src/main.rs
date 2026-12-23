@@ -304,6 +304,12 @@ mod tests {
         assert!(load("auth", &auth).unwrap().auth.enabled);
         let unknown_method = auth.replace("\"basic\"", "\"Basic\"");
         assert!(load("method", &unknown_method).is_err());
+        let misspelt = auth.replace("enabled", "enable");
+        assert!(load("key", &misspelt).is_err());
+        let oidc = "[auth.oidc]\nissuer_url = \"https://id.example\"\n";
+        let oidc = format!("{example}\n{oidc}audience = \"reebe\"\n");
+        assert!(load("oidc", &oidc).is_ok());
+        assert!(load("audience", &oidc.replace("audience", "audiences")).is_err());
 
         let error = load(
             "secret",
