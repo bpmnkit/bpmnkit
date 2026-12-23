@@ -19,6 +19,7 @@ import { COMPACT } from "./fixtures.js"
 
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href
 const block = (file: string) => `\`\`\`bpmn-compact file=${file}\n${COMPACT}\n\`\`\`\n`
+const XML = `<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="x"><process id="p"><startEvent id="s"/></process></definitions>`
 const region = (path: string) =>
 	`<!-- bpmnkit-md:begin ${path} -->\n\`\`\`bpmn-compact\n${COMPACT}\n\`\`\`\n<!-- bpmnkit-md:end -->\n`
 
@@ -64,7 +65,8 @@ describe("prerenderMarkdown output paths", () => {
 	})
 })
 
-describe("bpmnkit-md output directory", () => {
+// Each test starts the CLI in a new process, which takes seconds on a loaded runner.
+describe("bpmnkit-md output directory", { timeout: 30_000 }, () => {
 	let base: string
 	let repo: string
 
@@ -126,4 +128,28 @@ describe("bpmnkit-md output directory", () => {
 		expect(existsSync(target) ? readFileSync(target, "utf8") : "keep").toBe("keep")
 		expect(existsSync(target)).toBe(state === "present")
 	})
+
+	it("does not write a .bpmn file's image through a link that leads out", () => {
+		const target = join(base, "outside/t.svg")
+		writeFileSync(target, "keep")
+		symlinkSync(target, join(repo, "docs/a.svg"))
+		writeFileSync(join(repo, "docs/a.bpmn"), XML)
+		expect(() => cli(repo, "docs/a.bpmn")).toThrow(/outside the working directory/)
+		expect(readFileSync(target, "utf8")).toBe("keep")
+		rmSync(join(repo, "docs/a.svg"))
+		cli(repo, "docs/a.bpmn")
+		expect(readFileSync(join(repo, "docs/a.svg"), "utf8")).toContain("<svg")
+	})
+
+	it.each(["a.md", "a.bpmn"])(
+		"does not write %s output through a link to another kind of file",
+		(name) => {
+			const target = join(repo, "package.json")
+			writeFileSync(target, "keep")
+			symlinkSync(target, join(repo, "docs/a.svg"))
+			writeFileSync(join(repo, "docs", name), name === "a.md" ? block("a.svg") : XML)
+			expect(() => cli(repo, `docs/${name}`)).toThrow(/not an \.svg/)
+			expect(readFileSync(target, "utf8")).toBe("keep")
+		},
+	)
 })

@@ -45,5 +45,9 @@ export function renderForPaste(xml: string, wrapper: AsciiWrapper = "fenced"): s
 		.join("\n")
 		.replace(/^\n+/, "")
 		.replace(/\s+$/, "")
-	return wrapper === "plain" ? art : ["```text", art, "```"].join("\n")
+	if (wrapper === "plain") return art
+	// Longer than any backtick run in a label, so that no label can end the block.
+	const longest = (art.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 2)
+	const fence = "`".repeat(longest + 1)
+	return [`${fence}text`, art, fence].join("\n")
 }

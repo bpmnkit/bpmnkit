@@ -61,8 +61,16 @@ function main(argv: string[]): number {
 		try {
 			if (extname(input) === ".bpmn") {
 				const result = renderBpmnBlock(source, "bpmn", { theme, maxWidth, onError: "throw" })
-				if (result.ok)
-					outputs.set(join(dirname(input), `${basename(input, ".bpmn")}.svg`), `${result.svg}\n`)
+				if (result.ok) {
+					const name = `${basename(input, ".bpmn")}.svg`
+					const path = join(dirname(input), name)
+					if (!staysInside(path, realRoots([process.cwd(), dirname(input)]))) {
+						throw new Error(
+							`output path "${name}" is outside the working directory and the diagram's directory, or leads to a file that is not an .svg`,
+						)
+					}
+					outputs.set(path, `${result.svg}\n`)
+				}
 				continue
 			}
 			const { markdown, files } = prerenderMarkdown(source, {
@@ -74,12 +82,12 @@ function main(argv: string[]): number {
 			const allowed = [process.cwd(), dirname(input)]
 			// The option comes from whoever runs the command, unlike paths in the document.
 			if (values["out-dir"]) allowed.push(join(dirname(input), values["out-dir"]))
-			const roots = allowed.map(realTarget).filter((dir) => dir !== undefined)
+			const roots = realRoots(allowed)
 			for (const file of files) {
 				const path = join(dirname(input), file.path)
 				if (!staysInside(path, roots)) {
 					throw new Error(
-						`output path "${file.path}" is outside the working directory, the Markdown file's directory and --out-dir`,
+						`output path "${file.path}" is outside the working directory, the Markdown file's directory and --out-dir, or leads to a file that is not an .svg`,
 					)
 				}
 				outputs.set(path, file.svg)
@@ -122,10 +130,17 @@ function realTarget(path: string): string | undefined {
 	}
 }
 
-/** Whether writing `path` lands inside one of `roots` (real paths). */
+function realRoots(dirs: string[]): string[] {
+	return dirs.map(realTarget).filter((dir) => dir !== undefined)
+}
+
+/**
+ * Whether writing `path` lands on an `.svg` inside one of `roots` (real paths). The name is
+ * checked again here because a link called `a.svg` may point at any other file of the project.
+ */
 function staysInside(path: string, roots: string[]): boolean {
 	const real = realTarget(path)
-	if (real === undefined) return false
+	if (real === undefined || extname(real).toLowerCase() !== ".svg") return false
 	return roots.some((root) => {
 		const rest = relative(root, real)
 		return rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest)

@@ -14,15 +14,16 @@ const DROPPED = new Set(
 	),
 )
 
-const ATTRIBUTES = new Set(["alt", "class", "colspan", "dir", "height", "lang", "role", "rowspan"])
+// No `class`: the host's stylesheets include overlays, which a class name alone would apply.
+const ATTRIBUTES = new Set(["alt", "colspan", "dir", "height", "lang", "role", "rowspan"])
 ATTRIBUTES.add("title").add("width")
 
 // No positioning, stacking or transforms: content must not cover the host's UI.
 const STYLE_PROPERTY =
 	/^(color|background-color|display|width|height|max-width|max-height|line-height|vertical-align|list-style-type|font(-[a-z]+)*|text(-[a-z]+)+|margin(-[a-z]+)*|padding(-[a-z]+)*|border(-[a-z]+)*)$/
 const STYLE_VALUE_BLOCKED = /url\(|image-set\(|expression|\\/i
-/** Negative offsets move content over its surroundings. */
-const OFFSET_BLOCKED = /-\.?\d|calc|var\(/i
+/** Negative offsets move content over its surroundings; any function can compute one. */
+const OFFSET_BLOCKED = /-\.?\d|\(/
 const DISPLAY_VALUE = /^(block|inline|inline-block|flex|inline-flex|grid|table|list-item|none)$/i
 
 function sanitizeStyle(style: string): string {

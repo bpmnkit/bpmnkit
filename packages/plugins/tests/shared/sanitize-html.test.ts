@@ -17,7 +17,7 @@ const only = (html: string, selector: string): Element => {
 describe("sanitizeHtml", () => {
 	it("keeps ordinary formatting and structure", () => {
 		const html =
-			'<h2>T</h2><p class="a">x <strong>b</strong> <code>c</code></p><ul><li>i</li></ul><table><tbody><tr><td colspan="2">d</td></tr></tbody></table><details open=""><summary>s</summary></details>'
+			'<h2>T</h2><p title="a">x <strong>b</strong> <code>c</code></p><ul><li>i</li></ul><table><tbody><tr><td colspan="2">d</td></tr></tbody></table><details open=""><summary>s</summary></details>'
 		expect(clean(html).innerHTML).toBe(html)
 	})
 
@@ -92,6 +92,19 @@ describe("sanitizeHtml", () => {
 			"p",
 		).getAttribute("style")
 		expect(style).toBe("color: red; font-weight: bold")
+	})
+
+	it("drops class names, which would pick up the host's own styles", () => {
+		expect(clean('<a class="host-overlay" href="#s">x</a>').innerHTML).toBe('<a href="#s">x</a>')
+	})
+
+	it.each([
+		"margin-top: min(0px - 9px, 0px)",
+		"margin: clamp(0px - 9px, 0px - 8px, 0px)",
+		"text-indent: round(0px - 9px, 1px)",
+		"margin-left: calc(0px - 9px)",
+	])("drops the computed offset %j", (style) => {
+		expect(only(`<p style="${style}">x</p>`, "p").hasAttribute("style")).toBe(false)
 	})
 
 	it("handles deeply nested markup", () => {
