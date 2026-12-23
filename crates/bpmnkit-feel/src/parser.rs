@@ -151,6 +151,14 @@ struct Parser {
     tallest: usize,
 }
 
+/// The text between the `open` bytes that start a literal and its closing quote. A
+/// literal that is never closed ends in any other character, or right after its opening.
+fn quoted_body(literal: &str, open: usize) -> &str {
+    let mut body = literal[open..].chars();
+    body.next_back();
+    body.as_str()
+}
+
 impl Parser {
     fn new(input: &str, options: &ParseOptions) -> Self {
         let tokens = tokenize(input)
@@ -579,13 +587,13 @@ impl Parser {
             }
             TokenKind::String => {
                 self.advance();
-                let text = unescape_string(&value[1..value.len() - 1]);
+                let text = unescape_string(quoted_body(value, 1));
                 return Some(node(start, end, NodeKind::String(text)));
             }
             TokenKind::Temporal => {
                 self.advance();
                 // The body stays escaped, as in the TS parser.
-                let body = value[2..value.len() - 1].to_string();
+                let body = quoted_body(value, 2).to_string();
                 return Some(node(start, end, NodeKind::Temporal(body)));
             }
             TokenKind::Backtick => {

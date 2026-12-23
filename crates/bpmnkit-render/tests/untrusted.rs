@@ -40,6 +40,16 @@ fn di_colors_accept_only_colour_syntax() {
             assert_eq!(render(&doc(&s, &e, "x", "100", "")), plain, "{s} {e}");
         }
     }
+    for good in [
+        "#fff",
+        "Red",
+        "hsl(120deg 50% 50% / 50%)",
+        "color(display-p3 1 0.5 0)",
+        "var(--a, var(--b, rgb(0, 0, 0)))",
+    ] {
+        let svg = render(&doc(&format!(r#"bioc:fill="{good}""#), "", "x", "100", ""));
+        assert!(svg.contains(good), "{good}");
+    }
     let ok = render(&doc(
         r##"bioc:fill="rgb(1, 2, 3)" bioc:stroke="#0a0b0c""##,
         "",

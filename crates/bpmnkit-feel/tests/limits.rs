@@ -195,3 +195,32 @@ fn warnings_are_capped() {
     assert!(!r.warnings.is_empty());
     assert!(r.warnings.len() <= 1_000, "{}", r.warnings.len());
 }
+
+#[test]
+fn unterminated_literals_do_not_panic() {
+    for src in [
+        "\"", "@\"", "\"é", "@\"é", "a = \"", "\"\\", "[\"😀", "`", "`é",
+    ] {
+        let _ = evaluate(src, &Context::new());
+    }
+}
+
+#[test]
+fn loops_without_combinations_count_their_steps() {
+    for src in [
+        "for a in 1..2000, b in 1..2000, c in [] return 1",
+        "some a in 1..2000, b in 1..2000, c in [] satisfies true",
+        "every a in 1..2000, b in 1..2000, c in [] satisfies true",
+    ] {
+        assert_eq!(
+            evaluate(src, &Context::new()).unwrap(),
+            Value::Null,
+            "{src}"
+        );
+    }
+    // 1000 + 1,000,000 values visited: within three million.
+    assert_eq!(
+        eval("for a in 1..1000, b in 1..1000, c in [] return 1"),
+        eval("[]")
+    );
+}

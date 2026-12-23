@@ -763,28 +763,40 @@ fn warn_iteration_limit(scope: &Scope<'_>) {
 /// Visits every combination of the bindings. Each domain is evaluated with the
 /// bindings to its left in scope, so `for x in xs, y in x` works. `false`
 /// when some domain cannot be iterated, the combinations exceed
-/// [`MAX_ITERATIONS`], or `leaf` returns it to stop.
+/// [`MAX_ITERATIONS`], or `leaf` returns it to stop. The values visited at all levels
+/// may number [`MAX_ITERATIONS`] per binding: they take time also when a later domain
+/// is empty and no combination comes of them.
 fn walk<'a>(
     bindings: &'a [Binding],
     scope: &'a Scope<'a>,
     leaf: &mut impl FnMut(&Scope<'_>) -> bool,
 ) -> bool {
-    walk_from(bindings, 0, scope, &mut 0, leaf)
+    let mut left = Budget {
+        combinations: MAX_ITERATIONS,
+        steps: bindings.len() * MAX_ITERATIONS,
+    };
+    walk_from(bindings, 0, scope, &mut left, leaf)
+}
+
+/// What a [`walk`] may still visit.
+struct Budget {
+    combinations: usize,
+    steps: usize,
 }
 
 fn walk_from<'a>(
     bindings: &'a [Binding],
     idx: usize,
     scope: &'a Scope<'a>,
-    visited: &mut usize,
+    left: &mut Budget,
     leaf: &mut impl FnMut(&Scope<'_>) -> bool,
 ) -> bool {
     let Some(binding) = bindings.get(idx) else {
-        if *visited >= MAX_ITERATIONS {
+        if left.combinations == 0 {
             warn_iteration_limit(scope);
             return false;
         }
-        *visited += 1;
+        left.combinations -= 1;
         return leaf(scope);
     };
     let Some(domain) = iteration_values(eval(&binding.domain, scope), scope) else {
@@ -795,8 +807,13 @@ fn walk_from<'a>(
         return false;
     }
     for value in domain {
+        if left.steps == 0 {
+            warn_iteration_limit(scope);
+            return false;
+        }
+        left.steps -= 1;
         let inner = scope.child(Frame::One(&binding.name, value));
-        if !walk_from(bindings, idx + 1, &inner, visited, leaf) {
+        if !walk_from(bindings, idx + 1, &inner, left, leaf) {
             return false;
         }
     }

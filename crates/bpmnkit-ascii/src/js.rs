@@ -2,8 +2,13 @@
 
 pub(crate) type U16s = Vec<u16>;
 
+/// Text to draw, without ESC, BEL and the other controls that terminals act on: the text of a
+/// diagram must not move the cursor or set the clipboard. Same set as `printable` in TS, which
+/// spares the controls that the conformance outputs keep.
 pub(crate) fn u(s: &str) -> U16s {
-    s.encode_utf16().collect()
+    s.encode_utf16()
+        .filter(|c| !matches!(c, 0 | 2..=7 | 0x0b | 0x0e..=0x1e | 0x80..=0x9f))
+        .collect()
 }
 
 pub(crate) fn len(s: &[u16]) -> i64 {
@@ -79,7 +84,7 @@ mod tests {
     #[test]
     fn trim_end_follows_js() {
         assert_eq!(to_string(trim_end(&u("a \u{FEFF}\u{3000}"))), "a");
-        assert_eq!(to_string(trim_end(&u("a\u{85}"))), "a\u{85}");
+        assert_eq!(to_string(trim_end(&[0x61, 0x85])), "a\u{85}");
     }
 
     #[test]

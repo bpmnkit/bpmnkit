@@ -549,15 +549,50 @@ fn waypoints_to_path(wps: &[BpmnWaypoint]) -> String {
 }
 
 /// Longest DI colour value taken over; every CSS colour a modeler writes is far shorter.
-const MAX_DI_COLOR_LEN: usize = 64;
+const MAX_DI_COLOR_LEN: usize = 128;
 
-/// Colour syntax only (hex, names, `rgb()`), and nothing that loads a resource: the value is
+const COLOR_FUNCTIONS: [&str; 10] = [
+    "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color",
+];
+
+/// Whether a colour read from a diagram is only a colour (`isPlainColor` in TS): the value is
 /// written into style text and attributes as it is.
-fn is_plain_color(v: &str) -> bool {
-    v.len() <= MAX_DI_COLOR_LEN
-        && v.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"#(),.% /-".contains(&b))
-        && !v.to_ascii_lowercase().contains("url(")
+fn is_plain_color(value: &str) -> bool {
+    let color = value.trim();
+    if color.len() > MAX_DI_COLOR_LEN {
+        return false;
+    }
+    if let Some(hex) = color.strip_prefix('#') {
+        return (3..=8).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    }
+    let Some((name, args)) = color.split_once('(') else {
+        return !color.is_empty() && color.bytes().all(|b| b.is_ascii_alphabetic());
+    };
+    let Some(args) = args.strip_suffix(')') else {
+        return false;
+    };
+    if name.eq_ignore_ascii_case("var") {
+        return is_plain_var(args);
+    }
+    COLOR_FUNCTIONS.iter().any(|f| name.eq_ignore_ascii_case(f))
+        && args
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".,%+/ -".contains(&b))
+}
+
+/// The arguments of `var()`: a custom property and an optional fallback colour.
+fn is_plain_var(args: &str) -> bool {
+    let Some(name) = args.trim_start().strip_prefix("--") else {
+        return false;
+    };
+    let rest = name.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || "_-".contains(c));
+    if rest.len() == name.len() {
+        return false;
+    }
+    match rest.trim_start().strip_prefix(',') {
+        Some(fallback) => !fallback.contains(['\n', '\r']) && is_plain_color(fallback),
+        None => rest.trim_start().is_empty(),
+    }
 }
 
 fn di_fill(attrs: &Attrs) -> Option<&String> {
