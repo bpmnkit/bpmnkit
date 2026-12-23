@@ -621,6 +621,8 @@ class Reader {
 	private readonly current = new Map<string, string>()
 	/** The latest node declared under each written id. */
 	private readonly declared = new Map<string, string>()
+	/** The first node declared under each written id. */
+	private readonly firstDeclared = new Map<string, string>()
 	/** The node each written id and bracket text declared. */
 	private readonly statedAs = new Map<string, string>()
 	/** The number at the end of the latest id made from each written id. */
@@ -670,7 +672,7 @@ class Reader {
 	 * first node declared under that id, as the line came before any reuse.
 	 */
 	resolve(ref: Ref): string {
-		return ref.resolved ?? this.declared.get(ref.written)?.[0] ?? ref.written
+		return ref.resolved ?? this.firstDeclared.get(ref.written) ?? ref.written
 	}
 
 	/** Reads `lane`, `pool` and `msg` lines. Returns whether the line was one. */
@@ -919,6 +921,7 @@ class Reader {
 		const id = this.freeId(written)
 		this.current.set(written, id)
 		this.declared.set(written, id)
+		if (!this.firstDeclared.has(written)) this.firstDeclared.set(written, id)
 		this.statedAs.set(stated, id)
 		if (earlier) {
 			this.problems.push({
