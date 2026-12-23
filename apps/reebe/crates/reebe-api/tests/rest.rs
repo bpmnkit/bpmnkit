@@ -119,6 +119,20 @@ impl Setup {
             .unwrap()
     }
 
+    /// Wait for `count` jobs and return the first one's key: an element shows as activated
+    /// before its job is stored.
+    async fn jobs(&self, count: usize) -> String {
+        for _ in 0..100 {
+            let (_, body) = self.post("/v2/jobs/search", json!({})).await;
+            let items = body["items"].as_array().filter(|i| i.len() >= count);
+            if let Some(key) = items.and_then(|i| i[0]["jobKey"].as_str()) {
+                return key.to_string();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{count} jobs were never created");
+    }
+
     /// Wait until the element instance of `element_id` is in `state`.
     async fn element(
         &self,
@@ -338,8 +352,7 @@ async fn far_away_durations_are_accepted_and_the_engine_goes_on() {
     let pi = s.start().await;
     s.element(pi, "a", "ACTIVATED").await;
 
-    let (_, body) = s.post("/v2/jobs/search", json!({})).await;
-    let job = body["items"][0]["jobKey"].as_str().unwrap().to_string();
+    let job = s.jobs(1).await;
     let path = format!("/v2/jobs/{job}/failure");
     let failure = s.post(&path, json!({ "retries": 1, "retryBackOff": i64::MAX }));
     let (status, body) = tokio::time::timeout(Duration::from_secs(10), failure)
@@ -350,6 +363,7 @@ async fn far_away_durations_are_accepted_and_the_engine_goes_on() {
     // The engine still processes commands, and the stored dates can still be read.
     let pi = s.start().await;
     s.element(pi, "a", "ACTIVATED").await;
+    s.jobs(2).await;
     let (status, body) = s
         .post(
             "/v2/jobs/activation",
