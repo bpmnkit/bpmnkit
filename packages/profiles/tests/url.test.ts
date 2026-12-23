@@ -20,3 +20,10 @@ describe("clusterApiUrl", () => {
 		)
 	})
 })
+
+describe("clusterApiUrl with a long run of slashes", () => {
+	it("runs in linear time", () => {
+		const base = `http://h/${"/".repeat(1_000_000)}x`
+		expect(clusterApiUrl(base, "a")).toBe(`${base}/v2/a`)
+	})
+})
