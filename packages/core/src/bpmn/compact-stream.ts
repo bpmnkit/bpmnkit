@@ -67,6 +67,9 @@ const HAS_ID = 1
 const HAS_KIND = 2
 const ALL_KEYS = HAS_ID | HAS_KIND
 
+/** Elements holding more levels of elements than this are not read: each level is parsed again. */
+const MAX_LEVELS = 128
+
 /**
  * What a string straight inside a literal says about it: an element has an `id`
  * and a `type`, a flow an `id` and a `from`. A string with an escape may spell any.
@@ -109,6 +112,8 @@ export function createCompactStream(options?: CompactStreamOptions): CompactStre
 	const open: number[] = []
 	/** For each of them, which keys were seen, as {@link keyBits}. */
 	const keys: number[] = []
+	/** For each of them, how many levels of elements were seen inside. */
+	const levels: number[] = []
 	let stringStart = 0
 	let inString = false
 	let escaped = false
@@ -176,14 +181,18 @@ export function createCompactStream(options?: CompactStreamOptions): CompactStre
 			if (ch === "{") {
 				open.push(read)
 				keys.push(0)
+				levels.push(0)
 				continue
 			}
 			if (ch !== "}") continue
 			const start = open.pop()
 			const found = keys.pop()
+			const inside = levels.pop() ?? 0
 			if (start === undefined) continue // a stray brace in prose
+			const seen = found === ALL_KEYS ? inside + 1 : inside
+			if (levels.length > 0) levels[levels.length - 1] = Math.max(levels.at(-1) ?? 0, seen)
 			// Parsing every wrapper again around what it holds adds up in deep nesting
-			if (found !== ALL_KEYS) continue
+			if (found !== ALL_KEYS || seen > MAX_LEVELS) continue
 			try {
 				take(JSON.parse(text.slice(start, read + 1)))
 			} catch {

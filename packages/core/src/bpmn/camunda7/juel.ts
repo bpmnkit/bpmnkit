@@ -417,6 +417,10 @@ export function translateJuelToFeel(
 		return { ok: true, feel: emitted.text }
 	} catch (error) {
 		if (error instanceof Refusal) return { ok: false, reason: error.message }
+		// The parser recurses, so deep nesting ends as a full stack.
+		if (error instanceof RangeError) {
+			return { ok: false, reason: "the expression is nested too deeply" }
+		}
 		throw error
 	}
 }

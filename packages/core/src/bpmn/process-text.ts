@@ -1301,8 +1301,11 @@ export function duration(text: string): string | undefined {
 	// `p1d` is P1D: models write ISO durations in lower case too
 	const iso = /\bP(?:\d+[YMWD])*(?:T(?:\d+[HMS])+)?\b/i.exec(text)?.[0]?.toUpperCase()
 	if (iso && iso !== "P" && iso !== "PT") return iso
+	// The lookbehind keeps the search from starting again at every digit of a long number.
 	const m =
-		/(\d+)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hrs?|hours?|d|days?|w|weeks?)\b/i.exec(text)
+		/(?<!\d)(\d+)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hrs?|hours?|d|days?|w|weeks?)\b/i.exec(
+			text,
+		)
 	if (!m?.[1] || !m[2]) return undefined
 	const unit = UNITS[m[2][0]?.toLowerCase() ?? ""]
 	if (unit === undefined) return undefined

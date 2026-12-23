@@ -329,6 +329,12 @@ describe("renderDocumentationHtml", () => {
 })
 
 describe("renderDocumentationMarkdown", () => {
+	it("keeps an id with a carriage return inside its code span", () => {
+		const xml = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d" targetNamespace="t"><bpmn:process id="a&#13;&#13;b"/></bpmn:definitions>`
+		const text = renderDocumentationMarkdown(Bpmn.parse(xml))
+		expect(text).toContain("`a  b`")
+	})
+
 	const md = renderDocumentationMarkdown(defs(), options())
 
 	it("has headings and tables in flow order", () => {

@@ -7,6 +7,9 @@ import {
 	buildProcessDocumentation,
 } from "./model.js"
 
+/** A line end in Markdown: a lone `\r` is one too, and an id or name can hold it. */
+const LINE_END = /\r\n|\r|\n/g
+
 /**
  * Escapes text for Markdown that wikis may render as HTML: markup characters
  * become entities, Markdown syntax is backslash-escaped, and line starts that
@@ -26,14 +29,14 @@ function md(s: string): string {
 
 /** A table cell: one line, pipes escaped. */
 function cell(s: string): string {
-	return md(s).replace(/\r?\n/g, "<br>")
+	return md(s).replace(LINE_END, "<br>")
 }
 
 function code(s: string): string {
 	// A code span shows its content literally — renderers escape markup inside
 	// it themselves — so only what breaks the span or the table needs handling:
 	// backticks (longer fence) and pipes.
-	const body = s.replace(/\r?\n/g, " ").replace(/\|/g, "\\|")
+	const body = s.replace(LINE_END, " ").replace(/\|/g, "\\|")
 	// Longer than any backtick run inside, so the content cannot close the span.
 	const fence = "`".repeat((body.match(/`+/g) ?? []).reduce((n, r) => Math.max(n, r.length), 0) + 1)
 	return `${fence}${fence.length > 1 ? " " : ""}${body}${fence.length > 1 ? " " : ""}${fence}`
@@ -41,7 +44,7 @@ function code(s: string): string {
 
 function prose(s: string): string {
 	return s
-		.split(/\r?\n/)
+		.split(LINE_END)
 		.map((line) => md(line))
 		.join("  \n")
 }

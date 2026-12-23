@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest"
+import { translateJuelToFeel } from "../src/bpmn/camunda7/juel.js"
 import { createCompactStream } from "../src/bpmn/compact-stream.js"
 import { FlowEdges } from "../src/bpmn/flow-edges.js"
 import { Bpmn } from "../src/bpmn/index.js"
 import { parseProcessDelta } from "../src/bpmn/process-delta.js"
-import { parseProcessText } from "../src/bpmn/process-text.js"
+import { duration, parseProcessText } from "../src/bpmn/process-text.js"
 import { generateProcessTypes } from "../src/bpmn/process-types.js"
+import { validateDeployableXml } from "../src/bpmn/zeebe-validate/index.js"
 import { preserveJsonFormatting } from "../src/json/json-patch.js"
 import { align } from "../src/xml/align.js"
 import { preserveFormatting } from "../src/xml/xml-patch.js"
@@ -133,4 +135,34 @@ it("flows led past a boundary event stop at a limit", () => {
 	for (let i = 0; i < 200; i++) lines.push(`t${i}[user T] > b`, `b > u${i}[user U]`)
 	const { problems } = parseProcessText(lines.join("\n"))
 	expect(problems.some((p) => p.message.includes("more than 10000 flows are led"))).toBe(true)
+})
+
+describe("more input of any length", { timeout: 30_000 }, () => {
+	const process = (body: string) =>
+		`<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d" targetNamespace="t"><bpmn:process id="p">${body}</bpmn:process></bpmn:definitions>`
+
+	it("an element with many attributes is checked in linear time", () => {
+		const xml = process(`<bpmn:task id="t" ${many(100_000, (i) => `a${i}="1"`, " ")}/>`)
+		expect(validateDeployableXml(xml)[0]?.message).toContain("Attribute 'a0' is not allowed")
+		const twice = process('<bpmn:task id="t" name="a" name="b"/>')
+		expect(validateDeployableXml(twice)[0]?.message).toContain("was already specified")
+	})
+
+	it("a long number is not a duration", () => {
+		expect(duration(`${"1".repeat(200_000)}x`)).toBeUndefined()
+		expect(duration("wait15 min")).toBe("PT15M")
+	})
+
+	it("a deeply nested JUEL expression is refused", () => {
+		const result = translateJuelToFeel(`\${${"(".repeat(100_000)}}`)
+		expect(result).toEqual({ ok: false, reason: "the expression is nested too deeply" })
+	})
+
+	it("elements streamed inside each other", () => {
+		const stream = createCompactStream()
+		const open = (i: number) =>
+			`{"id":"s${i}","type":"subProcess","children":{"flows":[],"elements":[`
+		stream.push(many(20_000, open) + "]}}".repeat(20_000))
+		expect(stream.push('{"id":"b","type":"task"}')).not.toBeNull()
+	})
 })
