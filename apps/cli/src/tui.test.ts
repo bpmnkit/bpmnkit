@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildCurlCmd, fit, printableFrame } from "./tui.js"
+import { buildCurlCmd, fit as fitValue, printableFrame } from "./tui.js"
 
 describe("curl view", () => {
 	const raw = (authorization: string) => ({
@@ -21,8 +21,8 @@ describe("curl view", () => {
 
 describe("control characters", () => {
 	it("are replaced in fitted values", () => {
-		expect(fit("a\x1b[31mb\x9b", 20)).toBe("a\ufffd[31mb\ufffd")
-		expect(fit("a\x1b[31mb", 3)).toBe("a\ufffd…")
+		expect(fitValue("a\x1b[31mb\x9b", 20)).toBe("a\ufffd[31mb\ufffd")
+		expect(fitValue("a\x1b[31mb", 3)).toBe("a\ufffd…")
 	})
 
 	it("are replaced in a frame, except its own colours", () => {
