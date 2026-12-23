@@ -26,6 +26,9 @@ concurrency:
   group: reebe-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Reebe tests

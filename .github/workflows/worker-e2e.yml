@@ -29,6 +29,9 @@ concurrency:
   group: worker-e2e-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   worker-e2e:
     name: Worker e2e (reebe)

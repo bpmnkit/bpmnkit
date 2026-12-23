@@ -14,6 +14,9 @@ concurrency:
   group: deploy-landing
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -45,12 +48,7 @@ jobs:
         # Direct download: jetli/wasm-pack-action renames /tmp -> ~/.cargo/bin, which
         # fails with EXDEV when they are on different filesystems. Pinned: v0.9.1's
         # wasm-opt rejects current rustc output.
-        run: |
-          mkdir -p "$HOME/.cargo/bin" "$RUNNER_TEMP/wasm-pack"
-          curl -fsSL https://github.com/rustwasm/wasm-pack/releases/download/v0.15.0/wasm-pack-v0.15.0-x86_64-unknown-linux-musl.tar.gz \
-            | tar xz -C "$RUNNER_TEMP/wasm-pack" --strip-components=1
-          install -m 755 "$RUNNER_TEMP/wasm-pack/wasm-pack" "$HOME/.cargo/bin/wasm-pack"
-          wasm-pack --version
+        run: bash scripts/install-wasm-pack.sh
 
       - name: Build reebe-wasm
         run: wasm-pack build apps/reebe/crates/reebe-wasm --target web --out-dir "$GITHUB_WORKSPACE/apps/reebe-wasm"

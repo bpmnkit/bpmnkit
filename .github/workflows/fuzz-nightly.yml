@@ -17,6 +17,9 @@ concurrency:
   group: fuzz-nightly
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   fuzz:
     name: Fuzz ${{ matrix.target }}

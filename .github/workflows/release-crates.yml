@@ -24,6 +24,9 @@ concurrency:
   group: release-crates
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     name: Verify

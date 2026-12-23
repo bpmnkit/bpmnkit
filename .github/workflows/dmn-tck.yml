@@ -19,6 +19,9 @@ on:
     - cron: "0 4 * * 1" # Monday 04:00 UTC
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   tck:
     name: Run the TCK

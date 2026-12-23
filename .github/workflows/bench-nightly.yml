@@ -18,6 +18,9 @@ concurrency:
   group: bench-nightly
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   bench:
     name: Benches

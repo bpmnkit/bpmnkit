@@ -11,8 +11,55 @@ on:
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
+  # Installs and imports the packed tarballs with their registry dependencies, so it runs in its
+  # own job: read-only token, no secrets, and no cache or artifact handed to the release job.
+  consumable:
+    name: Check packages are consumable
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install wasm-pack
+        run: bash scripts/install-wasm-pack.sh
+
+      - name: Build reebe-wasm
+        env:
+          CARGO_HTTP_MULTIPLEXING: false
+        run: |
+          WASM_VERSION=$(node -p "require('./apps/reebe-wasm/package.json').version")
+          wasm-pack build apps/reebe/crates/reebe-wasm --target web --scope bpmnkit --out-dir "$GITHUB_WORKSPACE/apps/reebe-wasm"
+          node scripts/patch-wasm-pkg.mjs "$WASM_VERSION"
+
+      - name: Build
+        run: pnpm build
+
+      # Opens each tarball and consumes it the way npm users will: every path the
+      # manifest declares must be in the package, it must import from ESM, and
+      # its shipped declarations must compile under strict NodeNext. Metadata
+      # checks cannot see a `types` entry pointing at a file that never got
+      # packed — which is how @bpmnkit/proxy shipped without its declarations.
+      - name: Check packages are consumable
+        run: pnpm check:consumable
+
   release:
     name: Release
+    needs: consumable
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -46,12 +93,7 @@ jobs:
         # Direct download: jetli/wasm-pack-action renames /tmp -> ~/.cargo/bin, which
         # fails with EXDEV when they are on different filesystems. Pinned: v0.9.1's
         # wasm-opt rejects current rustc output.
-        run: |
-          mkdir -p "$HOME/.cargo/bin" "$RUNNER_TEMP/wasm-pack"
-          curl -fsSL https://github.com/rustwasm/wasm-pack/releases/download/v0.15.0/wasm-pack-v0.15.0-x86_64-unknown-linux-musl.tar.gz \
-            | tar xz -C "$RUNNER_TEMP/wasm-pack" --strip-components=1
-          install -m 755 "$RUNNER_TEMP/wasm-pack/wasm-pack" "$HOME/.cargo/bin/wasm-pack"
-          wasm-pack --version
+        run: bash scripts/install-wasm-pack.sh
 
       - name: Build reebe-wasm
         env:
@@ -63,14 +105,6 @@ jobs:
 
       - name: Build
         run: pnpm build
-
-      # Opens each tarball and consumes it the way npm users will: every path the
-      # manifest declares must be in the package, it must import from ESM, and
-      # its shipped declarations must compile under strict NodeNext. Metadata
-      # checks cannot see a `types` entry pointing at a file that never got
-      # packed — which is how @bpmnkit/proxy shipped without its declarations.
-      - name: Check packages are consumable
-        run: pnpm check:consumable
 
       - name: Create Release Pull Request or Publish
         uses: changesets/action@v1
