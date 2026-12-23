@@ -216,3 +216,18 @@ describe("formatFeel parentheses (#291)", () => {
 		}
 	})
 })
+
+describe("deeply nested literals", () => {
+	it("a long value inside many lists and contexts is laid out in one pass per level", () => {
+		const long = `"${"x".repeat(100)}"`
+		const source = `${"[{a: ".repeat(40)}${long}${"}]".repeat(40)}`
+		const text = fmt(source)
+		expect(text.split("\n")).toHaveLength(161)
+		expect(text.replace(/\s/g, "")).toBe(source.replace(/\s/g, ""))
+	})
+
+	it("a far-off exponent is written as it is", () => {
+		expect(fmt("1e999999999")).toBe("1e999999999")
+		expect(fmt("1e-999999999")).toBe("1e-999999999")
+	})
+})
