@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bpmnkit_worker::{ActivatedJob, Complete, Handler, JobError};
-use reqwest::redirect::Policy;
+use reqwest::redirect::{Attempt, Policy};
 use serde_json::{json, Map, Value};
 
 use crate::expr::{self, ErrorOutcome};
@@ -42,7 +42,9 @@ impl Response {
 /// variables; each holds its own connection pool and TLS configuration.
 const MAX_CLIENTS: usize = 32;
 
-type ClientKey = (Option<Duration>, Option<Duration>, bool);
+type ClientKey = (Option<Duration>, Option<Duration>, bool, bool);
+
+const MAX_REDIRECTS: usize = 10;
 
 /// The local REST connector: a [`Handler`] for `io.camunda:http-json:1` (and any type bound to it).
 #[derive(Clone, Debug)]
@@ -66,20 +68,36 @@ impl HttpJsonConnector {
         self
     }
 
-    fn client(&self, r: &HttpRequest) -> Result<reqwest::Client, String> {
-        let key = (r.connect_timeout, r.read_timeout, r.follow_redirects);
+    /// With `same_origin`, a redirect to another origin is an error instead of followed:
+    /// reqwest then drops `Authorization` and `Cookie`, but no other header and no body.
+    fn client(&self, r: &HttpRequest, same_origin: bool) -> Result<reqwest::Client, String> {
+        let key = (
+            r.connect_timeout,
+            r.read_timeout,
+            r.follow_redirects,
+            same_origin,
+        );
         let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = clients.get(&key) {
             return Ok(c.clone());
         }
         // No `Referer` on redirects: it would carry the query, API key included, to another host.
-        let mut b = reqwest::Client::builder()
-            .referer(false)
-            .redirect(if r.follow_redirects {
-                Policy::limited(10)
-            } else {
-                Policy::none()
-            });
+        let mut b = reqwest::Client::builder().referer(false).redirect(
+            match (r.follow_redirects, same_origin) {
+                (false, _) => Policy::none(),
+                (true, false) => Policy::limited(MAX_REDIRECTS),
+                (true, true) => Policy::custom(|attempt: Attempt<'_>| {
+                    let from = attempt.previous().last().map(reqwest::Url::origin);
+                    if from != Some(attempt.url().origin()) {
+                        attempt.error("another host would receive the credentials")
+                    } else if attempt.previous().len() > MAX_REDIRECTS {
+                        attempt.error("too many redirects")
+                    } else {
+                        attempt.follow()
+                    }
+                }),
+            },
+        );
         if let Some(d) = r.connect_timeout {
             b = b.connect_timeout(d);
         }
@@ -164,7 +182,7 @@ impl HttpJsonConnector {
     }
 
     async fn send(&self, r: &HttpRequest, redactor: &mut Redactor) -> Result<Response, String> {
-        let client = self.client(r)?;
+        let client = self.client(r, carries_secret(r, redactor))?;
         let method = reqwest::Method::from_bytes(r.method.as_bytes()).map_err(|e| e.to_string())?;
         let mut query = r.query.clone();
         let mut b = client.request(method, &r.url);
@@ -183,7 +201,7 @@ impl HttpJsonConnector {
             Auth::Basic { username, password } => b = b.basic_auth(username, Some(password)),
             Auth::Bearer(t) => b = b.bearer_auth(t),
             Auth::OAuthClientCredentials { .. } => {
-                let token = self.oauth_token(&client, &r.auth).await?;
+                let token = self.oauth_token(&self.client(r, true)?, &r.auth).await?;
                 redactor.add(&token);
                 b = b.bearer_auth(token)
             }
@@ -222,7 +240,7 @@ impl HttpJsonConnector {
             .send()
             .await
             // Without the URL: it can carry a literal API key or userinfo the redactor never saw.
-            .map_err(|e| format!("HTTP request failed: {}", e.without_url()))?;
+            .map_err(|e| format!("HTTP request failed: {}", transport_error(e)))?;
         let status = resp.status().as_u16();
         let mut headers = Map::new();
         for (k, v) in resp.headers() {
@@ -302,7 +320,7 @@ impl HttpJsonConnector {
             .body(form_encode(&form))
             .send()
             .await
-            .map_err(|e| format!("OAuth token request failed: {}", e.without_url()))?;
+            .map_err(|e| format!("OAuth token request failed: {}", transport_error(e)))?;
         let status = resp.status().as_u16();
         let body = resp.bytes().await.map_err(|e| e.to_string())?;
         if status >= 400 {
@@ -351,6 +369,34 @@ fn outcome_to_result(o: ErrorOutcome) -> Result<Complete, JobError> {
         }),
         ErrorOutcome::Ignore(vars) => Ok(Complete::from(vars.unwrap_or_default())),
     }
+}
+
+/// Whether `r` holds a credential that a redirect to another origin would hand over: an API
+/// key header, or a secret in a header or the body.
+fn carries_secret(r: &HttpRequest, secrets: &Redactor) -> bool {
+    let key_header = matches!(
+        &r.auth,
+        Auth::ApiKey {
+            location: ApiKeyLocation::Headers,
+            ..
+        }
+    );
+    key_header
+        || r.headers.iter().any(|(k, v)| {
+            !k.eq_ignore_ascii_case("authorization")
+                && !k.eq_ignore_ascii_case("cookie")
+                && secrets.redact(v) != *v
+        })
+        || (r.body.as_ref()).is_some_and(|b| redact_value(b.clone(), secrets) != *b)
+}
+
+/// The text of `e`, with the reason why a redirect was not followed.
+fn transport_error(e: reqwest::Error) -> String {
+    let reason = std::error::Error::source(&e)
+        .filter(|_| e.is_redirect())
+        .map(|s| format!(": {s}"))
+        .unwrap_or_default();
+    format!("{}{reason}", e.without_url())
 }
 
 fn redact_error(e: JobError, r: &Redactor) -> JobError {
@@ -512,7 +558,7 @@ mod tests {
             let Value::Object(vars) = vars else {
                 unreachable!()
             };
-            c.client(&HttpRequest::from_variables(&vars).unwrap())
+            c.client(&HttpRequest::from_variables(&vars).unwrap(), false)
                 .unwrap();
         }
         assert!(c.clients.lock().unwrap().len() <= MAX_CLIENTS);
