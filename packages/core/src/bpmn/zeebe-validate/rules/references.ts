@@ -193,25 +193,37 @@ interface Usage {
 	processStarts: number
 }
 
-function messageUsage(ctx: ZeebeContext, message: BpmnMessage): Usage {
-	const refs = (type: "message") =>
-		defsOf(ctx, type).filter(({ def }) => messageOf(ctx, def.messageRef) === message)
-	const all = refs("message")
-	const byNode = (types: readonly BpmnFlowElement["type"][]) =>
-		all.some(({ entry }) => types.includes(entry.node.type))
-	const taskRef = (type: "receiveTask" | "sendTask") =>
-		ctx.nodes.some(({ node }) => node.type === type && messageOf(ctx, node.messageRef) === message)
-	return {
-		catches: byNode(CATCH) || taskRef("receiveTask"),
-		throws: byNode(THROW) || taskRef("sendTask"),
-		subProcessStarts: all.filter(({ entry }) => isSubProcessStart(entry)).length,
-		processStarts: all.filter(({ entry }) => isProcessStart(entry)).length,
+/** The usage of every referenced message, gathered in one pass: a search per message is quadratic. */
+function messageUsages(ctx: ZeebeContext): (message: BpmnMessage) => Usage {
+	const usages = new Map<BpmnMessage, Usage>()
+	const none: Usage = { catches: false, throws: false, subProcessStarts: 0, processStarts: 0 }
+	const usage = (ref: string | undefined): Usage => {
+		const message = messageOf(ctx, ref)
+		if (message === undefined) return { ...none }
+		const known = usages.get(message)
+		if (known) return known
+		const created = { ...none }
+		usages.set(message, created)
+		return created
 	}
+	for (const { entry, def } of defsOf(ctx, "message")) {
+		const used = usage(def.messageRef)
+		if (CATCH.includes(entry.node.type as (typeof CATCH)[number])) used.catches = true
+		if (THROW.includes(entry.node.type as (typeof THROW)[number])) used.throws = true
+		if (isSubProcessStart(entry)) used.subProcessStarts++
+		if (isProcessStart(entry)) used.processStarts++
+	}
+	for (const { node } of ctx.nodes) {
+		if (node.type === "receiveTask") usage(node.messageRef).catches = true
+		else if (node.type === "sendTask") usage(node.messageRef).throws = true
+	}
+	return (message) => usages.get(message) ?? none
 }
 
 const MESSAGE_ROOT_RULES: ZeebeCheck = (ctx) => {
+	const usageOf = messageUsages(ctx)
 	for (const message of ctx.defs.messages) {
-		const usage = messageUsage(ctx, message)
+		const usage = usageOf(message)
 		const name = message.name
 		const nameMissing = () =>
 			ctx.report(

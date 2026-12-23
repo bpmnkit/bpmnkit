@@ -1,5 +1,11 @@
 # Progress
 
+## 2026-12-23 — core, FEEL and engine: long and unusual input
+
+- FEEL: own-entry lookup and writes for contexts and scopes (`getEntry`/`setEntry`), only real callables are functions; nested filters, the formatter, far-apart exponents, month loops, distinct values and long names no longer blow up.
+- core: process text (edges indexed in `flow-edges.ts`, line regexes replaced by scans), compact stream, XML/JSON patch (`xml/align.ts`), validation lookups indexed in `ZeebeContext`, semantic hash text built bottom-up, band ordering, repeated ids in auto-layout; DI colours in SVG limited to plain colours.
+- engine: ids and variable names escaped in patterns, linear secret and condition scans. profiles: own-key lookups, store errors without file content.
+
 ## 2026-12-23 — core: faster condition-list and title matching
 
 - `optimize()` and `parseProcessText()` take linear time on long condition and title text. A condition list without commas between items is no longer reported as a literal condition.
