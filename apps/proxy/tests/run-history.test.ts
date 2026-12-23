@@ -23,15 +23,17 @@ afterAll(async () => {
 	rmSync(home, { recursive: true, force: true })
 })
 
-describe.skipIf(process.platform === "win32")("run history database", () => {
+describe("run history database", () => {
 	it("is readable by its owner only, also when an earlier release created it", async () => {
 		mkdirSync(join(home, ".bpmnkit"))
 		const file = join(home, ".bpmnkit", "run-history.db")
 		writeFileSync(file, "")
 		chmodSync(file, 0o644)
 		expect((await send(server, "GET", "/run-history")).status).toBe(200)
+		// Windows has no file modes to read.
+		const ownerOnly = process.platform === "win32" ? 0o666 : 0o600
 		for (const suffix of ["", "-wal", "-shm"]) {
-			expect(statSync(file + suffix).mode & 0o777, suffix).toBe(0o600)
+			expect(statSync(file + suffix).mode & 0o777, suffix).toBe(ownerOnly)
 		}
 	})
 })
