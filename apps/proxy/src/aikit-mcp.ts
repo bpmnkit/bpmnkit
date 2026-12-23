@@ -21,7 +21,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, extname, join } from "node:path"
 import { createInterface } from "node:readline"
 import { CamundaClient } from "@bpmnkit/api"
 import { Bpmn, DeployabilityError, assertDeployableXml, compactify, optimize } from "@bpmnkit/core"
@@ -528,6 +528,8 @@ function toolBpmnValidate(path: string): string {
 export const BPMN_DEPLOY_REFUSAL =
 	"Not deployed. Fix the model (bpmn_update), or pass validate: false to send it anyway."
 
+const DEPLOYABLE_EXTENSIONS: readonly string[] = [".bpmn", ".dmn", ".form"]
+
 async function toolBpmnDeploy(
 	path: string,
 	target: "local" | "camunda8",
@@ -535,6 +537,10 @@ async function toolBpmnDeploy(
 ): Promise<string> {
 	const absPath = expandHome(path)
 	if (!existsSync(absPath)) throw new Error(`File not found: ${path}`)
+	// Validation refuses anything that is not a model; without it the name has to tell.
+	if (!validate && !DEPLOYABLE_EXTENSIONS.includes(extname(absPath).toLowerCase())) {
+		throw new Error("Only .bpmn, .dmn and .form files can be deployed")
+	}
 
 	const xml = readFileSync(absPath, "utf8")
 	if (validate) refuseUndeployable(xml, BPMN_DEPLOY_REFUSAL)
@@ -696,6 +702,13 @@ function toolPatternList(): string {
 	return JSON.stringify({ patterns, total: patterns.length }, null, 2)
 }
 
+/** Refuses an id from a diagram that would name a file outside the output folder. */
+function assertPlainFileName(id: string): void {
+	if (id === "." || id === ".." || /[\\/\0]/.test(id)) {
+		throw new Error(`${JSON.stringify(id)} cannot be used as a file: it is not a plain file name`)
+	}
+}
+
 async function toolFormCreate(bpmnPath: string, outputDir?: string): Promise<string> {
 	const absPath = expandHome(bpmnPath)
 	if (!existsSync(absPath)) throw new Error(`File not found: ${bpmnPath}`)
@@ -708,6 +721,7 @@ async function toolFormCreate(bpmnPath: string, outputDir?: string): Promise<str
 		.filter((el) => el.type === "userTask" && el.formId)
 
 	if (userTasks.length === 0) return JSON.stringify({ forms: [] })
+	for (const el of userTasks) assertPlainFileName(el.formId as string)
 
 	const dir = outputDir ? expandHome(outputDir) : dirname(absPath)
 	if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
@@ -775,6 +789,7 @@ async function toolDmnCreate(bpmnPath: string, outputDir?: string): Promise<stri
 		)
 
 	if (brtasks.length === 0) return JSON.stringify({ decisions: [] })
+	for (const el of brtasks) assertPlainFileName(el.decisionId)
 
 	const dir = outputDir ? expandHome(outputDir) : dirname(absPath)
 	if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
@@ -1146,11 +1161,15 @@ export async function handleCamundaExecute(code: string): Promise<string> {
 	const client = new CamundaClient(profile.config)
 
 	const dispatch: HostFunction = async (resource: unknown, method: unknown, argsJson: unknown) => {
+		// Only what the spec lists: the client also holds its config and raw HTTP access.
+		const operations = Object.hasOwn(CAMUNDA_SPEC, String(resource))
+			? CAMUNDA_SPEC[String(resource)]
+			: undefined
 		const rc = (
 			client as unknown as Record<string, Record<string, (a: unknown) => Promise<unknown>>>
 		)[String(resource)]
-		if (!rc) throw new Error(`Unknown resource: ${resource}`)
-		const fn = rc[String(method)]
+		if (!operations || !rc) throw new Error(`Unknown resource: ${resource}`)
+		const fn = Object.hasOwn(operations, String(method)) ? rc[String(method)] : undefined
 		if (typeof fn !== "function") throw new Error(`Unknown method: ${resource}.${method}`)
 		const result = await fn.call(rc, JSON.parse(String(argsJson)))
 		return JSON.stringify(result ?? null)
@@ -1164,7 +1183,7 @@ export async function handleCamundaExecute(code: string): Promise<string> {
 	return JSON.stringify(result)
 }
 
-async function callTool(name: string, args: Record<string, unknown>): Promise<string> {
+export async function callTool(name: string, args: Record<string, unknown>): Promise<string> {
 	process.stderr.write(`[aikit-mcp] tool: ${name} args: ${JSON.stringify(args)}\n`)
 
 	switch (name) {

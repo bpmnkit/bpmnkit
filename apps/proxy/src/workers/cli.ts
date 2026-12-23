@@ -2,7 +2,8 @@ import { exec } from "node:child_process"
 import { homedir } from "node:os"
 import { promisify } from "node:util"
 import type { WorkerJob } from "../worker.js"
-import { interpolate } from "../worker.js"
+import { interpolate, redactSecrets, resolvePlaceholder } from "../worker.js"
+import { assertAllowedCommands, bindCommand } from "./shell-template.js"
 
 const execAsync = promisify(exec)
 
@@ -12,7 +13,8 @@ export const JOB_TYPE = "io.bpmnkit:cli:1"
  * CLI worker — runs a shell command and returns stdout/stderr/exitCode.
  *
  * Task headers:
- *   command       (required) — shell command, supports {{varName}} and {{secrets.NAME}} interpolation
+ *   command       (required) — shell command, supports {{varName}} and {{secrets.NAME}} interpolation;
+ *                              values reach the shell as environment variables, never as shell text
  *   cwd           (optional) — working directory; default ~
  *   timeout       (optional) — timeout in seconds; default 60
  *   ignoreExitCode (optional) — "true" to complete even on non-zero exit; default false
@@ -30,7 +32,7 @@ export async function handle(job: WorkerJob): Promise<Record<string, unknown>> {
 	const timeoutSec = Number(job.customHeaders.timeout ?? "60")
 	const ignoreExitCode = job.customHeaders.ignoreExitCode === "true"
 
-	const command = interpolate(commandTemplate, job.variables)
+	const resolve = (key: string) => resolvePlaceholder(key, job.variables)
 
 	const allowed = process.env.BPMNKIT_CLI_ALLOWED
 	if (allowed) {
@@ -38,15 +40,16 @@ export async function handle(job: WorkerJob): Promise<Record<string, unknown>> {
 			.split(",")
 			.map((s) => s.trim())
 			.filter(Boolean)
-		const commandName = command.trimStart().split(/\s+/)[0] ?? ""
-		if (!prefixes.some((p) => commandName === p || commandName.startsWith(`${p}/`))) {
-			throw new Error(
-				`CLI command "${commandName}" is not in the allowlist. Set BPMNKIT_CLI_ALLOWED to allow it.`,
-			)
+		try {
+			assertAllowedCommands(commandTemplate, resolve, prefixes)
+		} catch (err) {
+			throw new Error(redactSecrets(job, err instanceof Error ? err.message : String(err)))
 		}
 	}
 
-	console.log(`[worker:cli] running: ${command}`)
+	const { command, env } = bindCommand(commandTemplate, resolve)
+
+	console.log(`[worker:cli] running: ${commandTemplate}`)
 
 	let stdout = ""
 	let stderr = ""
@@ -57,6 +60,7 @@ export async function handle(job: WorkerJob): Promise<Record<string, unknown>> {
 			cwd,
 			timeout: timeoutSec * 1000,
 			shell: "/bin/sh",
+			env: { ...process.env, ...env },
 		})
 		stdout = result.stdout
 		stderr = result.stderr
@@ -67,7 +71,8 @@ export async function handle(job: WorkerJob): Promise<Record<string, unknown>> {
 		exitCode = e.code ?? 1
 
 		if (!ignoreExitCode) {
-			throw new Error(`Command exited with code ${exitCode}: ${stderr.trim() || stdout.trim()}`)
+			const output = redactSecrets(job, stderr.trim() || stdout.trim())
+			throw new Error(`Command exited with code ${exitCode}: ${output}`)
 		}
 	}
 

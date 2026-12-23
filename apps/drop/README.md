@@ -40,7 +40,7 @@ src/
                    both Worker and client
 migrations/        D1 schema (0001 core, 0002 AI review, 0003 version log,
                    0004 report state, 0005 the FEEL kind, 0006 comments,
-                   0007 describe-to-diagram cache, 0008 describe-to-diagram hourly cap,
+                   0007 describe-to-diagram cache, 0008 hourly caps on AI calls,
                    0009 comments on several elements, 0010 suggested changes)
 ```
 
@@ -235,7 +235,8 @@ link, so `claim` — taking the edit baton — is challenged with
 per keystroke: invisible to a person who takes the baton once and edits for half an hour, and a
 real cost to a script that wants to rewrite every drop it can find. Add `TURNSTILE_SITE_KEY` to
 the `vars` in `wrangler.jsonc` (it is public and rendered into the page) and
-`wrangler secret put TURNSTILE_SECRET`. With neither, claims are not challenged. **With the
+`wrangler secret put TURNSTILE_SECRET`. Restoring an earlier version asks for the same check. With
+neither, claims are not challenged. **With the
 secret but no site key, every claim fails** — deliberately, since a half-configured check that
 quietly disabled itself would be worse than one that is loudly broken.
 

@@ -7,6 +7,7 @@ import {
 	getProfile,
 } from "@bpmnkit/profiles"
 import { insertSingleCommand, parseArgs, redactFlagsForAudit } from "./args.js"
+import { printable } from "./color.js"
 import {
 	apiGroups,
 	commandGroups,
@@ -64,7 +65,7 @@ function buildProfileInfo(profileName: string | undefined): {
 function printError(msg: string, colors: boolean): void {
 	const red = colors ? "\x1b[31m" : ""
 	const reset = colors ? "\x1b[0m" : ""
-	process.stderr.write(`${red}error${reset}: ${msg}\n`)
+	process.stderr.write(`${red}error${reset}: ${printable(msg)}\n`)
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -356,7 +357,7 @@ export async function run(argv: string[]): Promise<void> {
 		})
 		printError(msg, colors)
 		if (flags.debug) {
-			process.stderr.write(`\n${String(err)}\n`)
+			process.stderr.write(`\n${printable(String(err))}\n`)
 		}
 		process.exitCode = 1
 	}

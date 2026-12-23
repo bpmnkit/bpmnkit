@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Bpmn, lintDiagram } from "@bpmnkit/core"
@@ -484,6 +484,39 @@ describe("bpmnkit build", () => {
 		vi.unstubAllGlobals()
 		vi.unstubAllEnvs()
 	})
+
+	it.each(["../escaped", "a/b", "a\\b", "a\0b", ".", ".."])(
+		"writes nothing when a form id is not a file name: %j",
+		async (formId) => {
+			const out = join(dir, "out")
+			await mkdir(out)
+			await writeFile(
+				join(dir, "s.json"),
+				JSON.stringify({
+					id: "d",
+					processes: [
+						{
+							id: "p",
+							elements: [
+								{ id: "s", type: "startEvent" },
+								{ id: "t", type: "userTask", name: "Review", formId },
+								{ id: "e", type: "endEvent" },
+							],
+							flows: [
+								{ id: "f1", from: "s", to: "t" },
+								{ id: "f2", from: "t", to: "e" },
+							],
+						},
+					],
+				}),
+			)
+			await expect(run([join(dir, "s.json")], { out: join(out, "s.bpmn") })).rejects.toThrow(
+				/form id .* file name/i,
+			)
+			expect(await readdir(out)).toEqual([])
+			expect((await readdir(dir)).sort()).toEqual(["out", "s.json"])
+		},
+	)
 
 	it("writes the .bpmn and a form per user task, lint clean, one line", async () => {
 		await writeFile(join(dir, "s04.txt"), S04)

@@ -310,3 +310,25 @@ describe("setCurrent", () => {
 		expect(drop?.updated_at).toBe(file.now + 5)
 	})
 })
+
+describe("setCurrent", () => {
+	it("keeps a pinned drop pinned, and slides an ordinary one forward", async () => {
+		const pinned = seedFile(db, { shareId: "pinned", fileId: "file9", expiresAt: null })
+		for (const { fileId, shareId } of [pinned, file]) {
+			await setCurrent(db, {
+				fileId,
+				shareId,
+				body: "<a/>",
+				json: "{}",
+				contentHash: "h",
+				expiresAt: 9_000_000,
+				now: 2_000_000,
+			})
+		}
+		const { results } = await db.prepare("SELECT id, expires_at FROM drops ORDER BY id").all()
+		expect(results).toEqual([
+			{ id: "pinned", expires_at: null },
+			{ id: "share1", expires_at: 9_000_000 },
+		])
+	})
+})

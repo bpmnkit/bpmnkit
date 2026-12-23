@@ -492,6 +492,20 @@ describe("retention", () => {
 		const left = await db.prepare("SELECT COUNT(*) AS n FROM comments").first<{ n: number }>()
 		expect(left?.n).toBe(0)
 	})
+
+	it("deletes any number of expired drops, and keeps the pinned and the live ones", async () => {
+		for (let i = 0; i < 250; i++)
+			seedFile(db, { shareId: `old${i}`, fileId: `f${i}`, expiresAt: 1 })
+		seedFile(db, { shareId: "pinned", fileId: "fp", expiresAt: null })
+		const chunks: string[][] = []
+		const removed = await deleteExpired(db, T0, async (ids) => {
+			chunks.push(ids)
+		})
+		expect(removed).toBe(250)
+		expect(new Set(chunks.flat()).size).toBe(250)
+		const { results } = await db.prepare("SELECT id FROM drops ORDER BY id").all<{ id: string }>()
+		expect(results.map((r) => r.id)).toEqual(["pinned", "share1"])
+	})
 })
 
 describe("routing", () => {

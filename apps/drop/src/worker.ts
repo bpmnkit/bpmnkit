@@ -3,7 +3,7 @@ import { pruneWriteCounters } from "./lib/comments.js"
 import { deleteExpired } from "./lib/db.js"
 import { html, json } from "./lib/http.js"
 import { adminPage, dropPage, policyPage } from "./lib/pages.js"
-import { DocRoom } from "./room.js"
+import { DocRoom, purgeRoom } from "./room.js"
 import { handleAdmin } from "./routes/admin.js"
 import { handleAiEdit } from "./routes/ai-edit.js"
 import { handleAiReview } from "./routes/ai-review.js"
@@ -107,7 +107,8 @@ async function route(request: Request, env: Env): Promise<Response> {
 	if (presence) {
 		const shareId = presence[1] as string
 		const stub = env.ROOM.get(env.ROOM.idFromName(shareId))
-		return stub.fetch(request)
+		// Rebuilt from the validated id: the room reads its name from this URL.
+		return stub.fetch(new Request(`https://room/drop/api/presence/${shareId}`, request))
 	}
 
 	// Share routes: /:id, /:id/manifest.json, /:id/f/:filename
@@ -128,6 +129,7 @@ async function route(request: Request, env: Env): Promise<Response> {
 	if (restore) {
 		if (request.method !== "POST") return methodNotAllowed()
 		return handleRestore(
+			request,
 			restore[1] as string,
 			decodeURIComponent(restore[2] as string),
 			Number(restore[3]),
@@ -184,7 +186,12 @@ export default {
 	},
 	scheduled(_event, env, ctx) {
 		const now = Date.now()
-		ctx.waitUntil(Promise.all([deleteExpired(env.DB, now), pruneWriteCounters(env.DB, now)]))
+		const purgeRooms = async (ids: string[]) => {
+			await Promise.all(ids.map((id) => purgeRoom(env, id)))
+		}
+		ctx.waitUntil(
+			Promise.all([deleteExpired(env.DB, now, purgeRooms), pruneWriteCounters(env.DB, now)]),
+		)
 	},
 } satisfies ExportedHandler<Env>
 

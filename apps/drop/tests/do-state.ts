@@ -18,8 +18,15 @@ export class FakeSocket {
 	readonly sent: string[] = []
 	private attachment: unknown = null
 
+	/** The code the room closed this socket with, if it did. */
+	closed: number | undefined
+
 	send(message: string): void {
 		this.sent.push(message)
+	}
+
+	close(code?: number): void {
+		this.closed = code
 	}
 
 	serializeAttachment(value: unknown): void {
@@ -65,6 +72,15 @@ class FakeStorage {
 
 	async delete(key: string | string[]): Promise<void> {
 		for (const k of Array.isArray(key) ? key : [key]) this.map.delete(k)
+	}
+
+	async deleteAll(): Promise<void> {
+		this.map.clear()
+	}
+
+	/** Everything stored, for asserting that nothing is. */
+	keys(): string[] {
+		return [...this.map.keys()]
 	}
 
 	async getAlarm(): Promise<number | null> {

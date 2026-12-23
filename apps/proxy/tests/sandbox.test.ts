@@ -50,4 +50,29 @@ describe("runSandboxed", () => {
 			}),
 		).rejects.toThrow()
 	})
+
+	const SLOW = "await __slow.apply(undefined, [], { result: { promise: true, copy: true } })"
+	const slow = (ms: number) => ({
+		functions: { __slow: () => new Promise((r) => setTimeout(() => r("done"), ms)) },
+	})
+
+	it("stops CPU-bound code that runs after an await", async () => {
+		await expect(runSandboxed("await null; while(true){}", {}, 100)).rejects.toThrow()
+		await expect(runSandboxed(`${SLOW}; while(true){}`, slow(1), 100)).rejects.toThrow(/timed out/)
+	}, 3000)
+
+	it("does not count waiting for a host function as running", async () => {
+		expect(await runSandboxed(`return ${SLOW}`, slow(400), 100)).toBe("done")
+	})
+
+	it("gives up on a promise that never settles at the wall limit", async () => {
+		await expect(runSandboxed("await new Promise(() => {})", {}, 100, 200)).rejects.toThrow(
+			/timed out/,
+		)
+	}, 3000)
+
+	it("gives up on a slow host function at the wall limit without a stray rejection", async () => {
+		await expect(runSandboxed(`return ${SLOW}`, slow(400), 100, 200)).rejects.toThrow(/timed out/)
+		await new Promise((r) => setTimeout(r, 400))
+	}, 3000)
 })

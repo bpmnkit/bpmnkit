@@ -1,18 +1,26 @@
 /**
  * The version-log routes: a file's timeline, and restoring an entry from it.
  *
- * Restoring is an **append**, never a rewind. It writes the chosen body as the
- * new current state and cuts a milestone for it, so the thing you restored
- * *from* is still in the ring afterwards. Undoing a restore is another restore.
+ * Restoring never rewinds. It writes the chosen body as the new current state,
+ * and cuts a milestone for the state it replaces unless the history already
+ * holds that content, so the thing you restored *from* is still in the ring
+ * afterwards. Undoing a restore is another restore.
  */
 import { Bpmn, semanticHash } from "@bpmnkit/core"
 import type { Env } from "../env.js"
 import { getCurrentBody, getDrop, getFileRef } from "../lib/db.js"
 import { isDemo } from "../lib/demo.js"
-import { json } from "../lib/http.js"
+import { clientIp, json } from "../lib/http.js"
 import { sha256Hex } from "../lib/ids.js"
+import { verifyTurnstile } from "../lib/turnstile.js"
 import { parseModel } from "../lib/validate.js"
-import { appendMilestone, getVersionBody, listVersions, setCurrent } from "../lib/versions.js"
+import {
+	appendMilestone,
+	getVersionBody,
+	isKept,
+	listVersions,
+	setCurrent,
+} from "../lib/versions.js"
 import { MAX_MILESTONES, ORIGINAL_SEQ, RETENTION_MS } from "../shared/constants.js"
 
 /** Restores are their own editing session, so each one is its own milestone. */
@@ -71,9 +79,11 @@ export async function handleHistory(
  * POST /drop/:id/restore/:filename/:seq — make an earlier state current again.
  *
  * `seq` 0 is the uploaded original, which is always restorable because nothing
- * ever overwrites it.
+ * ever overwrites it. Where the deployment challenges, the JSON body carries
+ * the Turnstile `token`, as a FEEL save does.
  */
 export async function handleRestore(
+	request: Request,
 	shareId: string,
 	filename: string,
 	seq: number,
@@ -92,6 +102,15 @@ export async function handleRestore(
 	const ref = await getFileRef(env.DB, shareId, filename)
 	if (!ref) return json({ error: "not found" }, { status: 404 })
 
+	const secret = env.TURNSTILE_SECRET
+	if (secret) {
+		const payload = (await request.json().catch(() => null)) as { token?: unknown } | null
+		const token = typeof payload?.token === "string" ? payload.token : ""
+		if (!(await verifyTurnstile(secret, token, clientIp(request)))) {
+			return json({ error: "that check did not go through" }, { status: 403 })
+		}
+	}
+
 	const target =
 		seq === ORIGINAL_SEQ
 			? await env.DB.prepare(
@@ -105,9 +124,10 @@ export async function handleRestore(
 	if (!target) return json({ error: "that version is no longer kept" }, { status: 404 })
 
 	// The state being replaced becomes a milestone first, so restoring can never
-	// be the thing that loses work.
+	// be the thing that loses work. One already kept is not added again: going
+	// back and forth would otherwise push everything else out of the ring.
 	const live = await getCurrentBody(env.DB, shareId, filename, "original")
-	if (live) {
+	if (live && !(await isKept(env.DB, ref.id, live.hash))) {
 		await appendMilestone(env.DB, {
 			fileId: ref.id,
 			body: live.body,

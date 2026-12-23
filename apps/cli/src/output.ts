@@ -1,4 +1,4 @@
-import { bold, cyan, dim, green, red, shouldUseColor, stateColor } from "./color.js"
+import { bold, cyan, dim, green, printable, red, shouldUseColor, stateColor } from "./color.js"
 import type { ColumnDef, OutputFormat, OutputWriter, RawResponseEvent } from "./types.js"
 
 // ─── Formatting helpers ────────────────────────────────────────────────────────
@@ -25,6 +25,11 @@ function formatCell(value: unknown, transform?: (v: unknown) => string): string 
 	if (value === null || value === undefined) return "—"
 	if (typeof value === "object") return JSON.stringify(value)
 	return String(value)
+}
+
+/** A whole document: exact when piped or redirected, printable when shown on a terminal. */
+function documentText(s: string): string {
+	return process.stdout.isTTY === true ? printable(s) : s
 }
 
 /** Truncate a string to maxLen, appending "…" if truncated. */
@@ -80,7 +85,7 @@ function printTable(rows: Record<string, unknown>[], columns: ColumnDef[], color
 	// Calculate column widths
 	const widths = columns.map((col) => {
 		const dataMax = rows.reduce((max, row) => {
-			const raw = formatCell(row[col.key], col.transform)
+			const raw = printable(formatCell(row[col.key], col.transform))
 			const cell = col.maxWidth ? truncate(raw, col.maxWidth) : raw
 			return Math.max(max, visibleLength(cell))
 		}, 0)
@@ -99,7 +104,7 @@ function printTable(rows: Record<string, unknown>[], columns: ColumnDef[], color
 		const line = columns
 			.map((col, i) => {
 				const width = widths[i] ?? col.maxWidth ?? 20
-				const raw = formatCell(row[col.key], col.transform)
+				const raw = printable(formatCell(row[col.key], col.transform))
 				const cell = col.maxWidth ? truncate(raw, col.maxWidth) : raw
 				// Apply state colors automatically
 				const colored =
@@ -117,8 +122,8 @@ function printKV(obj: Record<string, unknown>, colors: boolean): void {
 	const keyWidth = entries.reduce((max, [k]) => Math.max(max, k.length), 0)
 
 	for (const [k, v] of entries) {
-		const label = padEnd(cyan(k, colors), keyWidth)
-		const value = v === null || v === undefined ? dim("—", colors) : String(v)
+		const label = padEnd(cyan(printable(k), colors), keyWidth)
+		const value = v === null || v === undefined ? dim("—", colors) : printable(String(v))
 		process.stdout.write(`${label}  ${value}\n`)
 	}
 }
@@ -189,7 +194,7 @@ export function createOutputWriter(format: OutputFormat, noColor: boolean): Outp
 				return
 			}
 			if (format === "yaml") {
-				process.stdout.write(toYaml(items))
+				process.stdout.write(documentText(toYaml(items)))
 				return
 			}
 
@@ -204,13 +209,13 @@ export function createOutputWriter(format: OutputFormat, noColor: boolean): Outp
 				return
 			}
 			if (format === "yaml") {
-				process.stdout.write(toYaml(data))
+				process.stdout.write(documentText(toYaml(data)))
 				return
 			}
 			// A string result is a document (process XML, resource content): print it as is, so
 			// it can be redirected to a file
 			if (typeof data === "string") {
-				process.stdout.write(data.endsWith("\n") ? data : `${data}\n`)
+				process.stdout.write(documentText(data.endsWith("\n") ? data : `${data}\n`))
 				return
 			}
 			const obj =
@@ -226,7 +231,7 @@ export function createOutputWriter(format: OutputFormat, noColor: boolean): Outp
 				return
 			}
 			if (format === "yaml") {
-				process.stdout.write(toYaml(data))
+				process.stdout.write(documentText(toYaml(data)))
 				return
 			}
 			if (typeof data === "string") {
@@ -237,11 +242,11 @@ export function createOutputWriter(format: OutputFormat, noColor: boolean): Outp
 		},
 
 		ok(msg: string): void {
-			process.stdout.write(`${green("✓", colors)} ${msg}\n`)
+			process.stdout.write(`${green("✓", colors)} ${printable(msg)}\n`)
 		},
 
 		info(msg: string): void {
-			process.stdout.write(`${dim("→", colors)} ${msg}\n`)
+			process.stdout.write(`${dim("→", colors)} ${printable(msg)}\n`)
 		},
 	}
 }
@@ -276,8 +281,14 @@ export function printRawResponse(raw: RawResponseEvent, noColor: boolean): void 
 		const parsed = JSON.parse(raw.body)
 		process.stdout.write(`${JSON.stringify(parsed, null, 2)}\n`)
 	} catch {
-		process.stdout.write(`${raw.body}\n`)
+		process.stdout.write(documentText(`${raw.body}\n`))
 	}
+}
+
+const CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "set-cookie"])
+
+function headerValue(name: string, value: string): string {
+	return CREDENTIAL_HEADERS.has(name.toLowerCase()) ? "***" : printable(value)
 }
 
 /** Print HTTP error details (request + response) to stderr. */
@@ -285,22 +296,22 @@ export function printHttpErrorDetails(raw: RawResponseEvent, noColor: boolean): 
 	const colors = shouldUseColor(noColor)
 	process.stderr.write(`\n${dim("→", colors)} ${bold(`${raw.method} ${raw.url}`, colors)}\n`)
 	for (const [k, v] of Object.entries(raw.requestHeaders)) {
-		process.stderr.write(`  ${dim(k, colors)}: ${v}\n`)
+		process.stderr.write(`  ${dim(k, colors)}: ${headerValue(k, v)}\n`)
 	}
 	if (raw.requestBody) {
-		process.stderr.write(`\n${dim(raw.requestBody, colors)}\n`)
+		process.stderr.write(`\n${dim(printable(raw.requestBody), colors)}\n`)
 	}
 	process.stderr.write(`\n${red(`HTTP ${raw.status}`, colors)}\n`)
 	for (const [k, v] of Object.entries(raw.headers)) {
-		process.stderr.write(`  ${dim(k, colors)}: ${v}\n`)
+		process.stderr.write(`  ${dim(k, colors)}: ${headerValue(k, v)}\n`)
 	}
 	if (raw.body) {
 		process.stderr.write("\n")
 		try {
 			const parsed = JSON.parse(raw.body)
-			process.stderr.write(`${JSON.stringify(parsed, null, 2)}\n`)
+			process.stderr.write(`${printable(JSON.stringify(parsed, null, 2))}\n`)
 		} catch {
-			process.stderr.write(`${raw.body}\n`)
+			process.stderr.write(`${printable(raw.body)}\n`)
 		}
 	}
 }

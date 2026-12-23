@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, expect, it, vi } from "vitest"
 import { buildArgs as claudeArgs } from "../src/adapters/claude.js"
-import { buildArgs as copilotArgs } from "../src/adapters/copilot.js"
+import { buildArgs as copilotArgs, userMcpServers } from "../src/adapters/copilot.js"
 import { DENY_ALL_POLICY, buildArgs as geminiArgs } from "../src/adapters/gemini.js"
 import {
 	UNTRUSTED_INPUT_RULE,
@@ -116,6 +119,39 @@ describe("copilot argv", () => {
 		])
 	})
 
+	it("disables the developer's own MCP servers by name, but not the run's", () => {
+		const servers = ["mine", "--yolo", "bpmn"]
+		expect(
+			copilotArgs({ prompt: "P", mcpConfigFile: null, userMcpServers: servers }).slice(9),
+		).toEqual([
+			"--disable-mcp-server=mine",
+			"--disable-mcp-server=--yolo",
+			"--disable-mcp-server=bpmn",
+		])
+		const chat = copilotArgs({ prompt: "P", mcpConfigFile: "/m.json", userMcpServers: servers })
+		expect(chat).toContain("--disable-mcp-server=mine")
+		expect(chat).not.toContain("--disable-mcp-server=bpmn")
+	})
+
+	it("reads the names from the Copilot configuration folder", () => {
+		const dir = mkdtempSync(join(tmpdir(), "copilot-home-"))
+		vi.stubEnv("COPILOT_HOME", dir)
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+		try {
+			expect(userMcpServers()).toEqual([])
+			expect(warn).not.toHaveBeenCalled()
+			writeFileSync(join(dir, "mcp-config.json"), '{"mcpServers":{"a":{},"b":{}}}')
+			expect(userMcpServers()).toEqual(["a", "b"])
+			writeFileSync(join(dir, "mcp-config.json"), "{")
+			expect(userMcpServers()).toEqual([])
+			expect(warn).toHaveBeenCalledOnce()
+		} finally {
+			warn.mockRestore()
+			vi.unstubAllEnvs()
+			rmSync(dir, { recursive: true, force: true })
+		}
+	})
+
 	it("never carries a bypass flag", () => {
 		for (const mcpConfigFile of [null, "/tmp/run/mcp.json"]) {
 			const args = copilotArgs({ prompt: "P", mcpConfigFile })
@@ -137,6 +173,8 @@ describe("gemini argv", () => {
 			"/tmp/run/deny.toml",
 			"--extensions",
 			"none",
+			"--allowed-mcp-server-names",
+			"bpmnkit-allows-none",
 			"--skip-trust",
 		])
 		expect(DENY_ALL_POLICY).toContain('toolName = "*"')

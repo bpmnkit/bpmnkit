@@ -179,7 +179,7 @@ Everything the Worker owns is under `/drop`:
 | `GET /drop/:id/manifest.json` | File manifest for a share |
 | `GET /drop/:id/f/:filename` | Current bytes (`?format=json` for the model, `?v=0` for the upload, `?v=n` for a milestone) |
 | `GET /drop/:id/history/:filename` | Version timeline — the pinned original plus the milestone ring |
-| `POST /drop/:id/restore/:filename/:seq` | Make an earlier state current (appends, never rewinds) |
+| `POST /drop/:id/restore/:filename/:seq` | Make an earlier state current (never rewinds: the state it replaces is kept). Challenged when Turnstile is set |
 | `GET /drop/api/stats` | Live counters (60s cache) |
 | `POST /drop/api/reports` | File an abuse report |
 | `POST /drop/api/ai-review/:id/:filename` | AI review (closed beta; 404 if off) |
@@ -271,7 +271,7 @@ authenticated with `Authorization: Bearer <DROP_ADMIN_TOKEN>`:
 | `GET /drop/api/admin/reports?status=open` | List reports |
 | `PATCH /drop/api/admin/reports/:id` | Body `{ "status": "resolved" \| "dismissed" }` |
 | `GET /drop/api/admin/drops/:shareId` | Inspect a drop |
-| `DELETE /drop/api/admin/drops/:shareId` | Delete it (`?ban=1` also bans its content hash) |
+| `DELETE /drop/api/admin/drops/:shareId` | Delete it and empty its live room (`?ban=1` also bans its content hash). `roomPurged: false` means the room could not be reached: repeat the call |
 
 ### Turning the AI review beta on and off
 

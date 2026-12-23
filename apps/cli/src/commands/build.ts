@@ -401,6 +401,12 @@ const buildCmd: Command = {
 				? { forms: [] }
 				: attachUserTaskForms(defs, { fields, existing: new Set(existingForms.keys()), skip })
 
+		for (const { id } of forms) {
+			// The id becomes the name of a file next to the output.
+			if (id === "." || id === ".." || /[/\\\0]/.test(id))
+				throw new Error(`Form id ${JSON.stringify(id)} is not a plain file name; nothing written`)
+		}
+
 		let xml: string
 		let unplaced: { id: string; reason: string }[] = []
 		try {

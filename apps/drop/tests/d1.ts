@@ -55,6 +55,8 @@ function wrap(db: DatabaseSync): D1Database {
 		let params: unknown[] = []
 		const stmt: D1PreparedStatement = {
 			bind(...args: unknown[]) {
+				// D1's limit; SQLite itself takes far more.
+				if (args.length > 100) throw new Error("D1_ERROR: too many SQL variables")
 				params = args
 				return stmt
 			},
