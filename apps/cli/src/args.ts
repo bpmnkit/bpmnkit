@@ -147,3 +147,20 @@ export function flagBool(flags: ParsedFlags, name: string, short?: string): bool
 	const v = flags[name] ?? (short ? flags[short] : undefined)
 	return v === true || v === "true" || v === 1
 }
+
+/**
+ * Groups with exactly one command take the file straight after the group name:
+ * `bpmnkit deploy x.bpmn` == `bpmnkit deploy deploy x.bpmn`. Inserting the command name keeps the
+ * generic path (audit, error handling, help) in charge. Mutates and returns `positional`.
+ */
+export function insertSingleCommand(positional: string[]): string[] {
+	const group = positional[0]
+	if (
+		(group === "test" || group === "deploy") &&
+		positional.length >= 2 &&
+		positional[1] !== group
+	) {
+		positional.splice(1, 0, group)
+	}
+	return positional
+}

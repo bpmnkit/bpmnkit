@@ -6,11 +6,11 @@ function requireProfile(profileName?: string) {
 	if (!profile) {
 		if (profileName) {
 			throw new Error(
-				`Profile "${profileName}" not found. Run \`casen profile list\` to see available profiles.`,
+				`Profile "${profileName}" not found. Run \`bpmnkit profile list\` to see available profiles.`,
 			)
 		}
 		throw new Error(
-			"No active profile. Create one with:\n\n  casen profile create <name> --base-url <url> --auth-type bearer --token <token>\n",
+			"No active profile. Start a local engine with:\n\n  bpmnkit reebe\n\nor create a profile for a Camunda 8 cluster:\n\n  bpmnkit profile create <name> --base-url <url> --auth-type bearer --token <token>\n",
 		)
 	}
 	return profile

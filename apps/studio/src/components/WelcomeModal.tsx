@@ -1,7 +1,9 @@
+import { Bpmn } from "@bpmnkit/core"
 import { Modal } from "@cascivo/react"
 import { FilePlus2, Rocket, Sparkles } from "lucide-react"
 import { useEffect } from "preact/hooks"
 import { useLocation } from "wouter"
+import { nextUntitledName } from "../lib/model-io.js"
 import { getOnboardingState, markExampleOpened, markSeen } from "../lib/onboarding.js"
 import { useModelsStore } from "../stores/models.js"
 import { useUiStore } from "../stores/ui.js"
@@ -9,7 +11,7 @@ import { PROCESS_TEMPLATES } from "../templates/index.js"
 
 export function WelcomeModal() {
 	const { showWelcomeModal, openWelcomeModal, closeWelcomeModal } = useUiStore()
-	const { saveModel } = useModelsStore()
+	const { saveModel, models } = useModelsStore()
 	const [, navigate] = useLocation()
 
 	// Auto-show on first visit
@@ -47,9 +49,23 @@ export function WelcomeModal() {
 		}
 	}
 
-	function handleStartScratch() {
+	// One action: create an empty BPMN model and open it in the editor.
+	async function handleStartScratch() {
 		dismiss()
-		navigate("/models")
+		try {
+			const name = nextUntitledName(models.map((m) => m.name))
+			const model = await saveModel({
+				id: crypto.randomUUID(),
+				name,
+				type: "bpmn",
+				content: Bpmn.makeEmpty(name.toLowerCase().replace(/[^a-z0-9]/g, "-"), name),
+				createdAt: Date.now(),
+			})
+			navigate(`/models/${model.id}`)
+		} catch (err) {
+			console.error("onboarding: failed to create model", err)
+			navigate("/models")
+		}
 	}
 
 	function handleConnectCluster() {
@@ -82,7 +98,7 @@ export function WelcomeModal() {
 				</button>
 				<button
 					type="button"
-					onClick={handleStartScratch}
+					onClick={() => void handleStartScratch()}
 					className="ds-cell flex flex-col items-start gap-2 p-5 text-left transition-colors hover:bg-bg"
 				>
 					<FilePlus2 size={18} className="text-fg" />

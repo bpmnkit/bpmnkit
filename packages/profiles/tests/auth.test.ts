@@ -134,12 +134,14 @@ describe("client factories", () => {
 
 	it("throw an actionable error for an unknown profile", () => {
 		expect(() => createClientFromProfile("ghost")).toThrow(
-			'Profile "ghost" not found. Run `casen profile list` to see available profiles.',
+			'Profile "ghost" not found. Run `bpmnkit profile list` to see available profiles.',
 		)
 		expect(() => createAdminClientFromProfile("ghost")).toThrow('Profile "ghost" not found')
 	})
 
 	it("throw an actionable error when no profile is active", () => {
-		expect(() => createClientFromProfile()).toThrow(/No active profile\. Create one with:/)
+		expect(() => createClientFromProfile()).toThrow(
+			/No active profile\. Start a local engine with:\n\n {2}bpmnkit reebe/,
+		)
 	})
 })

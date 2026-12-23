@@ -199,6 +199,9 @@ export class ProcessInstance {
 	/** Activation count per scope and element — used to detect infinite loops. */
 	private readonly activationCount = new Map<string, number>()
 	private static readonly MAX_ACTIVATIONS = 100
+	/** Synchronously nested activations before the next one resumes from a microtask. */
+	private static readonly MAX_SYNC_DEPTH = 200
+	private syncDepth = 0
 
 	private readonly variables: VariableStore
 	private readonly rootScopeId: string
@@ -674,7 +677,18 @@ export class ProcessInstance {
 			reserved = undefined
 		}
 		try {
-			await this.enter(elementId, scopeId, incomingFlowId, entry, release)
+			// Each element runs synchronously into the next one, so a long path nests one stack
+			// frame chain per element. Past MAX_SYNC_DEPTH, resume from a microtask: the stack
+			// unwinds and the path continues in a fresh one. Shorter paths keep their event order.
+			if (this.syncDepth >= ProcessInstance.MAX_SYNC_DEPTH) await undefined
+			this.syncDepth++
+			let entered: Promise<void>
+			try {
+				entered = this.enter(elementId, scopeId, incomingFlowId, entry, release)
+			} finally {
+				this.syncDepth--
+			}
+			await entered
 		} finally {
 			release()
 		}

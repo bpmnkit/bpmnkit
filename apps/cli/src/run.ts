@@ -6,7 +6,7 @@ import {
 	getActiveName,
 	getProfile,
 } from "@bpmnkit/profiles"
-import { parseArgs, redactFlagsForAudit } from "./args.js"
+import { insertSingleCommand, parseArgs, redactFlagsForAudit } from "./args.js"
 import {
 	apiGroups,
 	commandGroups,
@@ -24,9 +24,6 @@ import {
 	resolveOutputFormat,
 } from "./output.js"
 import { loadPlugins } from "./plugin-loader.js"
-import { runProfileManager } from "./profile-tui.js"
-import { runSettingsManager } from "./settings-tui.js"
-import { runAskTui, runGroupTui, runMainTui } from "./tui.js"
 import type { OutputFormat, RunContext } from "./types.js"
 
 // ─── Profile info ─────────────────────────────────────────────────────────────
@@ -96,9 +93,7 @@ export async function run(argv: string[]): Promise<void> {
 	// `bpmnkit test <file>`: the group has one command, so the file may follow directly (as with
 	// `dev`); `bpmnkit test test <file>` keeps working. Inserting the command name keeps the
 	// generic path (audit, error handling, help) in charge.
-	if (positional[0] === "test" && positional.length >= 2 && positional[1] !== "test") {
-		positional.splice(1, 0, "test")
-	}
+	insertSingleCommand(positional)
 
 	const noColor = flags["no-color"] === true
 	const colors = !noColor && process.stdout.isTTY === true && !process.env.NO_COLOR
@@ -119,7 +114,7 @@ export async function run(argv: string[]): Promise<void> {
 			printGlobalHelp(allGroups, colors)
 		} else {
 			const { name: pName, info: pInfo } = buildProfileInfo(profileName)
-			await runMainTui(
+			await (await import("./tui.js")).runMainTui(
 				// Order: pinned → plugins (tagged) → api groups
 				[
 					...pinnedGroups,
@@ -241,17 +236,17 @@ export async function run(argv: string[]): Promise<void> {
 	if (positional.length === 1 && !wantHelp) {
 		if (group.name === "ask") {
 			const { name: pName, info: pInfo } = buildProfileInfo(profileName)
-			await runAskTui(allGroups, getClient, getAdminClient, {
+			await (await import("./tui.js")).runAskTui(allGroups, getClient, getAdminClient, {
 				profile: pName,
 				profileInfo: pInfo,
 			})
 		} else if (group.name === "profile") {
-			await runProfileManager()
+			await (await import("./profile-tui.js")).runProfileManager()
 		} else if (group.name === "settings") {
-			await runSettingsManager()
+			await (await import("./settings-tui.js")).runSettingsManager()
 		} else if (group.name !== "completion" && group.name !== "agent-card") {
 			const { name: pName, info: pInfo } = buildProfileInfo(profileName)
-			await runGroupTui(group, allGroups, getClient, getAdminClient, {
+			await (await import("./tui.js")).runGroupTui(group, allGroups, getClient, getAdminClient, {
 				profile: pName,
 				profileInfo: pInfo,
 			})

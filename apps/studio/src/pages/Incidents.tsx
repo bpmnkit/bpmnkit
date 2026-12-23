@@ -4,12 +4,16 @@ import { Link } from "wouter"
 import { useIncidents } from "../api/queries.js"
 import type { Incident } from "../api/types.js"
 import { ErrorState } from "../components/ErrorState.js"
+import { LoadMore } from "../components/LoadMore.js"
+import { useListState } from "../lib/list-state.js"
 import { useModeStore } from "../stores/mode.js"
 import { useUiStore } from "../stores/ui.js"
 
 export function Incidents() {
-	const [search, setSearch] = useState("")
-	const { data, isLoading, isError } = useIncidents()
+	const { state: listState, update } = useListState()
+	const search = listState.q
+	const setSearch = (q: string) => update({ q })
+	const { data, isLoading, isError } = useIncidents(undefined, listState.limit)
 	const { setBreadcrumbs } = useUiStore()
 	const { mode } = useModeStore()
 
@@ -126,6 +130,12 @@ export function Incidents() {
 				getRowId={(inc) => inc.incidentKey}
 				loading={isLoading}
 				emptyState="No incidents found."
+			/>
+			<LoadMore
+				loaded={data?.items.length ?? 0}
+				total={data?.page?.totalItems}
+				limit={listState.limit}
+				onMore={(limit) => update({ limit })}
 			/>
 		</div>
 	)

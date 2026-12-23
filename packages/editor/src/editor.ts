@@ -2721,8 +2721,18 @@ export class BpmnEditor {
 		if (this._readOnly) return
 		this._stateMachine.onKeyDown(e)
 
+		if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+			// Tool switch, as listed in the HUD shortcut help.
+			const key = e.key.toLowerCase()
+			if (key === "v" || key === "h") {
+				e.preventDefault()
+				this.setTool(key === "v" ? "select" : "pan")
+			}
+		}
+
 		if (e.ctrlKey || e.metaKey) {
-			switch (e.key) {
+			// With Shift held, browsers report the upper-case letter.
+			switch (e.key.toLowerCase()) {
 				case "z":
 					if (e.shiftKey) {
 						e.preventDefault()
