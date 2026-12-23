@@ -43,11 +43,11 @@ jobs:
       BPMNKIT_WORKER_E2E_GRPC: http://localhost:26599
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # Two workspaces: the root one (the worker) and apps/reebe (the server).
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: worker-e2e
           workspaces: |

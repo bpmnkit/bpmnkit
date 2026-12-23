@@ -31,13 +31,13 @@ jobs:
         target: [feel, bpmn, dmn, dmn-eval, form, text, compact]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: lts/*
           cache: pnpm
@@ -55,7 +55,7 @@ jobs:
           test -f packages/engine/dist/dmn.js
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Build the fuzzer
         run: cargo build -p bpmnkit-fuzz --release
@@ -69,7 +69,7 @@ jobs:
 
       - name: Upload mismatches
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fuzz-mismatches-${{ matrix.target }}
           path: fuzz-mismatches/

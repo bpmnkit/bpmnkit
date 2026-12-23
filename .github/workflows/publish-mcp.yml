@@ -22,7 +22,7 @@ jobs:
       id-token: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # server.json names a version; the published CLI's version is the one to list.
       - name: Sync version and check it is on npm
@@ -46,8 +46,11 @@ jobs:
 
       - name: Install mcp-publisher
         if: steps.version.outputs.skip != 'true'
+        # Built from a pinned version: go checks the module and its dependencies against the
+        # public checksum database, which a release download does not get.
         run: |
-          curl -sSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/modelcontextprotocol/registry/cmd/publisher@v1.8.41
+          mv "$RUNNER_TEMP/bin/publisher" mcp-publisher
 
       - name: Publish
         if: steps.version.outputs.skip != 'true'

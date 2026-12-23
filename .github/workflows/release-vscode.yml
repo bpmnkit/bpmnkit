@@ -31,7 +31,7 @@ jobs:
       OVSX_PAT: ${{ secrets.OVSX_PAT }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
@@ -50,11 +50,11 @@ jobs:
 
       - name: Setup pnpm
         if: steps.version.outputs.released == 'false'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
       - name: Setup Node.js
         if: steps.version.outputs.released == 'false'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: lts/*
           cache: pnpm
@@ -71,7 +71,7 @@ jobs:
 
       - name: Cache Rust build
         if: steps.version.outputs.released == 'false'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: apps/reebe -> target
 
@@ -112,7 +112,7 @@ jobs:
 
       - name: Publish to Open VSX
         if: steps.version.outputs.released == 'false' && env.OVSX_PAT != ''
-        uses: HaaLeo/publish-vscode-extension@v2
+        uses: HaaLeo/publish-vscode-extension@1b8df468b849f76a143b8c18bf0ffa2075398d12 # v2
         with:
           pat: ${{ secrets.OVSX_PAT }}
           extensionFile: apps/vscode/bpmnkit-${{ steps.version.outputs.version }}.vsix

@@ -37,14 +37,14 @@ jobs:
       CARGO_TERM_COLOR: always
       BPMNKIT_WORKER_E2E_URL: http://localhost:18080
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Rust toolchain
         run: |
           rustup toolchain install 1.97 --profile minimal --component rustfmt,clippy --target wasm32-wasip2
           rustup default 1.97
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: wasm -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -61,7 +61,7 @@ jobs:
       # crates/builder/tests/blueprint_e2e.rs (order-fulfilment: build, hot-load, happy + declined).
       # The first completes a job of a real `echo`
       # component on a reebe server; reebe is its own workspace, cached separately.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: reebe
           workspaces: apps/reebe -> target

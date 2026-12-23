@@ -59,10 +59,10 @@ jobs:
       REEBE_REQUIRE_DB: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: apps/reebe -> target
 
@@ -70,7 +70,7 @@ jobs:
       # one ci.yml audits), read with apps/reebe/.cargo/audit.toml. Drift only warns here; see
       # scripts/cargo-drift.mjs and the cargo-drift workflow.
       - name: Install cargo-audit
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2
         with:
           tool: cargo-audit
 
