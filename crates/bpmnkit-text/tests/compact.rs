@@ -238,3 +238,17 @@ fn expand_turns_flow_and_multi_instance_conditions_into_feel() {
     assert!(xml.contains("<bpmn:completionCondition"), "{xml}");
     assert!(xml.contains(">=done<"), "{xml}");
 }
+
+#[test]
+fn a_compact_stream_reads_deeply_wrapped_literals_once() {
+    let depth = 50_000;
+    let element = r#"{"id":"a","type":"userTask"}"#;
+    let text = format!("{}{element}{}", r#"{"a":"#.repeat(depth), "}".repeat(depth));
+    let start = std::time::Instant::now();
+    let defs = CompactStream::new(Default::default()).push(&text);
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    assert_eq!(
+        defs.map(|d| d.processes[0].contents.flow_elements.len()),
+        Some(1)
+    );
+}

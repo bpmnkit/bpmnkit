@@ -138,7 +138,12 @@ fn split_pairs(part: &str) -> Vec<String> {
             depth = depth.saturating_sub(1);
         } else if ch == '=' && part[i + 1..].starts_with('=') && depth == 0 {
             break;
-        } else if is_js_space(ch) && depth == 0 && starts_pair(&part[i..]) {
+        } else if is_js_space(ch)
+            && depth == 0
+            // The first space of a run decides for all of it.
+            && !part[..i].ends_with(is_js_space)
+            && starts_pair(&part[i..])
+        {
             pairs.push(part[start..i].to_owned());
             start = i + ch.len_utf8();
         }

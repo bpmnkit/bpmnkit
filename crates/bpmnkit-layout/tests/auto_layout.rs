@@ -405,3 +405,31 @@ fn a_wide_fan_out_is_laid_out_quickly() {
     let took = start.elapsed();
     assert!(took.as_secs() < 60, "{took:?}");
 }
+
+/// `long-input`-style guard: a child or grandchild that repeats its sub-process's id
+/// must not make an element its own ancestor. Laid out on a thread, to fail on a
+/// time bound instead of never returning.
+#[test]
+fn repeated_sub_process_ids_are_laid_out() {
+    let child = r#"<bpmn:task id="S" />"#;
+    let grandchild = r#"<bpmn:subProcess id="I"><bpmn:task id="S" /></bpmn:subProcess>"#;
+    for inner in [child, grandchild] {
+        for collaboration in [
+            "",
+            r#"<bpmn:collaboration id="C"><bpmn:participant id="PA" processRef="P" /><bpmn:participant id="PX" /><bpmn:messageFlow id="M" sourceRef="S" targetRef="PX" /></bpmn:collaboration>"#,
+        ] {
+            let xml = format!(
+                r#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="t">{collaboration}
+<bpmn:process id="P"><bpmn:startEvent id="a" /><bpmn:subProcess id="S">{inner}</bpmn:subProcess><bpmn:endEvent id="e" />
+<bpmn:sequenceFlow id="f1" sourceRef="a" targetRef="S" /><bpmn:sequenceFlow id="f2" sourceRef="S" targetRef="e" /></bpmn:process>
+</bpmn:definitions>"#
+            );
+            let (done, result) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = done.send(shapes(&laid_out(&xml)).len());
+            });
+            let laid = result.recv_timeout(std::time::Duration::from_secs(5));
+            assert!(laid.is_ok_and(|n| n > 0), "{inner} {collaboration}");
+        }
+    }
+}

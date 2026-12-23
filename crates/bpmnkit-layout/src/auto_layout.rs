@@ -1560,17 +1560,24 @@ fn ancestor_index<'a>(
         elements: &'a [BpmnFlowElement],
         parent: &'a str,
         parents: &mut FxIndexMap<&'a str, &'a str>,
+        seen: &mut FxIndexSet<&'a str>,
     ) {
         for element in elements {
             let id = element.base().id.as_str();
-            parents.insert(id, parent);
+            if seen.insert(id) {
+                parents.insert(id, parent);
+            }
             if let Some(c) = element.contents() {
                 if !c.flow_elements.is_empty() {
-                    walk(&c.flow_elements, id, parents);
+                    walk(&c.flow_elements, id, parents, seen);
                 }
             }
         }
     }
+
+    // A repeated id keeps its first place, or an element could become its own
+    // ancestor and the walks up this map would never end.
+    let mut seen: FxIndexSet<&str> = collab.participants.iter().map(|p| p.id.as_str()).collect();
 
     for participant in &collab.participants {
         let process = participant
@@ -1585,6 +1592,7 @@ fn ancestor_index<'a>(
             &defs.processes[process].contents.flow_elements,
             &participant.id,
             &mut parents,
+            &mut seen,
         );
     }
 
@@ -2884,12 +2892,14 @@ impl<'a> RouteRepair<'a> {
             }
         }
 
+        // As in `ancestor_index`: only a first sighting gets a parent, so no cycles.
+        let mut seen: FxIndexSet<&str> = participant_of.values().copied().collect();
         for process in &defs.processes {
             let owner = participant_of
                 .get(process.id.as_str())
                 .copied()
                 .filter(|o| !o.is_empty());
-            me.walk(&process.contents.flow_elements, owner);
+            me.walk(&process.contents.flow_elements, owner, &mut seen);
             for flow in &process.contents.sequence_flows {
                 me.connect(
                     &flow.id,
@@ -2935,10 +2945,16 @@ impl<'a> RouteRepair<'a> {
         }
     }
 
-    fn walk(&mut self, elements: &'a [BpmnFlowElement], owner: Option<&'a str>) {
+    fn walk(
+        &mut self,
+        elements: &'a [BpmnFlowElement],
+        owner: Option<&'a str>,
+        seen: &mut FxIndexSet<&'a str>,
+    ) {
         for element in elements {
             let id = element.base().id.as_str();
-            if let Some(owner) = owner {
+            let first = seen.insert(id);
+            if let Some(owner) = owner.filter(|_| first) {
                 self.parent.insert(id, owner);
             }
             if let BpmnFlowElement::BoundaryEvent(b) = element {
@@ -2967,7 +2983,7 @@ impl<'a> RouteRepair<'a> {
                         &a.target_ref,
                     );
                 }
-                self.walk(&c.flow_elements, Some(id));
+                self.walk(&c.flow_elements, Some(id), seen);
             }
         }
     }
