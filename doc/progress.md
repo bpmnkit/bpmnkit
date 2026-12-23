@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-23 — rendering and output hardening
+
+- plugins: form HTML components and template hints go through an allowlist (`src/shared/sanitize-html.ts`); documentation links only for http(s); FEEL results and input chips are set as text; element ids are escaped in selectors.
+- markdown: output paths written in a document must be relative `.svg` paths; `bpmnkit-md` keeps them inside the working directory, the file's directory or `--out-dir`. Linear scanning of fences and code blocks here and in viewer-lite.
+- canvas/editor accept only plain DI colours; ascii removes terminal control characters and stores only drawn cells; viewer-lite, docspack and astro-shared escape/path edge cases.
+- studio "Try it" simulates requests that use secrets; vscode notifications show external text as plain text; demo server answers this machine only; example 03 sends the SSN in a body; landing pins the asciinema player with SRI.
+
 ## 2026-12-23 — mainfix #386: stale Cargo.lock after version packages
 
 - #376 bumped the landkit crates to 0.10.0 in their `Cargo.toml` but left `Cargo.lock` at 0.9.1, so `cargo clippy --locked` (bosun `lint` gate) failed on main. `Cargo.lock` regenerated (`cargo update -w`, 4 workspace entries only). Closes #386.
