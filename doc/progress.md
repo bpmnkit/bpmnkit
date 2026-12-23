@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-23 — reebe: environment variable names in Compose files and README
+
+- Compose files, `.env.example` and the README set `REEBE_DATABASE_URL` and `REEBE_PORT`, the names the server reads.
+
 ## 2026-12-23 — reebe: local by default
 
 - reebe-server listens on `127.0.0.1` instead of `0.0.0.0` and serves browser pages from first-party and loopback origins only (behaviour change). `--host`/`REEBE_HOST`, `--allowed-origins`/`REEBE_ALLOWED_ORIGINS` and `--allowed-hosts`/`REEBE_ALLOWED_HOSTS`, or the `[server]` keys, open it up; it warns when it listens beyond the machine without authentication. The Docker image and the Fly example set `REEBE_HOST=0.0.0.0`; the Compose files publish ports on `127.0.0.1`.
