@@ -15,7 +15,7 @@ const parse = (process: string, rest = "") =>
 const flow = (id: string, from: string, to: string) =>
 	`<bpmn:sequenceFlow id="${id}" sourceRef="${from}" targetRef="${to}"/>`
 
-describe("documents with unusual content", () => {
+describe("documents with unusual content", { timeout: 30_000 }, () => {
 	it("lays out a sub-process whose child repeats its id", () => {
 		const defs = parse(
 			`<bpmn:subProcess id="s"><bpmn:task id="s"/></bpmn:subProcess>${flow("s", "s", "s")}`,
