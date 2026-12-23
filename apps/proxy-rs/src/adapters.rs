@@ -192,7 +192,12 @@ pub fn claude_args(system_prompt: &str, mcp_config_file: Option<&str>) -> Vec<St
 /// `--available-tools` hides every other tool: the built-in file readers, and
 /// the developer's own MCP servers, which `--additional-mcp-config` adds to
 /// rather than replaces.
-pub fn copilot_args(prompt: &str, mcp_config_file: Option<&str>) -> Vec<String> {
+/// Hidden servers would still start as processes, so each is also disabled by name.
+pub fn copilot_args(
+    prompt: &str,
+    mcp_config_file: Option<&str>,
+    user_mcp_servers: &[String],
+) -> Vec<String> {
     let mut args = vec!["-p".to_string(), prompt.to_string()];
     args.extend(
         [
@@ -207,6 +212,12 @@ pub fn copilot_args(prompt: &str, mcp_config_file: Option<&str>) -> Vec<String> 
         .iter()
         .map(|s| s.to_string()),
     );
+    for name in user_mcp_servers {
+        // The run's own server replaces one of the same name; disabling it would stop both.
+        if mcp_config_file.is_none() || name != BPMN_MCP_SERVER {
+            args.push(format!("--disable-mcp-server={name}"));
+        }
+    }
     if let Some(cfg) = mcp_config_file {
         args.push("--additional-mcp-config".to_string());
         args.push(format!("@{cfg}"));
@@ -226,11 +237,44 @@ pub fn copilot_args(prompt: &str, mcp_config_file: Option<&str>) -> Vec<String> 
     args
 }
 
+/// The names of the MCP servers in the developer's own Copilot configuration.
+fn copilot_user_mcp_servers() -> Vec<String> {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let home = set("COPILOT_HOME").map(PathBuf::from).or_else(|| {
+        let home = set("HOME").or_else(|| set("USERPROFILE"))?;
+        Some(Path::new(&home).join(".copilot"))
+    });
+    let Some(file) = home.map(|h| h.join("mcp-config.json")) else {
+        return Vec::new();
+    };
+    let Ok(json) = std::fs::read(&file) else {
+        return Vec::new();
+    };
+    mcp_server_names(&json).unwrap_or_else(|| {
+        eprintln!(
+            "[copilot] cannot read {}: MCP servers it configures are not disabled",
+            file.display()
+        );
+        Vec::new()
+    })
+}
+
+/// The server names in an MCP configuration file; `None` when it is not JSON.
+fn mcp_server_names(json: &[u8]) -> Option<Vec<String>> {
+    let config: serde_json::Value = serde_json::from_slice(json).ok()?;
+    let servers = config.get("mcpServers").and_then(|s| s.as_object());
+    Some(servers.map_or_else(Vec::new, |s| s.keys().cloned().collect()))
+}
+
 /// A Gemini CLI policy that denies every tool, built-in or MCP.
 pub const DENY_ALL_POLICY: &str = "[[rule]]\ntoolName = \"*\"\ndecision = \"deny\"\npriority = 999\n";
 
+/// With a list of allowed MCP servers, Gemini starts no other. An empty list means no
+/// restriction, so this names one that does not exist.
+const NO_MCP_SERVERS: &str = "bpmnkit-allows-none";
+
 /// `gemini` argv: the deny-all policy at the admin and the user tier, no
-/// extensions, and trust for the empty run folder (a headless run in an
+/// extensions or MCP servers of the developer, and trust for the empty run folder (a headless run in an
 /// untrusted folder refuses to start).
 pub fn gemini_args(prompt: &str, policy_file: &str) -> Vec<String> {
     [
@@ -244,6 +288,8 @@ pub fn gemini_args(prompt: &str, policy_file: &str) -> Vec<String> {
         policy_file,
         "--extensions",
         "none",
+        "--allowed-mcp-server-names",
+        NO_MCP_SERVERS,
         "--skip-trust",
     ]
     .iter()
@@ -363,7 +409,7 @@ pub async fn stream_copilot(
         with_untrusted_input_rule(system_prompt),
         render_last_user_turn(messages)
     );
-    let args = copilot_args(&prompt, mcp_config_file);
+    let args = copilot_args(&prompt, mcp_config_file, &copilot_user_mcp_servers());
     let dir = RunDir::new()?;
 
     eprintln!("[copilot] spawning with MCP: {}", mcp_config_file.is_some());
@@ -502,7 +548,7 @@ mod tests {
     #[test]
     fn copilot_argv() {
         assert_eq!(
-            copilot_args("P", None),
+            copilot_args("P", None, &[]),
             vec![
                 "-p",
                 "P",
@@ -516,7 +562,19 @@ mod tests {
                 "--available-tools=",
             ]
         );
-        let args = copilot_args("P", Some("/tmp/run/mcp.json"));
+        let servers = ["mine".to_string(), BPMN_MCP_SERVER.to_string()];
+        let args = copilot_args("P", None, &servers);
+        assert_eq!(
+            args[9..11],
+            ["--disable-mcp-server=mine", "--disable-mcp-server=bpmn"]
+        );
+        // The run's own server is not disabled along with one of the same name.
+        let args = copilot_args("P", Some("/tmp/run/mcp.json"), &servers);
+        assert_eq!(
+            args[9..11],
+            ["--disable-mcp-server=mine", "--additional-mcp-config"]
+        );
+        let args = copilot_args("P", Some("/tmp/run/mcp.json"), &[]);
         assert_eq!(args[9..11], ["--additional-mcp-config", "@/tmp/run/mcp.json"]);
         assert_eq!(args[11], "--allow-tool=bpmn(get_diagram)");
         assert_eq!(
@@ -542,6 +600,8 @@ mod tests {
                 "/tmp/run/deny.toml",
                 "--extensions",
                 "none",
+                "--allowed-mcp-server-names",
+                "bpmnkit-allows-none",
                 "--skip-trust",
             ]
         );
@@ -554,7 +614,7 @@ mod tests {
         for cfg in [None, Some("/tmp/run/mcp.json")] {
             let all = [
                 claude_args("SYS", cfg),
-                copilot_args("P", cfg),
+                copilot_args("P", cfg, &[]),
                 gemini_args("P", "/tmp/run/deny.toml"),
             ];
             for args in all {
@@ -563,6 +623,14 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn mcp_server_names_come_from_the_configuration() {
+        let names = mcp_server_names(br#"{"mcpServers":{"a":{},"b c":{}}}"#);
+        assert_eq!(names.unwrap(), ["a", "b c"]);
+        assert_eq!(mcp_server_names(b"{}").unwrap(), Vec::<String>::new());
+        assert!(mcp_server_names(b"{ // note").is_none());
     }
 
     #[test]
