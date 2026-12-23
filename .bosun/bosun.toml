@@ -20,7 +20,7 @@ mode = "subagent"
 
 [approvals]
 # Who may approve (spec §8); the pinned release must know this value.
-policy = "autonomous"
+policy = "unattended"
 
 
 [mode]

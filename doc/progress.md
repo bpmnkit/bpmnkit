@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-23 — mainfix #386: stale Cargo.lock after version packages
+
+- #376 bumped the landkit crates to 0.10.0 in their `Cargo.toml` but left `Cargo.lock` at 0.9.1, so `cargo clippy --locked` (bosun `lint` gate) failed on main. `Cargo.lock` regenerated (`cargo update -w`, 4 workspace entries only). Closes #386.
+
+## 2026-12-15 — mainfix #379: wasm builds race on the wasm32 target
+
+- bosun's test gate ran the `compile-wasm` and `reebe-wasm` wasm-pack builds in parallel; each runs `rustup target add wasm32-unknown-unknown` when its toolchain lacks the target, and two installs of one component at once fail ("detected conflict"). `scripts/bosun-test-gate.sh` now builds `build:wasm` with `--concurrency=1` before the tests (from #382). Closes #379, #380, #381.
+
+## 2026-12-15 — keelstack 0.28.0, bosun policy unattended
+
+- bosun 0.27.0 -> 0.28.0 (`.bosun/version`, setup script); splice, hoist, berth 0.26.1 -> 0.28.0 (`bosun pin --latest`, sha512 checked against npm `dist.integrity`).
+- `[approvals] policy = "unattended"` (D-033, new in 0.28): no approval signatures; hard stops still need the owner's own approval.
+- 0.28 templates: `main-health.yml` judges main on both `bosun` and `CI` workflows (trigger uses the exact name `CI`); R-gov also covers `**/system.toml`.
+
 ## 2026-12-13 — landkit: PR #383 review fixes (round 12, decoded credentials, one sink)
 
 - Detector reads text as written (an escape such as `\n` or `\u000A` is a token boundary) and decoded (backslash escapes, XML character references and named entities), mapping hits back to source bytes: `"a\nsk_live_…"` in `.land` and `&#115;k_live_…` in BPMN are now L306 and masked. BPMN hits get an L306 at their line/column in the `.bpmn` file.
