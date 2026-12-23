@@ -38,6 +38,10 @@ impl Response {
     }
 }
 
+/// Most HTTP clients kept. There is one per timeout and redirect setting, which come from job
+/// variables; each holds its own connection pool and TLS configuration.
+const MAX_CLIENTS: usize = 32;
+
 type ClientKey = (Option<Duration>, Option<Duration>, bool);
 
 /// The local REST connector: a [`Handler`] for `io.camunda:http-json:1` (and any type bound to it).
@@ -68,11 +72,14 @@ impl HttpJsonConnector {
         if let Some(c) = clients.get(&key) {
             return Ok(c.clone());
         }
-        let mut b = reqwest::Client::builder().redirect(if r.follow_redirects {
-            Policy::limited(10)
-        } else {
-            Policy::none()
-        });
+        // No `Referer` on redirects: it would carry the query, API key included, to another host.
+        let mut b = reqwest::Client::builder()
+            .referer(false)
+            .redirect(if r.follow_redirects {
+                Policy::limited(10)
+            } else {
+                Policy::none()
+            });
         if let Some(d) = r.connect_timeout {
             b = b.connect_timeout(d);
         }
@@ -80,6 +87,9 @@ impl HttpJsonConnector {
             b = b.read_timeout(d);
         }
         let c = b.build().map_err(|e| format!("HTTP client: {e}"))?;
+        if clients.len() >= MAX_CLIENTS {
+            clients.clear();
+        }
         clients.insert(key, c.clone());
         Ok(c)
     }
@@ -101,7 +111,10 @@ impl HttpJsonConnector {
             unreachable!("resolve keeps the shape")
         };
         let request = HttpRequest::from_variables(&vars).map_err(JobError::fail)?;
-        let response = self.send(&request).await.map_err(JobError::fail)?;
+        let response = self
+            .send(&request, redactor)
+            .await
+            .map_err(JobError::fail)?;
         tracing::debug!(job = %job.job_key, status = response.status, "http-json response");
 
         let header = |k: &str| job.header(k).filter(|s| !s.trim().is_empty());
@@ -150,7 +163,7 @@ impl HttpJsonConnector {
         Ok(Complete::from(out))
     }
 
-    async fn send(&self, r: &HttpRequest) -> Result<Response, String> {
+    async fn send(&self, r: &HttpRequest, redactor: &mut Redactor) -> Result<Response, String> {
         let client = self.client(r)?;
         let method = reqwest::Method::from_bytes(r.method.as_bytes()).map_err(|e| e.to_string())?;
         let mut query = r.query.clone();
@@ -170,7 +183,9 @@ impl HttpJsonConnector {
             Auth::Basic { username, password } => b = b.basic_auth(username, Some(password)),
             Auth::Bearer(t) => b = b.bearer_auth(t),
             Auth::OAuthClientCredentials { .. } => {
-                b = b.bearer_auth(self.oauth_token(&client, &r.auth).await?)
+                let token = self.oauth_token(&client, &r.auth).await?;
+                redactor.add(&token);
+                b = b.bearer_auth(token)
             }
         }
         for (k, v) in &r.headers {
@@ -203,7 +218,7 @@ impl HttpJsonConnector {
                 (v, _) => b.body(v.to_string()),
             };
         }
-        let resp = b
+        let mut resp = b
             .send()
             .await
             // Without the URL: it can carry a literal API key or userinfo the redactor never saw.
@@ -230,16 +245,16 @@ impl HttpJsonConnector {
                 ));
             }
         }
-        let bytes = resp
-            .bytes()
+        // A chunked response declares no length, so the limit is checked while reading too.
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
             .await
-            .map_err(|e| format!("reading the response failed: {}", e.without_url()))?;
-        if let Some(max) = self.options.max_response_bytes {
-            if bytes.len() > max {
-                return Err(format!(
-                    "response of {} bytes exceeds max_response_bytes ({max})",
-                    bytes.len()
-                ));
+            .map_err(|e| format!("reading the response failed: {}", e.without_url()))?
+        {
+            bytes.extend_from_slice(&chunk);
+            if let Some(max) = self.options.max_response_bytes.filter(|m| bytes.len() > *m) {
+                return Err(format!("response exceeds max_response_bytes ({max})"));
             }
         }
         if bytes.len() > WARN_RESPONSE_BYTES {
@@ -487,6 +502,20 @@ mod tests {
         assert!(!Value::Object(variables.unwrap())
             .to_string()
             .contains("tok3n"));
+    }
+
+    #[test]
+    fn cached_clients_are_bounded() {
+        let c = HttpJsonConnector::new(Secrets::from_lookup("", |_| None));
+        for i in 1..=MAX_CLIENTS + 5 {
+            let vars = json!({"url": "http://127.0.0.1/", "readTimeoutInSeconds": i});
+            let Value::Object(vars) = vars else {
+                unreachable!()
+            };
+            c.client(&HttpRequest::from_variables(&vars).unwrap())
+                .unwrap();
+        }
+        assert!(c.clients.lock().unwrap().len() <= MAX_CLIENTS);
     }
 
     // Regression: reqwest's error text includes the full URL, which can hold a literal

@@ -126,6 +126,12 @@ pub fn header(comment: &str, ir_hash: &str) -> String {
     )
 }
 
+/// Model text for a comment in generated source: a line break would end the comment and turn the
+/// rest into code, so control characters become spaces.
+pub(crate) fn comment_text(s: &str) -> String {
+    s.replace(char::is_control, " ")
+}
+
 /// Pretty JSON with keys sorted at every level and a trailing newline. Sorting here (instead of
 /// relying on `serde_json`'s map type) keeps the bytes equal whether or not another crate in the
 /// build enables `preserve_order`.

@@ -7,8 +7,9 @@
 
 use axum::{
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Request, State},
     http::{header, HeaderMap, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::post,
     Router,
@@ -89,6 +90,7 @@ pub fn app(cfg: Config) -> (Router, Arc<State_>) {
     });
     let router = Router::new()
         .route("/build", post(build))
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_token))
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .with_state(state.clone());
     (router, state)
@@ -157,7 +159,9 @@ fn find(h: &[u8], n: &[u8]) -> Option<usize> {
     h.windows(n.len()).position(|w| w == n)
 }
 
-async fn build(State(st): State<Arc<State_>>, headers: HeaderMap, body: Bytes) -> Response {
+/// Checked before the handler, so a caller without the token cannot make the agent buffer a body.
+async fn require_token(State(st): State<Arc<State_>>, req: Request, next: Next) -> Response {
+    let headers = req.headers();
     // The control plane sends a per-build bearer plus the shared secret in `x-bpmnkit-builder-token`;
     // a caller holding the shared secret as the bearer is accepted too.
     let bearer = headers
@@ -175,6 +179,10 @@ async fn build(State(st): State<Arc<State_>>, headers: HeaderMap, body: Bytes) -
     if !authed {
         return problem(StatusCode::UNAUTHORIZED, "invalid build token");
     }
+    next.run(req).await
+}
+
+async fn build(State(st): State<Arc<State_>>, headers: HeaderMap, body: Bytes) -> Response {
     let ct = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -280,6 +288,8 @@ async fn run_build(
     let mut child = tokio::process::Command::new(&st.cfg.cmd)
         .args(&args)
         .env("BPMNKIT_BUILD_DIR", root)
+        // Compiling runs code derived from the upload; it has no use for the agent's secret.
+        .env_remove("BPMNKIT_BUILD_TOKEN")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)

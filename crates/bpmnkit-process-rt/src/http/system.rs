@@ -49,10 +49,15 @@ pub(super) async fn status() -> StatusCode {
 /// namespace prefix. A scan, not a parse: the multipart body is not worth a dependency.
 fn process_ids(text: &str) -> Vec<&str> {
     let mut ids = Vec::new();
-    for (at, _) in text.match_indices('<') {
-        let tag = &text[at + 1..];
-        let Some(end) = tag.find('>') else { break };
-        let tag = &tag[..end];
+    let mut rest = text;
+    while let Some(end) = rest.find('>') {
+        let before = &rest[..end];
+        rest = &rest[end + 1..];
+        // XML has no bare `<` inside a tag, so a tag starts at the last one before its `>`; looking
+        // for the `>` from every `<` is quadratic.
+        let Some((_, tag)) = before.rsplit_once('<') else {
+            continue;
+        };
         let name = tag
             .split(|c: char| c.is_whitespace() || c == '/')
             .next()
@@ -163,5 +168,15 @@ mod tests {
     fn finds_process_ids_with_and_without_prefix() {
         let xml = r#"<?xml version="1.0"?><bpmn:definitions id="d"><bpmn:process id="a" isExecutable="true"><bpmn:startEvent id="s"/></bpmn:process><process id='b'/></bpmn:definitions>"#;
         assert_eq!(process_ids(xml), ["a", "b"]);
+    }
+
+    #[test]
+    fn scan_is_linear() {
+        let t = std::time::Instant::now();
+        for s in ["<", "<process ", "<a>"] {
+            let body = format!("{}>", s.repeat(2_000_000 / s.len()));
+            assert!(process_ids(&body).is_empty());
+        }
+        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
     }
 }

@@ -130,3 +130,42 @@ async fn invalid_timer_value_is_an_incident() {
     let (s, _, _) = run_timer(Timer::Duration(Arg::Expr(&VAR_EXPR)), json!({})).await;
     assert!(matches!(s, Status::Failed(Fault::Incident(_))), "{s:?}");
 }
+
+/// Values that come from variables can hold any number: out of range is an incident of the
+/// instance, not a panic.
+#[tokio::test(start_paused = true)]
+async fn out_of_range_timers_are_incidents() {
+    for (t, delay) in [
+        (
+            Timer::Duration(Arg::Expr(&VAR_EXPR)),
+            "PT99999999999999999999999S",
+        ),
+        (
+            Timer::Duration(Arg::Expr(&VAR_EXPR)),
+            "PT18446744073709551000S",
+        ),
+        (Timer::Cycle(Arg::Expr(&VAR_EXPR)), "R3/P99999999999999999Y"),
+        (
+            Timer::Date(Arg::Expr(&VAR_EXPR)),
+            "9223372036854775807-01-01T00:00:00Z",
+        ),
+        (
+            Timer::Date(Arg::Expr(&VAR_EXPR)),
+            "99999999999-01-01T00:00:00Z",
+        ),
+        (
+            Timer::Date(Arg::Expr(&VAR_EXPR)),
+            "2026-01-01T9223372036854775807:00:00Z",
+        ),
+        (Timer::Date(Arg::Expr(&VAR_EXPR)), "2026-01-01T00:00:infZ"),
+        (Timer::Date(Arg::Expr(&VAR_EXPR)), "2026-01-01T00:00:NaNZ"),
+        (
+            Timer::Date(Arg::Expr(&VAR_EXPR)),
+            "2026-01-01T00:00:00+9223372036854775807:00",
+        ),
+    ] {
+        let run = tokio::spawn(run_timer(t, json!({ "delay": delay })));
+        let (s, _, _) = run.await.unwrap_or_else(|e| panic!("{delay}: {e}"));
+        assert!(matches!(s, Status::Failed(_)), "{delay}: {s:?}");
+    }
+}

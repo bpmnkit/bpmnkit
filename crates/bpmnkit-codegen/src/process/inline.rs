@@ -9,6 +9,18 @@ use super::{
     StartKind, Timer,
 };
 
+/// Deepest chain of calls inlined. Expansion recurses once per level, on the caller's stack.
+const MAX_CALL_DEPTH: usize = 64;
+
+/// Largest inlined process (nodes, flows, scopes and expressions). Every call copies its callee,
+/// so a short document whose processes each call the next one twice doubles per level.
+const MAX_INLINED_SIZE: usize = 200_000;
+
+fn size(p: &ProcessIr) -> usize {
+    let flows: usize = p.nodes.iter().map(|n| n.out.len()).sum();
+    p.nodes.len() + flows + p.scopes.len() + p.exprs.len()
+}
+
 /// The caller with every call activity inlined, plus the nodes of calls that do not propagate
 /// child variables (their scope must keep new variables to itself).
 pub(super) fn inline(
@@ -26,6 +38,7 @@ fn expand(
 ) -> Result<(ProcessIr, BTreeSet<NodeId>), Vec<Diag>> {
     let mut out = p.clone();
     let mut isolated = BTreeSet::new();
+    let mut total = size(p);
     for i in 0..p.nodes.len() {
         let NodeKind::Call {
             process_id,
@@ -48,9 +61,22 @@ fn expand(
                 format!("recursive call of {process_id:?}"),
             )]);
         }
+        if stack.len() > MAX_CALL_DEPTH {
+            return Err(vec![Diag::unsupported(
+                bpmn_id,
+                format!("calls nested deeper than {MAX_CALL_DEPTH} levels"),
+            )]);
+        }
         stack.push(process_id.clone());
         let (callee, callee_isolated) = expand(all, callee, stack)?;
         stack.pop();
+        total += size(&callee);
+        if total > MAX_INLINED_SIZE {
+            return Err(vec![Diag::unsupported(
+                bpmn_id,
+                format!("inlined calls exceed {MAX_INLINED_SIZE} nodes, flows and expressions"),
+            )]);
+        }
 
         let shift = Shift {
             node: out.nodes.len() as u32,

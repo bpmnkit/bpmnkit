@@ -10,6 +10,10 @@ use serde_json::{Map, Value};
 /// Default for both timeouts when the variable is absent (docs: 20 s; `0` = no limit).
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Longest timeout taken from a variable, one year. Larger numbers overflow `Duration` or the
+/// deadline computed from it.
+const MAX_TIMEOUT_SECS: f64 = 365.0 * 86_400.0;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApiKeyLocation {
     Headers,
@@ -149,7 +153,9 @@ fn timeout(v: Option<&Value>) -> Result<Option<Duration>, String> {
     };
     match secs {
         Some(0.0) => Ok(None),
-        Some(s) if s > 0.0 && s.is_finite() => Ok(Some(Duration::from_secs_f64(s))),
+        Some(s) if s > 0.0 && s.is_finite() => {
+            Ok(Some(Duration::from_secs_f64(s.min(MAX_TIMEOUT_SECS))))
+        }
         _ => Err(format!(
             "invalid timeout {}",
             v.map_or_else(String::new, Value::to_string)

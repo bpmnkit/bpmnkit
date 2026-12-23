@@ -548,16 +548,30 @@ fn waypoints_to_path(wps: &[BpmnWaypoint]) -> String {
     parts.join(" ")
 }
 
+/// Longest DI colour value taken over; every CSS colour a modeler writes is far shorter.
+const MAX_DI_COLOR_LEN: usize = 64;
+
+/// Colour syntax only (hex, names, `rgb()`), and nothing that loads a resource: the value is
+/// written into style text and attributes as it is.
+fn is_plain_color(v: &str) -> bool {
+    v.len() <= MAX_DI_COLOR_LEN
+        && v.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"#(),.% /-".contains(&b))
+        && !v.to_ascii_lowercase().contains("url(")
+}
+
 fn di_fill(attrs: &Attrs) -> Option<&String> {
     attrs
         .get("bioc:fill")
         .or_else(|| attrs.get("color:background-color"))
+        .filter(|v| is_plain_color(v))
 }
 
 fn di_stroke(attrs: &Attrs) -> Option<&String> {
     attrs
         .get("bioc:stroke")
         .or_else(|| attrs.get("color:border-color"))
+        .filter(|v| is_plain_color(v))
 }
 
 fn is_event(ty: &str) -> bool {

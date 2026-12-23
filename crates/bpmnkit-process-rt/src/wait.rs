@@ -27,6 +27,10 @@ pub(crate) enum Armed {
     },
 }
 
+/// Furthest deadline a timer may have, 100 000 years. Arguments come from variables, and larger
+/// values overflow `Instant`, `SystemTime` and epoch-millisecond arithmetic.
+const MAX_TIMER_SECS: u64 = 100_000 * 365 * 86_400;
+
 /// Pairs a tokio `Instant` with the wall clock at instance start. Timer deadlines are tokio
 /// instants (so paused-time tests are instant); date timers and snapshots go through the pair.
 #[derive(Debug, Clone, Copy)]
@@ -185,6 +189,9 @@ pub(crate) fn parse_duration(s: &str) -> Result<Duration, String> {
             return Err(bad());
         }
     }
+    if total > MAX_TIMER_SECS as f64 {
+        return Err(format!("ISO 8601 duration {s:?} is out of range"));
+    }
     Ok(Duration::from_secs_f64(total))
 }
 
@@ -211,7 +218,12 @@ pub(crate) fn parse_date_time(s: &str) -> Result<SystemTime, String> {
         None => (s, None),
     };
     let mut dp = date.splitn(3, '-');
-    let num = |p: Option<&str>| p.and_then(|x| x.parse::<i64>().ok()).ok_or_else(bad);
+    // `i32` components keep the `i64` second arithmetic below from overflowing.
+    let num = |p: Option<&str>| {
+        p.and_then(|x| x.parse::<i32>().ok())
+            .map(i64::from)
+            .ok_or_else(bad)
+    };
     let (y, m, d) = (num(dp.next())?, num(dp.next())?, num(dp.next())?);
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return Err(bad());
@@ -222,25 +234,24 @@ pub(crate) fn parse_date_time(s: &str) -> Result<SystemTime, String> {
         let split = rest.find(['Z', 'z', '+', '-']);
         let (clock, zone) = split.map_or((rest, ""), |i| rest.split_at(i));
         let mut tp = clock.splitn(3, ':');
-        let h = tp
-            .next()
-            .and_then(|x| x.parse::<i64>().ok())
-            .ok_or_else(bad)?;
-        let mi = tp
-            .next()
-            .and_then(|x| x.parse::<i64>().ok())
-            .ok_or_else(bad)?;
+        let (h, mi) = (num(tp.next())?, num(tp.next())?);
         let sec: f64 = tp.next().unwrap_or("0").parse().map_err(|_| bad())?;
+        // Also refuses `inf` and `NaN`, which parse as `f64`; 60 is a leap second.
+        if !(0.0..61.0).contains(&sec) {
+            return Err(bad());
+        }
         secs += h * 3600 + mi * 60 + sec.trunc() as i64;
         frac = sec.fract();
         if let Some(sign) = zone.chars().next().filter(|c| matches!(c, '+' | '-')) {
             let (zh, zm) = zone[1..].split_once(':').ok_or_else(bad)?;
-            let off = zh.parse::<i64>().map_err(|_| bad())? * 3600
-                + zm.parse::<i64>().map_err(|_| bad())? * 60;
+            let off = num(Some(zh))? * 3600 + num(Some(zm))? * 60;
             secs -= if sign == '+' { off } else { -off };
         } else if !matches!(zone, "" | "Z" | "z") {
             return Err(bad());
         }
+    }
+    if secs.unsigned_abs() > MAX_TIMER_SECS {
+        return Err(format!("ISO 8601 date-time {s:?} is out of range"));
     }
     let t = if secs >= 0 {
         UNIX_EPOCH + Duration::from_secs(secs as u64)

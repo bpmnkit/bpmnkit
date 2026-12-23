@@ -11,7 +11,7 @@ use super::{
     ProcessIr, StartKind, Timer,
 };
 use crate::rust::ident;
-use crate::{finish, pascal, upper_snake, GenFile};
+use crate::{comment_text, finish, pascal, upper_snake, GenFile};
 
 #[derive(Debug, Clone, Default)]
 pub struct ProcessOptions {
@@ -782,7 +782,8 @@ impl<'a> Gen<'a> {
     fn handlers_trait(&self, s: &mut String) {
         ln!(s, "pub trait Handlers: Send + Sync + 'static {{");
         for (ty, f, els) in &self.jobs {
-            ln!(s, "/// Job type `{ty}`, used by {}.", els.join(", "));
+            let (ty, els) = (comment_text(ty), comment_text(&els.join(", ")));
+            ln!(s, "/// Job type `{ty}`, used by {els}.");
             ln!(
                 s,
                 "fn {f}(&self, job: Job) -> impl Future<Output = Result<Vars, JobError>> + Send;"
@@ -802,10 +803,10 @@ impl<'a> Gen<'a> {
         ln!(s, "pub struct App;");
         ln!(s, "impl Handlers for App {{");
         for (ty, f, els) in &self.jobs {
+            let (ty, els) = (comment_text(ty), comment_text(&els.join(", ")));
             ln!(
                 s,
-                "/// Job type `{ty}` ({}). Return the result variables.",
-                els.join(", ")
+                "/// Job type `{ty}` ({els}). Return the result variables."
             );
             ln!(
                 s,

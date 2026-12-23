@@ -377,3 +377,26 @@ fn bpmnkit_rt_path_env_and_build_dir_select_path_deps_and_http() {
     assert!(t.contains("features = [\"http\"]"), "{t}");
     assert!(!d.path().join("artifact.json").exists());
 }
+
+#[test]
+fn a_process_id_with_a_path_needs_an_explicit_out_dir() {
+    for id in ["../other", "sub/dir", "..", "/tmp/bpmnkit-abs", "a\\b"] {
+        let d = tempfile::tempdir().unwrap();
+        let cwd = d.path().join("cwd");
+        fs::create_dir(&cwd).unwrap();
+        let bpmn = OK.replace(r#"process id="p""#, &format!(r#"process id="{id}""#));
+        fs::write(d.path().join("p.bpmn"), bpmn).unwrap();
+        Command::cargo_bin("bpmnkit")
+            .unwrap()
+            .env("BPMNKIT_NO_LEGACY", "1")
+            .current_dir(&cwd)
+            .arg("compile")
+            .arg("../p.bpmn")
+            .assert()
+            .failure();
+        assert_eq!(fs::read_dir(&cwd).unwrap().count(), 0, "{id}");
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 2, "{id}");
+        // Named by the user, any id compiles.
+        compile(d.path(), "p.bpmn").assert().success();
+    }
+}

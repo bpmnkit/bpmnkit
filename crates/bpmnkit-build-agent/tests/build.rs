@@ -274,3 +274,51 @@ async fn accepts_the_workers_shared_secret_header_and_uploads_with_upload_token(
     assert!(r.text().await.unwrap().contains("succeeded"));
     assert_eq!(auth.lock().unwrap().as_slice(), ["Bearer bkb_one"]);
 }
+
+#[tokio::test]
+async fn a_bad_token_is_refused_before_the_body_is_read() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let base = serve(
+        app(Config {
+            token: "t".into(),
+            cmd: "true".into(),
+            idle_secs: 60,
+            target: None,
+        })
+        .0,
+    )
+    .await;
+    let mut s = tokio::net::TcpStream::connect(base.trim_start_matches("http://"))
+        .await
+        .unwrap();
+    s.write_all(b"POST /build HTTP/1.1\r\nhost: x\r\nauthorization: Bearer no\r\ncontent-length: 1000000\r\n\r\n")
+        .await
+        .unwrap();
+    let mut buf = [0u8; 64];
+    let n = tokio::time::timeout(std::time::Duration::from_secs(5), s.read(&mut buf))
+        .await
+        .expect("answered without the body")
+        .unwrap();
+    assert!(buf[..n].starts_with(b"HTTP/1.1 401"));
+}
+
+#[tokio::test]
+async fn the_compile_command_does_not_inherit_the_build_token() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (up, _) = stub().await;
+    // No other test reads this variable; `Config` is built by hand.
+    std::env::set_var("BPMNKIT_BUILD_TOKEN", "inherited-value");
+    let cfg = Config {
+        token: "t".into(),
+        cmd: fake_cmd(
+            tmp.path(),
+            &format!("echo \"token=[$BPMNKIT_BUILD_TOKEN]\"\n{OK}"),
+        ),
+        idle_secs: 60,
+        target: None,
+    };
+    let base = serve(app(cfg).0).await;
+    let (ct, body) = multipart(&up, "cloud");
+    let text = post(&base, "t", ct, body).await.text().await.unwrap();
+    assert!(text.contains("token=[]"), "{text}");
+}

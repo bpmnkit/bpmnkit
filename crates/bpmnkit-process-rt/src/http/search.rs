@@ -76,15 +76,31 @@ fn ord(a: &Value, b: &Value) -> Ordering {
     scalar_str(a).cmp(&scalar_str(b))
 }
 
-/// `*` matches any run, `?` one character.
+/// `*` matches any run, `?` one character. On a mismatch only the last `*` takes one more
+/// character: trying the earlier ones again too would be exponential in their number.
 fn like(pat: &[char], text: &[char]) -> bool {
-    match pat.split_first() {
-        None => text.is_empty(),
-        Some(('*', rest)) => (0..=text.len()).any(|i| like(rest, &text[i..])),
-        Some((c, rest)) => text
-            .split_first()
-            .is_some_and(|(t, tr)| (*c == '?' || c == t) && like(rest, tr)),
+    let (mut p, mut t) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        match pat.get(p) {
+            Some('*') => {
+                p += 1;
+                star = Some((p, t));
+            }
+            Some(c) if *c == '?' || *c == text[t] => {
+                p += 1;
+                t += 1;
+            }
+            _ => {
+                let Some((after, from)) = star else {
+                    return false;
+                };
+                star = Some((after, from + 1));
+                (p, t) = (after, from + 1);
+            }
+        }
     }
+    pat[p..].iter().all(|c| *c == '*')
 }
 
 fn parse_conds(field: &str, f: &Value) -> Res<Vec<Cond>> {
@@ -522,5 +538,45 @@ mod tests {
     fn variable_keys_are_stable() {
         assert_eq!(fnv(1, "a"), fnv(1, "a"));
         assert_ne!(fnv(1, "a"), fnv(2, "a"));
+    }
+
+    #[test]
+    fn like_matches_globs() {
+        let m = |p: &str, t: &str| {
+            like(
+                &p.chars().collect::<Vec<_>>(),
+                &t.chars().collect::<Vec<_>>(),
+            )
+        };
+        for (p, t) in [
+            ("", ""),
+            ("*", ""),
+            ("a*", "a"),
+            ("*b*d", "abcbd"),
+            ("a?c", "abc"),
+            ("**", "x"),
+            ("*ab", "aab"),
+        ] {
+            assert!(m(p, t), "{p} {t}");
+        }
+        for (p, t) in [
+            ("", "a"),
+            ("?", ""),
+            ("a*b", "abc"),
+            ("ab", "a"),
+            ("*?", ""),
+        ] {
+            assert!(!m(p, t), "{p} {t}");
+        }
+    }
+
+    #[test]
+    fn like_with_many_wildcards_is_fast_and_flat() {
+        let text: Vec<char> = "a".repeat(20_000).chars().collect();
+        let pat: Vec<char> = format!("{}b", "a*".repeat(30)).chars().collect();
+        let t = std::time::Instant::now();
+        assert!(!like(&pat, &text));
+        assert!(like(&text, &text));
+        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
     }
 }

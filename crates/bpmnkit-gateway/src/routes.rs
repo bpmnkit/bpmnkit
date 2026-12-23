@@ -192,20 +192,32 @@ fn json_str(body: &[u8], fields: &[&str]) -> Option<String> {
 
 /// Process ids of every `<…process id="x">` in a deployment upload. A byte scan, not an XML parse:
 /// the multipart body is not decoded, and a false positive only adds a candidate backend.
+///
+/// The next `>` and `id=` are remembered across matches: searching for them from every match is
+/// quadratic when they are far away or missing.
 fn process_ids_in(body: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(body);
+    let next = |pat: &str, from: usize| text[from..].find(pat).map_or(text.len(), |i| from + i);
     let mut out = vec![];
-    let mut rest: &str = &text;
-    while let Some(i) = rest.find("process ") {
-        rest = &rest[i + 8..];
-        let end = rest.find('>').unwrap_or(rest.len());
-        let tag = &rest[..end];
-        if let Some(j) = tag.find("id=") {
-            let v = &tag[j + 3..];
-            if let Some(q) = v.chars().next().filter(|c| *c == '"' || *c == '\'') {
-                if let Some(e) = v[1..].find(q) {
-                    out.push(v[1..1 + e].to_string());
-                }
+    let (mut end, mut id) = (0, 0);
+    let mut last_id = None;
+    for (at, m) in text.match_indices("process ") {
+        let start = at + m.len();
+        if end < start {
+            end = next(">", start);
+        }
+        if id < start {
+            id = next("id=", start);
+        }
+        // Several matches in one tag share its first `id=`.
+        if id >= end || last_id == Some(id) {
+            continue;
+        }
+        last_id = Some(id);
+        let v = &text[id + 3..end];
+        if let Some(q) = v.chars().next().filter(|c| *c == '"' || *c == '\'') {
+            if let Some(e) = v[1..].find(q) {
+                out.push(v[1..1 + e].to_string());
             }
         }
     }
@@ -513,4 +525,35 @@ async fn health(st: &State) -> Response {
 
 fn json_ok(v: Value) -> Response {
     axum::Json(v).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::process_ids_in;
+
+    #[test]
+    fn process_ids_of_an_upload() {
+        let ids = |s: &str| process_ids_in(s.as_bytes());
+        assert_eq!(
+            ids(r#"<bpmn:process id="a" name="x"/><process name='n' id='b'><process>id="c""#),
+            ["a", "b"]
+        );
+        assert_eq!(ids(r#"process id="unclosed"#), Vec::<String>::new());
+    }
+
+    #[test]
+    fn upload_scan_is_linear() {
+        let long = "x".repeat(1_000);
+        for body in [
+            "process ".repeat(500_000),
+            format!("{}id=\"{long}\"", "process ".repeat(500_000)),
+        ] {
+            let t = Instant::now();
+            let ids = process_ids_in(body.as_bytes());
+            assert!(ids.len() <= 1, "{} ids", ids.len());
+            assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+        }
+    }
 }

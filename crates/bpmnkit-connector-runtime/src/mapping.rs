@@ -6,6 +6,9 @@ use bpmnkit_feel::{Context, Value as Feel};
 use bpmnkit_worker::ActivatedJob;
 use serde_json::{Map, Value};
 
+/// Deepest dotted target; `serde_json` refuses to read deeper documents as well.
+const MAX_TARGET_DEPTH: usize = 128;
+
 /// Evaluates `(target, source)` input mappings in order, as Zeebe does: `=…` is FEEL over the
 /// variables plus the mappings before it, anything else is a literal string. A dotted target
 /// (`authentication.type`) writes into a nested context.
@@ -15,6 +18,11 @@ pub fn evaluate_inputs(
 ) -> Result<Map<String, Value>, String> {
     let mut out = Map::new();
     for (target, source) in inputs {
+        if target.split('.').count() > MAX_TARGET_DEPTH {
+            return Err(format!(
+                "input target nested deeper than {MAX_TARGET_DEPTH} levels"
+            ));
+        }
         let value = match source.trim_start().strip_prefix('=') {
             Some(expr) => {
                 let mut ctx = Context::new();

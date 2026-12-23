@@ -156,8 +156,122 @@ impl<'ast> Visit<'ast> for Checker<'_> {
     }
 }
 
+/// Deepest nesting of groups, operators and types accepted. `syn` recurses once or more per level.
+const MAX_NESTING: usize = 1024;
+
+/// Stack of the checking thread. Covers [`MAX_NESTING`] in a debug build, and the long but flat
+/// chains (`a + b + …`, `a.b()…`) that nest in the syntax tree up to [`MAX_FILE_BYTES`].
+const CHECK_STACK_BYTES: usize = 256 << 20;
+
+/// Upper bound of how deep the parser recurses at any token: open groups, plus the operators and
+/// keywords since the expression or type began. `None` is within [`MAX_NESTING`].
+fn too_deep(ts: TokenStream) -> Option<proc_macro2::Span> {
+    struct Level {
+        tokens: std::iter::Peekable<proc_macro2::token_stream::IntoIter>,
+        base: usize,
+        run: usize,
+        /// A `,` inside `<…>` or `|…|` does not end the expression around it.
+        in_list: bool,
+    }
+    let level = |ts: TokenStream, base| Level {
+        tokens: ts.into_iter().peekable(),
+        base,
+        run: 0,
+        in_list: false,
+    };
+    let mut open = vec![level(ts, 0)];
+    while let Some(l) = open.last_mut() {
+        let Some(tt) = l.tokens.next() else {
+            open.pop();
+            continue;
+        };
+        let span = tt.span();
+        match tt {
+            TokenTree::Punct(p) => match p.as_char() {
+                ';' => (l.run, l.in_list) = (0, false),
+                ',' if !l.in_list => l.run = 0,
+                ',' | '.' | ':' | '+' | '?' => {}
+                c => {
+                    l.in_list |= matches!(c, '<' | '|');
+                    l.run += 1;
+                }
+            },
+            TokenTree::Ident(i) => {
+                if i == "else" {
+                    // `else if` chains are long in real code and cheap to recurse into.
+                    l.tokens
+                        .next_if(|t| matches!(t, TokenTree::Ident(i) if i == "if"));
+                }
+                let keyword = [
+                    "return", "break", "yield", "if", "match", "while", "for", "in",
+                ]
+                .iter()
+                .any(|k| i == k);
+                l.run += usize::from(keyword);
+            }
+            TokenTree::Group(g) => {
+                let base = l.base + l.run + 1;
+                // A block ends its statement or item unless the expression goes on after it.
+                let goes_on = match l.tokens.peek() {
+                    Some(TokenTree::Punct(p)) => p.as_char() != '#',
+                    Some(TokenTree::Ident(i)) => i == "else",
+                    _ => false,
+                };
+                if g.delimiter() == Delimiter::Brace && !goes_on {
+                    (l.run, l.in_list) = (0, false);
+                }
+                open.push(level(g.stream(), base));
+            }
+            TokenTree::Literal(_) => {}
+        }
+        if open.last().is_some_and(|l| l.base + l.run > MAX_NESTING) {
+            return Some(span);
+        }
+    }
+    None
+}
+
 /// Checks one `src/**.rs` file. A file that does not parse yields one `parse` diagnostic.
+///
+/// Runs on its own thread: the default stack of the service's worker threads overflows, which
+/// aborts the whole process, at a few hundred levels.
 pub fn check_source(file: &str, text: &str) -> Vec<Diagnostic> {
+    let failed = |message: String| {
+        vec![Diagnostic {
+            file: file.into(),
+            line: 0,
+            col: 0,
+            code: "parse".into(),
+            message,
+            suggestion: None,
+        }]
+    };
+    std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .name("bpmnkit-wasm-check".into())
+            .stack_size(CHECK_STACK_BYTES)
+            .spawn_scoped(s, || check_on_this_stack(file, text))
+            .map_or_else(
+                |e| failed(format!("cannot start the source check: {e}")),
+                |t| {
+                    t.join()
+                        .unwrap_or_else(|_| failed("the source check failed".into()))
+                },
+            )
+    })
+}
+
+fn check_on_this_stack(file: &str, text: &str) -> Vec<Diagnostic> {
+    // Text that does not lex falls through to `parse_file` for its error.
+    if let Some(at) = text.parse().ok().and_then(too_deep) {
+        return vec![diag(
+            file,
+            at,
+            "too-deep",
+            &format!("nested deeper than {MAX_NESTING} levels"),
+            "split the expression or type into smaller ones",
+        )];
+    }
     let ast = match syn::parse_file(text) {
         Ok(a) => a,
         Err(e) => {
@@ -280,6 +394,46 @@ mod tests {
                 codes(src)
             );
         }
+    }
+
+    #[test]
+    fn deep_nesting_is_a_diagnostic() {
+        let n = 40_000;
+        let wrap = |open: &str, inner: &str, close: &str| {
+            format!("{}{inner}{}", open.repeat(n), close.repeat(n))
+        };
+        for e in [
+            wrap("(", "1", ")"),
+            wrap("{", "", "}"),
+            wrap("!", "a", ""),
+            wrap("return ", "", ""),
+            wrap("||", "1", ""),
+            wrap("|a, b|", "1", ""),
+            wrap("a = ", "1", ""),
+            wrap("a = {} = ", "1", ""),
+            wrap("if ", "a", ""),
+            format!("a as {}", wrap("V<", "u8", ">")),
+            format!("a as {}", wrap("V<u8, ", "u8", ">")),
+            format!("a as {}", wrap("&", "u8", "")),
+        ] {
+            let d = codes(&format!("fn f() {{ {e}; }}"));
+            assert_eq!(d, ["too-deep"], "{}", &e[..20]);
+        }
+    }
+
+    #[test]
+    fn long_flat_source_passes() {
+        for e in [
+            format!("1{}", "+1".repeat(100_000)),
+            format!("a{}", ".b()".repeat(50_000)),
+            format!("if a {{}} {}", "else if a {}".repeat(15_000)),
+            format!("[{}]", "-1, ".repeat(50_000)),
+            format!("match a {{ {} }}", "1 => &2, ".repeat(20_000)),
+        ] {
+            let d = codes(&format!("fn f() {{ {e}; }}"));
+            assert!(d.is_empty(), "{d:?} {}", &e[..20]);
+        }
+        assert!(codes(&"fn f() -> bool { !a }\n".repeat(10_000)).is_empty());
     }
 
     #[test]
