@@ -503,7 +503,19 @@
 		{
 			"id": "cli.casen.local-proxy-who-can-use-the-proxy",
 			"file": "chunks/cli.casen.local-proxy-who-can-use-the-proxy.md",
-			"tokens": 794,
+			"tokens": 842,
+			"tags": [
+				"cli",
+				"casen",
+				"local",
+				"proxy"
+			],
+			"entities": []
+		},
+		{
+			"id": "cli.casen.local-proxy-who-can-use-the-proxy-2",
+			"file": "chunks/cli.casen.local-proxy-who-can-use-the-proxy-2.md",
+			"tokens": 105,
 			"tags": [
 				"cli",
 				"casen",

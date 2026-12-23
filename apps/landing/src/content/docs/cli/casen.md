@@ -491,6 +491,9 @@ your browser can send requests to `localhost`, so the proxy checks every request
   only a cluster with a loopback base URL, such as local Reebe. To serve a cluster on another
   machine, set `BPMNKIT_WORKERS_REMOTE=true`: everyone who can deploy there can then run
   commands on yours. `BPMNKIT_WORKERS=false` and `BPMNKIT_TRIGGERS=false` turn them off.
+- **Secrets.** Studio resolves `{{secrets.NAME}}` through the proxy, which serves only the
+  environment variables named in `BPMNKIT_SECRETS`, for example
+  `BPMNKIT_SECRETS=STRIPE_TOKEN,SLACK_TOKEN`.
 
 | CLI | Flags the proxy passes |
 |---|---|

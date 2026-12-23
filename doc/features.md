@@ -2223,7 +2223,7 @@ proxy's built-in worker daemon picks up jobs automatically.
 Use `{{secrets.NAME}}` in REST connector fields (URL, auth token, headers) to keep credentials out of BPMN diagrams — matching Camunda's native secrets syntax.
 
 - **`SecretResolver` interface** (`@bpmnkit/engine`) — pluggable resolution strategy; `EnvSecretResolver` for standalone/Node.js
-- **Proxy endpoint** (`POST /secrets/:name`) — proxy encrypts env var values with a client-supplied AES-256-GCM key before sending; the key is ephemeral (generated fresh on each Studio boot) and never stored
+- **Proxy endpoint** (`POST /secrets/:name`) — proxy encrypts env var values with a client-supplied AES-256-GCM key before sending; the key is ephemeral (generated fresh on each Studio boot) and never stored. Only names listed in `BPMNKIT_SECRETS` (comma-separated) are served
 - **Session key store** (`useSecretsStore`) — generates key on boot, caches resolved secrets for the session, exposes `proxySecretResolver` for use in job workers
 - **WASM adapter** — resolves secrets in URL, headers, and auth token before making HTTP calls
 - **TS engine** — resolves secrets in IO mapping inputs and task headers at job execution time

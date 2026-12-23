@@ -3000,6 +3000,8 @@ CLIs, so it is locked down by default:
   profile's cluster. They serve only a cluster with a loopback base URL. Set
   \`BPMNKIT_WORKERS_REMOTE=true\` to serve a cluster on another machine: everyone who can deploy
   there can then do the same. \`BPMNKIT_WORKERS=false\` and \`BPMNKIT_TRIGGERS=false\` turn them off.
+- **Named secrets only.** Studio resolves \`{{secrets.NAME}}\` through the proxy, which serves only
+  the environment variables named in \`BPMNKIT_SECRETS\` (comma-separated).
 
 Programs that send no \`Origin\` header — the CLI, the MCP server, \`curl\` — are served as
 before.

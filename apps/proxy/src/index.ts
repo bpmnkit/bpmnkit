@@ -318,6 +318,15 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
 	res.end(JSON.stringify(body))
 }
 
+/**
+ * The value of a secret the user lets clients have: a diagram chooses which name to
+ * ask for and where its value goes, so only the names in `BPMNKIT_SECRETS` are served.
+ */
+function servedSecret(name: string): string | undefined {
+	const served = (process.env.BPMNKIT_SECRETS ?? "").split(",").map((s) => s.trim())
+	return name !== "" && served.includes(name) ? process.env[name] : undefined
+}
+
 const handleRequest: http.RequestListener = (req, res) => {
 	routeRequest(req, res).catch((err: unknown) => {
 		// Only the kind of error: its message can carry a URL or a credential.
@@ -1824,7 +1833,7 @@ async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse)
 		}
 		const result: Record<string, boolean> = {}
 		for (const name of names) {
-			result[name] = process.env[name] !== undefined
+			result[name] = servedSecret(name) !== undefined
 		}
 		res.writeHead(200, { "Content-Type": "application/json" })
 		res.end(JSON.stringify(result))
@@ -1839,10 +1848,14 @@ async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse)
 			res.end(JSON.stringify({ error: "Secret name required" }))
 			return
 		}
-		const secretValue = process.env[name]
+		const secretValue = servedSecret(name)
 		if (secretValue === undefined) {
 			res.writeHead(404, { "Content-Type": "application/json" })
-			res.end(JSON.stringify({ error: `Secret "${name}" is not configured` }))
+			res.end(
+				JSON.stringify({
+					error: `Secret "${name}" is not configured. Set it in the proxy's environment and add its name to BPMNKIT_SECRETS.`,
+				}),
+			)
 			return
 		}
 		const body = await readBody(req)
