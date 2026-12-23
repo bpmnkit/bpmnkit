@@ -520,5 +520,35 @@ describe("analyzePatterns", () => {
 			const findings = analyzePatterns(p)
 			expect(findings.some((f) => f.id === "pattern/literal-condition")).toBe(false)
 		})
+
+		const flagged = (text: string) =>
+			analyzePatterns(
+				makeProcess(
+					[],
+					[
+						{
+							id: "Flow_1",
+							sourceRef: "a",
+							targetRef: "b",
+							conditionExpression: { text, attributes: {} },
+							extensionElements: [],
+							unknownAttributes: {},
+						},
+					],
+				),
+			).some((f) => f.id === "pattern/literal-condition")
+
+		it("tells lists of literals from other lists", () => {
+			for (const text of ["=[]", "=[1]", "=[1, -2.5,]", '=["a" , "b"]', "=[ true,false, null ]"])
+				expect(flagged(text), text).toBe(true)
+			for (const text of ["=[a]", "=[1, a]", "=[1,,2]", "=[,]", "=[1 2]"])
+				expect(flagged(text), text).toBe(false)
+		})
+
+		it("handles a long unterminated list quickly", () => {
+			const start = performance.now()
+			expect(flagged(`=[${"1".repeat(30)}`)).toBe(false)
+			expect(performance.now() - start).toBeLessThan(1000)
+		}, 10_000)
 	})
 })

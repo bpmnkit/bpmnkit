@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-23 — core: faster condition-list and title matching
+
+- `optimize()` and `parseProcessText()` take linear time on long condition and title text. A condition list without commas between items is no longer reported as a literal condition.
+
 ## 2026-12-23 — mainfix #386: stale Cargo.lock after version packages
 
 - #376 bumped the landkit crates to 0.10.0 in their `Cargo.toml` but left `Cargo.lock` at 0.9.1, so `cargo clippy --locked` (bosun `lint` gate) failed on main. `Cargo.lock` regenerated (`cargo update -w`, 4 workspace entries only). Closes #386.
