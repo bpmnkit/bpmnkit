@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { createProxyServer } from "../src/index.js"
+import { MAX_BODY_BYTES } from "../src/read-body.js"
 import { close, listening, send } from "./helpers/http.js"
 
 const getActiveProfile = vi.hoisted(() => vi.fn())
@@ -83,6 +84,27 @@ describe("requests that fail", () => {
 		})
 		await expectStillServing()
 		expect(errors).toHaveLength(1)
+	})
+})
+
+describe("request body size", () => {
+	it("answers 413 past the limit, on every way a body is read", async () => {
+		getActiveProfile.mockReturnValue({
+			name: "t",
+			apiType: "c8",
+			config: { baseUrl: "http://127.0.0.1:1", auth: { type: "none" } },
+			createdAt: null,
+		})
+		const large = " ".repeat(MAX_BODY_BYTES + 1)
+		for (const path of ["/fs/write", "/api/deployments", "/webhooks/order"]) {
+			expect((await send(server, "POST", path, {}, large)).status, path).toBe(413)
+		}
+		await expectStillServing()
+	})
+
+	it("reads a body of exactly the limit", async () => {
+		const body = "{}".padEnd(MAX_BODY_BYTES)
+		expect((await send(server, "POST", "/secrets/check", {}, body)).status).toBe(200)
 	})
 })
 

@@ -71,6 +71,8 @@ import {
 	buildSystemPrompt,
 	withDiagramContext,
 } from "./prompt.js"
+import { BodyTooLargeError, readBody } from "./read-body.js"
+import { relayFetch } from "./relay-fetch.js"
 import { handleElementTemplates } from "./routes/element-templates.js"
 import {
 	handleDeleteRunHistory,
@@ -142,15 +144,6 @@ async function detectAll(): Promise<AdapterEntry[]> {
 			.then((ok): AdapterEntry | null => (ok ? { adapter: gemini, name: "gemini" } : null)),
 	])
 	return results.filter((r): r is AdapterEntry => r !== null)
-}
-
-async function readBody(req: http.IncomingMessage): Promise<string> {
-	return new Promise((resolve, reject) => {
-		const chunks: Buffer[] = []
-		req.on("data", (chunk: Buffer) => chunks.push(chunk))
-		req.on("end", () => resolve(Buffer.concat(chunks).toString()))
-		req.on("error", reject)
-	})
 }
 
 /**
@@ -329,6 +322,11 @@ function servedSecret(name: string): string | undefined {
 
 const handleRequest: http.RequestListener = (req, res) => {
 	routeRequest(req, res).catch((err: unknown) => {
+		if (err instanceof BodyTooLargeError && !res.headersSent) {
+			res.setHeader("Connection", "close")
+			sendJson(res, 413, { error: err.message })
+			return
+		}
 		// Only the kind of error: its message can carry a URL or a credential.
 		const { name, code, cause } = err as { name?: string; code?: string; cause?: { code?: string } }
 		const path = (req.url ?? "").split("?")[0]
@@ -1922,9 +1920,11 @@ async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse)
 			res.end(JSON.stringify({ error: "Invalid JSON body" }))
 			return
 		}
-		console.log(`[http-request] ${method} ${targetUrl}`)
+		// The path and the query can hold a resolved secret, as in a chat webhook URL.
+		const origin = URL.canParse(targetUrl) ? new URL(targetUrl).origin : "(invalid URL)"
+		console.log(`[http-request] ${method} ${origin}`)
 		try {
-			const upstream = await fetch(targetUrl, {
+			const upstream = await relayFetch(targetUrl, {
 				method,
 				headers,
 				body: method !== "GET" && method !== "HEAD" ? reqBody : undefined,

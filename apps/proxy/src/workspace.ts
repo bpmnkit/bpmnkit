@@ -168,6 +168,10 @@ export class WorkspaceRoots {
 				error: "Path is outside every workspace root the proxy has opened",
 			}
 		}
+		// A link with a model file's name can lead to any other file in the workspace.
+		if (kind === "model" && !MODEL_EXTENSIONS.has(extname(real).toLowerCase())) {
+			return { ok: false, status: 403, error: "Path links to a file that is not a model file" }
+		}
 		return { ok: true, path: real, root }
 	}
 

@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs"
+import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs"
 import type http from "node:http"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -16,6 +16,7 @@ import { clusterApiUrl, getActiveProfile, getAuthHeader } from "@bpmnkit/profile
  *   DELETE /run-history        — clear all history
  */
 import Database from "better-sqlite3"
+import { BodyTooLargeError, readBody } from "../read-body.js"
 import type { WorkerJob } from "../worker.js"
 
 // ── DB init ───────────────────────────────────────────────────────────────────
@@ -28,6 +29,10 @@ let db: Database.Database | null = null
 function getDb(): Database.Database {
 	if (db) return db
 	mkdirSync(DB_DIR, { recursive: true })
+	// Process variables and job outputs: owner-only. SQLite gives its side files the mode of
+	// the database; chmod tightens one written by an earlier release.
+	closeSync(openSync(DB_PATH, "a", 0o600))
+	chmodSync(DB_PATH, 0o600)
 	db = new Database(DB_PATH)
 	db.pragma("journal_mode = WAL")
 	db.exec(`
@@ -307,15 +312,6 @@ export function matchRunHistoryRoute(req: http.IncomingMessage): { id: string } 
 
 // ── Re-run handler ────────────────────────────────────────────────────────────
 
-function readBody(req: http.IncomingMessage): Promise<string> {
-	return new Promise((resolve, reject) => {
-		const chunks: Buffer[] = []
-		req.on("data", (chunk: Buffer) => chunks.push(chunk))
-		req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
-		req.on("error", reject)
-	})
-}
-
 /** POST /run-history/:id/rerun — start a new process instance from a historical run. */
 export async function handleRerunHistory(
 	req: http.IncomingMessage,
@@ -345,8 +341,8 @@ export async function handleRerunHistory(
 
 		// Parse optional variableOverrides from request body.
 		let variableOverrides: Record<string, unknown> = {}
+		const raw = await readBody(req)
 		try {
-			const raw = await readBody(req)
 			if (raw.trim()) {
 				const parsed = JSON.parse(raw) as { variableOverrides?: Record<string, unknown> }
 				variableOverrides = parsed.variableOverrides ?? {}
@@ -377,6 +373,8 @@ export async function handleRerunHistory(
 		const newPi = (await startRes.json()) as { processInstanceKey: string }
 		jsonResp(res, { processInstanceKey: newPi.processInstanceKey })
 	} catch (err) {
+		// Answered with 413 by the server.
+		if (err instanceof BodyTooLargeError) throw err
 		jsonResp(res, { error: String(err) }, 500)
 	}
 }

@@ -41,8 +41,8 @@ export async function available(): Promise<boolean> {
  */
 export function buildArgs(options: { prompt: string; policyFile: string }): string[] {
 	return [
-		"--prompt",
-		options.prompt,
+		// One argument: a prompt that starts with a dash would otherwise be read as an option.
+		`--prompt=${options.prompt}`,
 		"--approval-mode",
 		"default",
 		"--admin-policy",

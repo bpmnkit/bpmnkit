@@ -7,6 +7,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { clusterApiUrl, getActiveProfile, getAuthHeader } from "@bpmnkit/profiles"
+import { readBody } from "../read-body.js"
 
 // ── Request matcher ───────────────────────────────────────────────────────────
 
@@ -19,15 +20,6 @@ export function matchWebhookRoute(req: IncomingMessage): { processId: string } |
 }
 
 // ── Handler ───────────────────────────────────────────────────────────────────
-
-function readBody(req: IncomingMessage): Promise<string> {
-	return new Promise((resolve, reject) => {
-		const chunks: Buffer[] = []
-		req.on("data", (chunk: Buffer) => chunks.push(chunk))
-		req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
-		req.on("error", reject)
-	})
-}
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
 	const payload = JSON.stringify(body)
@@ -52,8 +44,8 @@ export async function handleWebhook(
 
 	// Parse body
 	let variables: Record<string, unknown> = {}
+	const raw = await readBody(req)
 	try {
-		const raw = await readBody(req)
 		if (raw.trim()) {
 			variables = JSON.parse(raw) as Record<string, unknown>
 		}
