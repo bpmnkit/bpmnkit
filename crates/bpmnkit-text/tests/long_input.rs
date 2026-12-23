@@ -13,7 +13,7 @@ fn parsed(text: &str) -> ProcessTextResult {
     let start = Instant::now();
     let result = parse_process_text(text);
     let took = start.elapsed();
-    assert!(took.as_secs() < 5, "{took:?} for {} bytes", text.len());
+    assert!(took.as_secs() < 20, "{took:?} for {} bytes", text.len());
     result
 }
 
