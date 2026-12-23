@@ -2995,6 +2995,11 @@ CLIs, so it is locked down by default:
   the proxy's diagram MCP tools, and \`compose_diagram\` runs the model's code in an
   \`isolated-vm\` isolate. Request data reaches the model fenced as untrusted input.
   \`askText\` gives other callers, such as \`bpmnkit ask\`, the same lockdown.
+- **Local clusters only for workers.** The built-in \`io.bpmnkit:*\` workers and the file-watch
+  trigger run commands and use files on your machine for processes deployed to the active
+  profile's cluster. They serve only a cluster with a loopback base URL. Set
+  \`BPMNKIT_WORKERS_REMOTE=true\` to serve a cluster on another machine: everyone who can deploy
+  there can then do the same. \`BPMNKIT_WORKERS=false\` and \`BPMNKIT_TRIGGERS=false\` turn them off.
 
 Programs that send no \`Origin\` header — the CLI, the MCP server, \`curl\` — are served as
 before.

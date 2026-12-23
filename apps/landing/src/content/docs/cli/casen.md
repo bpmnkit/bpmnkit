@@ -486,6 +486,11 @@ your browser can send requests to `localhost`, so the proxy checks every request
   `compose_diagram` runs the model's code in an isolated V8 isolate. The connector tools also
   read the bundled connector catalog and API index, and nothing else. Chat text, diagrams,
   incident details and variable values reach the model fenced as untrusted data.
+- **Built-in workers.** The `io.bpmnkit:*` workers and the file-watch trigger run commands and
+  use files on your machine for processes deployed to the active profile's cluster. They serve
+  only a cluster with a loopback base URL, such as local Reebe. To serve a cluster on another
+  machine, set `BPMNKIT_WORKERS_REMOTE=true`: everyone who can deploy there can then run
+  commands on yours. `BPMNKIT_WORKERS=false` and `BPMNKIT_TRIGGERS=false` turn them off.
 
 | CLI | Flags the proxy passes |
 |---|---|

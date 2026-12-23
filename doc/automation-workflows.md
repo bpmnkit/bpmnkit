@@ -76,7 +76,7 @@ actually execute shell commands, call an LLM, and read/write files.
   - Reads active profile from CLI config (same as proxy)
   - Graceful start/stop; logs each job start + result
   - `startWorkerDaemon()` called from `index.ts` on server startup
-  - `BPMNKIT_WORKERS=false` env var to opt out
+  - `BPMNKIT_WORKERS=false` env var to opt out; clusters on another machine need `BPMNKIT_WORKERS_REMOTE=true`
   - Worker status exposed on `GET /status`
 
 - [x] `apps/proxy/src/workers/cli.ts` — Shell command worker (`io.bpmnkit:cli:1`)
@@ -109,7 +109,7 @@ actually execute shell commands, call an LLM, and read/write files.
 - [x] Wire daemon into `apps/proxy/src/index.ts`
   - Starts daemon after server is ready
   - Worker status in `GET /status` response: `{ workers: { active, jobTypes, pollCount, lastError } }`
-  - `BPMNKIT_WORKERS=false` env var to opt out
+  - `BPMNKIT_WORKERS=false` env var to opt out; clusters on another machine need `BPMNKIT_WORKERS_REMOTE=true`
 
 - [x] `apps/proxy/src/worker-templates.ts` — Element template definitions (JSON)
   - One template per job type (CLI, LLM, FS×4, JS), following Camunda element template schema

@@ -49,7 +49,8 @@ proxy. The things most worth reporting are therefore:
   no built-in tools — no shell, file or web access — and none of the developer's own MCP
   servers or settings; a `/chat` run may call only the proxy's own diagram-editing MCP tools,
   which run model-written code in an `isolated-vm` isolate. Request data reaches the model
-  fenced and marked as untrusted. Anything that gets a web page, or a machine on the network,
+  fenced and marked as untrusted. The built-in job workers
+  and file triggers serve only a cluster on this machine unless `BPMNKIT_WORKERS_REMOTE=true`. Anything that gets a web page, or a machine on the network,
   past those checks — to read the credentials, reach a configured cluster, touch a file outside
   a workspace root, or execute code through the sandbox or an AI CLI, including by prompt
   injection through chat text, a BPMN file or a process variable — is in scope. Running it with `--host`,

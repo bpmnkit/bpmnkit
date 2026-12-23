@@ -2,10 +2,12 @@
  * Worker daemon — polls a local reebe instance for BPMN service task jobs and
  * dispatches them to built-in handlers (CLI, LLM, FS, JS).
  *
- * Activated on proxy startup; respects BPMNKIT_WORKERS=false to opt out.
+ * Activated on proxy startup; respects BPMNKIT_WORKERS=false to opt out. Serves a cluster
+ * on another machine only with BPMNKIT_WORKERS_REMOTE=true.
  */
-import { clusterApiUrl, getActiveProfile, getAuthHeader } from "@bpmnkit/profiles"
+import { clusterApiUrl, getAuthHeader } from "@bpmnkit/profiles"
 import { onJobComplete, onJobFail, onJobStart } from "./routes/run-history.js"
+import { getServedCluster } from "./worker-cluster.js"
 import * as cliWorker from "./workers/cli.js"
 import * as emailWorker from "./workers/email.js"
 import * as fsWorker from "./workers/fs.js"
@@ -231,12 +233,9 @@ export function startWorkerDaemon(): void {
 		if (running) return // don't overlap
 		running = true
 		try {
-			const profile = getActiveProfile()
-			if (!profile?.config.baseUrl) return
-
-			// Skip non-reebe profiles (wasm, modeler-only)
-			const baseUrl = profile.config.baseUrl.replace(/\/$/, "")
-			if (!baseUrl.startsWith("http")) return
+			const cluster = getServedCluster()
+			if (!cluster) return
+			const { profile, baseUrl } = cluster
 
 			let authHeader = ""
 			try {

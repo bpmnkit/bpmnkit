@@ -2216,6 +2216,7 @@ proxy's built-in worker daemon picks up jobs automatically.
 - `GET /worker-templates` — serves element template JSON for all built-in workers
 - `GET /status` — now includes `workers` object with active state, job types, poll count
 - Set `BPMNKIT_WORKERS=false` to disable the daemon
+- The workers and the file-watch trigger serve the active profile's cluster only when it is on this machine (a loopback base URL). Set `BPMNKIT_WORKERS_REMOTE=true` to serve a cluster on another machine: everyone who can deploy there can then run commands and read files on yours
 
 ## Connector Secrets (2026-04-02) — `packages/engine`, `apps/proxy`, `apps/studio`
 
