@@ -63,6 +63,7 @@ async fn setup_with(auth: AuthConfig) -> Option<Setup> {
         pool.clone(),
         None,
         auth,
+        reebe_api::AccessPolicy::new("127.0.0.1", &[], &[]),
     )
     .await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -455,4 +456,42 @@ async fn basic_auth_refuses_disabled_users_and_names_no_reason() {
         details.push(response.text().await.unwrap());
     }
     assert!(details.iter().all(|d| d == &details[0]), "{details:?}");
+}
+
+#[tokio::test]
+async fn browsers_are_served_for_known_origins_only() {
+    let Some(s) = setup().await else { return };
+    let url = format!("{}/v2/topology", s.base);
+    let preflight = |origin: &'static str| {
+        s.client
+            .request(reqwest::Method::OPTIONS, &url)
+            .header("origin", origin)
+            .header("access-control-request-method", "POST")
+            .header("access-control-request-headers", "authorization")
+            .send()
+    };
+    let local = preflight("http://localhost:5173").await.unwrap();
+    assert!(local.status().is_success());
+    let headers = local.headers();
+    assert_eq!(
+        headers["access-control-allow-origin"],
+        "http://localhost:5173"
+    );
+    assert_eq!(headers["access-control-allow-headers"], "authorization");
+
+    let other = preflight("https://other.example").await.unwrap();
+    assert_eq!(other.status(), 403);
+    assert!(!other.headers().contains_key("access-control-allow-origin"));
+
+    let get =
+        |name: &'static str, value: &'static str| s.client.get(&url).header(name, value).send();
+    assert_eq!(
+        get("origin", "https://other.example")
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(get("host", "other.example").await.unwrap().status(), 403);
+    assert_eq!(get("accept", "*/*").await.unwrap().status(), 200);
 }

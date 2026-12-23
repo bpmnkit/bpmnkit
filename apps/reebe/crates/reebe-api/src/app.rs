@@ -1,3 +1,4 @@
+use crate::access::{self, AccessPolicy};
 use crate::auth::{auth_middleware, AuthConfig, AuthState};
 use crate::handlers;
 use axum::routing::{delete, get, patch, post};
@@ -8,7 +9,6 @@ use reebe_engine::EngineHandle;
 use std::sync::Arc;
 use std::time::Duration;
 use tower::ServiceBuilder;
-use tower_http::cors::CorsLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
@@ -72,6 +72,7 @@ pub async fn create_app(
     pool: DbPool,
     replica_pool: Option<DbPool>,
     auth_config: AuthConfig,
+    access: AccessPolicy,
 ) -> Router {
     let auth_state = Arc::new(AuthState::new(auth_config, pool.clone()).await);
     create_app_with_auth(
@@ -81,6 +82,7 @@ pub async fn create_app(
         pool,
         replica_pool,
         auth_state,
+        access,
     )
 }
 
@@ -92,7 +94,9 @@ pub fn create_app_with_auth(
     pool: DbPool,
     replica_pool: Option<DbPool>,
     auth_state: Arc<AuthState>,
+    access: AccessPolicy,
 ) -> Router {
+    let access = Arc::new(access);
     let metrics_handle = PrometheusBuilder::new()
         .install_recorder()
         .ok()
@@ -492,7 +496,11 @@ pub fn create_app_with_auth(
         .layer(
             ServiceBuilder::new()
                 .layer(TraceLayer::new_for_http())
-                .layer(CorsLayer::permissive())
+                .layer(axum::middleware::from_fn_with_state(
+                    access.clone(),
+                    access::guard,
+                ))
+                .layer(access::cors(access))
                 .layer(TimeoutLayer::new(Duration::from_secs(60))),
         )
         .with_state(state)

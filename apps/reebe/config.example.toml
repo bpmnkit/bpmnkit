@@ -1,9 +1,15 @@
 # Reebe Workflow Engine Configuration
 
 [server]
+# Address to listen on. The default serves this machine only; "0.0.0.0" also lets other
+# machines in, and authentication is off by default.
+host = "127.0.0.1"
 # Port for the REST API (Camunda 8 compatible at /v2/*)
-host = "0.0.0.0"
 port = 8080
+# Browser origins allowed besides bpmnkit.com, Studio and local ones ("*" for every website)
+# allowed_origins = ["https://intranet.example"]
+# Host names answered besides localhost
+# allowed_hosts = ["devbox.lan"]
 
 [database]
 # PostgreSQL connection URL

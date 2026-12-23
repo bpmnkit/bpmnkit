@@ -12,6 +12,7 @@ mod config;
 
 use clap::Parser;
 use config::Config;
+use reebe_api::{access::is_loopback_host, AccessPolicy};
 use std::sync::Arc;
 use tokio::signal;
 use tracing::info;
@@ -26,6 +27,16 @@ struct Cli {
     /// Port of the Zeebe gRPC gateway. Must differ from `--port`.
     #[arg(long, env = "REEBE_GRPC_PORT", default_value = "26500")]
     grpc_port: u16,
+    /// Address to listen on [default: 127.0.0.1, this machine only].
+    #[arg(long, env = "REEBE_HOST")]
+    host: Option<String>,
+    /// Browser origins that may use the REST API besides first-party and local ones,
+    /// comma-separated; `*` allows every website.
+    #[arg(long, env = "REEBE_ALLOWED_ORIGINS", value_delimiter = ',')]
+    allowed_origins: Option<Vec<String>>,
+    /// Extra `Host` names the REST API answers to, comma-separated.
+    #[arg(long, env = "REEBE_ALLOWED_HOSTS", value_delimiter = ',')]
+    allowed_hosts: Option<Vec<String>>,
     #[arg(long, env = "REEBE_DATABASE_URL")]
     database_url: Option<String>,
     /// Use a built-in SQLite database stored in the OS app-data directory.
@@ -60,6 +71,21 @@ async fn main() -> anyhow::Result<()> {
 
     // Override with CLI/env
     cfg.server.port = cli.port;
+    if let Some(host) = cli.host {
+        cfg.server.host = host;
+    }
+    if let Some(origins) = cli.allowed_origins {
+        cfg.server.allowed_origins = origins;
+    }
+    if let Some(hosts) = cli.allowed_hosts {
+        cfg.server.allowed_hosts = hosts;
+    }
+    if !is_loopback_host(&cfg.server.host) && !cfg.auth.enabled {
+        tracing::warn!(
+            host = %cfg.server.host,
+            "Listening beyond this machine without authentication: whoever can reach the port controls the engine"
+        );
+    }
     if cli.grpc_port == cli.port {
         anyhow::bail!(
             "REST and gRPC cannot share port {}: pass a different --port or --grpc-port",
@@ -145,6 +171,12 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    let access = AccessPolicy::new(
+        &cfg.server.host,
+        &cfg.server.allowed_origins,
+        &cfg.server.allowed_hosts,
+    );
+
     // REST and gRPC ask for the same credentials.
     let auth = Arc::new(reebe_api::AuthState::new(cfg.auth, pool.clone()).await);
 
@@ -156,6 +188,7 @@ async fn main() -> anyhow::Result<()> {
         pool.clone(),
         replica_pool,
         auth.clone(),
+        access,
     );
 
     // Start the gRPC gateway (26500, the Zeebe standard, unless --grpc-port says otherwise)
@@ -164,12 +197,8 @@ async fn main() -> anyhow::Result<()> {
         pool,
         partition_count,
     };
-    let grpc_host = cfg.server.host.clone();
-    let grpc_port = cli.grpc_port;
+    let grpc_addr = socket_addr(&cfg.server.host, cli.grpc_port).await?;
     tokio::spawn(async move {
-        let grpc_addr: std::net::SocketAddr = format!("{}:{}", grpc_host, grpc_port)
-            .parse()
-            .expect("invalid gRPC address");
         info!(addr = %grpc_addr, "gRPC gateway listening");
         if let Err(e) = reebe_grpc::serve(grpc_state, auth, grpc_addr).await {
             tracing::error!("gRPC server error: {}", e);
@@ -177,8 +206,8 @@ async fn main() -> anyhow::Result<()> {
     });
 
     // Start HTTP server
-    let addr = format!("{}:{}", cfg.server.host, cfg.server.port);
-    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    let addr = socket_addr(&cfg.server.host, cfg.server.port).await?;
+    let listener = tokio::net::TcpListener::bind(addr).await?;
     info!(addr = %addr, "Listening");
 
     axum::serve(listener, app)
@@ -187,6 +216,16 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("HTTP server stopped, shutdown complete");
 
     Ok(())
+}
+
+/// The address for a host name or an IP address, with or without the brackets of IPv6.
+async fn socket_addr(host: &str, port: u16) -> anyhow::Result<std::net::SocketAddr> {
+    let name = host.trim_start_matches('[').trim_end_matches(']');
+    tokio::net::lookup_host((name, port))
+        .await
+        .map_err(|e| anyhow::anyhow!("Cannot listen on \"{host}\": {e}"))?
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("Cannot listen on \"{host}\": no address found"))
 }
 
 async fn shutdown_signal() {
@@ -258,7 +297,8 @@ mod tests {
     fn a_config_file_that_does_not_parse_is_an_error_without_its_values() {
         let example = include_str!("../../../config.example.toml");
         assert!(!load("example", example).unwrap().auth.enabled);
-        assert!(load_config("/nonexistent/reebe.toml").is_ok());
+        let defaults = load_config("/nonexistent/reebe.toml").unwrap();
+        assert_eq!(defaults.server.host, "127.0.0.1");
 
         let auth = format!("{example}\n[auth]\nenabled = true\nmethod = \"basic\"\n");
         assert!(load("auth", &auth).unwrap().auth.enabled);

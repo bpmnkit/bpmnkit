@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-23 — reebe: local by default
+
+- reebe-server listens on `127.0.0.1` instead of `0.0.0.0` and serves browser pages from first-party and loopback origins only (behaviour change). `--host`/`REEBE_HOST`, `--allowed-origins`/`REEBE_ALLOWED_ORIGINS` and `--allowed-hosts`/`REEBE_ALLOWED_HOSTS`, or the `[server]` keys, open it up; it warns when it listens beyond the machine without authentication. The Docker image and the Fly example set `REEBE_HOST=0.0.0.0`; the Compose files publish ports on `127.0.0.1`.
+
 ## 2026-12-23 — hardening: Rust crates, reebe, proxy-rs, desktop
 
 - crates: XML nests at most 128 levels, FEEL 256 (1,000 chained operators, 64 MiB strings, `for`/`some`/`every` steps counted as in TS), DMN requirement chains 256; unterminated FEEL literals no longer panic; process text, layout, lint and distinct values take near-linear time; sub-processes with a repeated id are laid out.

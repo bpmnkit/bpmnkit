@@ -13,15 +13,26 @@ pub struct Config {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ServerConfig {
+    /// The address to listen on. Anything but a loopback address lets other machines in.
     pub host: String,
     pub port: u16,
+    /// Browser origins that may use the REST API, besides bpmnkit.com, Studio, the desktop
+    /// app and loopback ones. `*` allows every website.
+    #[serde(default)]
+    pub allowed_origins: Vec<String>,
+    /// `Host` names the REST API answers to, besides loopback ones. Only when this is set
+    /// are the names checked on a server that does not listen on a loopback address.
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
-            host: "0.0.0.0".to_string(),
+            host: "127.0.0.1".to_string(),
             port: 8080,
+            allowed_origins: Vec::new(),
+            allowed_hosts: Vec::new(),
         }
     }
 }

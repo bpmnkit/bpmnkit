@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: reebe
       POSTGRES_PASSWORD: reebe
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -23,11 +23,12 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      REEBE_HOST: "0.0.0.0"
       REEBE_DATABASE__URL: postgres://reebe:reebe@postgres:5432/reebe
       REEBE_SERVER__PORT: "8080"
       RUST_LOG: "reebe=info"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     restart: unless-stopped
 
 volumes:

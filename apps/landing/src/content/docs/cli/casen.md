@@ -426,6 +426,10 @@ bpmnkit reebe start --database-url postgres://user:pass@localhost/reebe
 | `--database-url` | embedded SQLite | PostgreSQL connection URL |
 | `--config` | `config.toml` | Path to the engine config file |
 
+The server listens on `127.0.0.1` and answers browser pages only from bpmnkit.com, Studio, the
+desktop app and `localhost`. Set `REEBE_HOST=0.0.0.0` to let other machines in (authentication is off
+by default), `REEBE_ALLOWED_ORIGINS` for more browser origins and `REEBE_ALLOWED_HOSTS` for more host names.
+
 `bpmnkit reebe` on its own is shorthand for `bpmnkit reebe start`. The command runs the
 `reebe-server` binary. If it is not on your `PATH`, build the embedded (SQLite) server with
 `cargo install --path apps/reebe/crates/reebe-server --no-default-features --features embedded`,
