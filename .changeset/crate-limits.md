@@ -1,5 +1,5 @@
 ---
-"@bpmnkit/astro-shared": minor
+"@bpmnkit/astro-shared": patch
 "@crates/bpmnkit-ascii": minor
 "@crates/bpmnkit-bpmn": minor
 "@crates/bpmnkit-cli": minor
