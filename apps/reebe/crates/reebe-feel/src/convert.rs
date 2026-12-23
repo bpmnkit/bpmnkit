@@ -146,5 +146,5 @@ fn date_time(dt: &bk::DateTime) -> Option<chrono::DateTime<Utc>> {
             .map(|t| t.with_timezone(&Utc));
     }
     let offset = chrono::Duration::seconds(dt.time.offset.unwrap_or(0).into());
-    Some(Utc.from_utc_datetime(&(local - offset)))
+    Some(Utc.from_utc_datetime(&local.checked_sub_signed(offset)?))
 }

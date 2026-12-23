@@ -209,12 +209,85 @@ impl Scope {
         let id = b.id.as_str();
         let x = Ext::new(b);
         let element = match fe {
+            K::SubProcess(s) => {
+                let (mut sp, _) = sub_process(b, &s.contents, refs, unsupported, &x);
+                sp.triggered_by_event = s.triggered_by_event.unwrap_or(false);
+                sp.cancel_remaining_instances = b
+                    .unknown_attributes
+                    .iter()
+                    .find(|(k, _)| k.rsplit(':').next() == Some("cancelRemainingInstances"))
+                    .is_none_or(|(_, v)| v != "false");
+                sp.multi_instance = multi_instance(s.loop_characteristics.as_ref());
+                FlowElement::SubProcess(sp)
+            }
+            K::AdHocSubProcess(s) => {
+                let (mut sp, mut child_details) =
+                    sub_process(b, &s.contents, refs, unsupported, &x);
+                sp.ad_hoc = true;
+                sp.cancel_remaining_instances = s.cancel_remaining_instances.unwrap_or(true);
+                sp.multi_instance = multi_instance(s.loop_characteristics.as_ref());
+                sp.task_definition = x.task_definition();
+                if let Some(ad_hoc) = &x.zeebe.ad_hoc {
+                    let keep = |v: &Option<String>| v.clone().filter(|v| !v.trim().is_empty());
+                    sp.active_elements_collection = keep(&ad_hoc.active_elements_collection);
+                    sp.output_collection = keep(&ad_hoc.output_collection);
+                    sp.output_element = keep(&ad_hoc.output_element);
+                }
+                sp.completion_condition = s
+                    .completion_condition
+                    .as_ref()
+                    .map(|c| c.text.trim().to_owned())
+                    .filter(|c| !c.is_empty());
+                // Only an ad-hoc sub-process hands its children's documentation and
+                // properties on, for its tool-style activation.
+                for child in &sp.element_order {
+                    if let Some(d) = child_details.remove(child) {
+                        sp.element_details.insert(child.clone(), d);
+                    }
+                }
+                FlowElement::SubProcess(sp)
+            }
+            // Neither is a scope of its own here: the old parser did not know these tags and
+            // read their content as part of the enclosing scope.
+            K::Transaction(t) => {
+                self.fill(&t.contents, refs, unsupported);
+                return;
+            }
+            K::EventSubProcess(s) => {
+                self.fill(&s.contents, refs, unsupported);
+                return;
+            }
+            _ => match self.leaf(fe, &x, refs, unsupported) {
+                Some(element) => element,
+                None => return,
+            },
+        };
+        if let Some(d) = details(b, &x) {
+            self.details.insert(id.to_owned(), d);
+        }
+        self.insert(id, element);
+    }
+
+    /// An element that is not a scope; `None` when it is not executed. Apart from `add`,
+    /// which recurses into sub-processes, to keep what all these arms need off the stack.
+    #[inline(never)]
+    fn leaf(
+        &mut self,
+        fe: &kit::BpmnFlowElement,
+        x: &Ext,
+        refs: &Refs,
+        unsupported: &mut Vec<UnsupportedElement>,
+    ) -> Option<FlowElement> {
+        use kit::BpmnFlowElement as K;
+        let b = fe.base();
+        let id = b.id.as_str();
+        Some(match fe {
             K::StartEvent(e) => {
                 let mut ev = StartEvent::new(id);
                 ev.name = b.name.clone();
                 ev.interrupting = e.is_interrupting.unwrap_or(true);
                 ev.outgoing = b.outgoing.clone();
-                ev.event_definition = event_definition(&e.event_definitions, &x, refs, true);
+                ev.event_definition = event_definition(&e.event_definitions, x, refs, true);
                 ev.input_mappings = x.inputs();
                 ev.output_mappings = x.outputs();
                 ev.execution_listeners = x.execution_listeners();
@@ -225,7 +298,7 @@ impl Scope {
                 let mut ev = EndEvent::new(id);
                 ev.name = b.name.clone();
                 ev.incoming = b.incoming.clone();
-                ev.event_definition = event_definition(&e.event_definitions, &x, refs, false);
+                ev.event_definition = event_definition(&e.event_definitions, x, refs, false);
                 ev.execution_listeners = x.execution_listeners();
                 self.end_events.push(id.to_owned());
                 FlowElement::EndEvent(ev)
@@ -235,7 +308,7 @@ impl Scope {
                 ev.name = b.name.clone();
                 ev.incoming = b.incoming.clone();
                 ev.outgoing = b.outgoing.clone();
-                ev.event_definition = event_definition(&e.event_definitions, &x, refs, true);
+                ev.event_definition = event_definition(&e.event_definitions, x, refs, true);
                 ev.input_mappings = x.inputs();
                 ev.output_mappings = x.outputs();
                 FlowElement::IntermediateCatchEvent(ev)
@@ -245,7 +318,7 @@ impl Scope {
                 ev.name = b.name.clone();
                 ev.incoming = b.incoming.clone();
                 ev.outgoing = b.outgoing.clone();
-                ev.event_definition = event_definition(&e.event_definitions, &x, refs, false);
+                ev.event_definition = event_definition(&e.event_definitions, x, refs, false);
                 FlowElement::IntermediateThrowEvent(ev)
             }
             K::BoundaryEvent(e) => {
@@ -253,7 +326,7 @@ impl Scope {
                 ev.name = b.name.clone();
                 ev.outgoing = b.outgoing.clone();
                 ev.cancel_activity = e.cancel_activity.unwrap_or(true);
-                ev.event_definition = event_definition(&e.event_definitions, &x, refs, true);
+                ev.event_definition = event_definition(&e.event_definitions, x, refs, true);
                 ev.output_mappings = x.outputs();
                 FlowElement::BoundaryEvent(ev)
             }
@@ -395,61 +468,13 @@ impl Scope {
                 t.is_for_compensation = compensation(b);
                 FlowElement::CallActivity(t)
             }
-            K::SubProcess(s) => {
-                let (mut sp, _) = sub_process(b, &s.contents, refs, unsupported, &x);
-                sp.triggered_by_event = s.triggered_by_event.unwrap_or(false);
-                sp.cancel_remaining_instances = b
-                    .unknown_attributes
-                    .iter()
-                    .find(|(k, _)| k.rsplit(':').next() == Some("cancelRemainingInstances"))
-                    .is_none_or(|(_, v)| v != "false");
-                sp.multi_instance = multi_instance(s.loop_characteristics.as_ref());
-                FlowElement::SubProcess(sp)
-            }
-            K::AdHocSubProcess(s) => {
-                let (mut sp, mut child_details) =
-                    sub_process(b, &s.contents, refs, unsupported, &x);
-                sp.ad_hoc = true;
-                sp.cancel_remaining_instances = s.cancel_remaining_instances.unwrap_or(true);
-                sp.multi_instance = multi_instance(s.loop_characteristics.as_ref());
-                sp.task_definition = x.task_definition();
-                if let Some(ad_hoc) = &x.zeebe.ad_hoc {
-                    let keep = |v: &Option<String>| v.clone().filter(|v| !v.trim().is_empty());
-                    sp.active_elements_collection = keep(&ad_hoc.active_elements_collection);
-                    sp.output_collection = keep(&ad_hoc.output_collection);
-                    sp.output_element = keep(&ad_hoc.output_element);
-                }
-                sp.completion_condition = s
-                    .completion_condition
-                    .as_ref()
-                    .map(|c| c.text.trim().to_owned())
-                    .filter(|c| !c.is_empty());
-                // Only an ad-hoc sub-process hands its children's documentation and
-                // properties on, for its tool-style activation.
-                for child in &sp.element_order {
-                    if let Some(d) = child_details.remove(child) {
-                        sp.element_details.insert(child.clone(), d);
-                    }
-                }
-                FlowElement::SubProcess(sp)
-            }
             // Zeebe does not execute a complex gateway; recording it lets deployment reject it.
             K::ComplexGateway(_) => {
                 unsupported.push(UnsupportedElement {
                     id: id.to_owned(),
                     element_type: "complexGateway".into(),
                 });
-                return;
-            }
-            // Neither is a scope of its own here: the old parser did not know these tags and
-            // read their content as part of the enclosing scope.
-            K::Transaction(t) => {
-                self.fill(&t.contents, refs, unsupported);
-                return;
-            }
-            K::EventSubProcess(s) => {
-                self.fill(&s.contents, refs, unsupported);
-                return;
+                return None;
             }
             K::ExclusiveGateway(g) | K::InclusiveGateway(g) => {
                 let mut gw = gateway(b);
@@ -462,12 +487,12 @@ impl Scope {
             }
             K::ParallelGateway(_) => FlowElement::ParallelGateway(gateway(b)),
             K::EventBasedGateway(_) => FlowElement::EventBasedGateway(gateway(b)),
-            K::DataObject(_) | K::DataObjectReference(_) | K::DataStoreReference(_) => return,
-        };
-        if let Some(d) = details(b, &x) {
-            self.details.insert(id.to_owned(), d);
-        }
-        self.insert(id, element);
+            K::DataObject(_) | K::DataObjectReference(_) | K::DataStoreReference(_) => return None,
+            K::SubProcess(_)
+            | K::AdHocSubProcess(_)
+            | K::Transaction(_)
+            | K::EventSubProcess(_) => return None,
+        })
     }
 
     /// Mark the default flow of every exclusive and inclusive gateway in the scope, and in

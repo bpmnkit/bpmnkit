@@ -346,3 +346,14 @@ fn child_scope_overrides_parent_in_expressions() {
     child.set("x", FeelValue::Integer(2));
     assert_eq!(evaluate("x + y", &child), Ok(FeelValue::Integer(12)));
 }
+
+#[test]
+fn an_instant_no_date_can_hold_is_null() {
+    for expression in [
+        r#"=date and time(date(-262143,1,1),time(0,0,0,duration("PT14H")))"#,
+        r#"=date and time(date(262142,12,31),time("23:59:59-14:00"))"#,
+    ] {
+        let value = reebe_feel::parse_and_evaluate(expression, &reebe_feel::FeelContext::new());
+        assert_eq!(value, Ok(reebe_feel::FeelValue::Null), "{expression}");
+    }
+}

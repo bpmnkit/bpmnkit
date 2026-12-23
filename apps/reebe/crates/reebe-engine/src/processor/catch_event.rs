@@ -20,6 +20,7 @@ use super::cron::Cron;
 use super::scope;
 use super::throw_event::{terminate_children, terminate_subtree};
 use super::{CommandToWrite, EventToWrite, Writers};
+use crate::clock::after_millis;
 use crate::engine::EngineState;
 use crate::error::{EngineError, EngineResult};
 use crate::key_gen::KeyGenerator;
@@ -86,7 +87,8 @@ pub(crate) struct Schedule {
 
 /// How a timer cycle repeats.
 pub(crate) enum Cycle {
-    Interval(chrono::Duration),
+    /// In milliseconds.
+    Interval(i64),
     Cron(Cron),
 }
 
@@ -97,7 +99,7 @@ impl Cycle {
         from: chrono::DateTime<chrono::Utc>,
     ) -> Option<chrono::DateTime<chrono::Utc>> {
         match self {
-            Cycle::Interval(interval) => Some(from + *interval),
+            Cycle::Interval(ms) => Some(after_millis(from, *ms)),
             Cycle::Cron(cron) => cron.next_after(from),
         }
     }
@@ -118,9 +120,7 @@ pub(crate) fn timer_schedule(
         cycle: None,
     };
     let text = match reebe_feel::parse_and_evaluate(def.expression.trim(), ctx) {
-        Ok(reebe_feel::FeelValue::Duration(ms)) => {
-            return once(now + chrono::Duration::milliseconds(ms))
-        }
+        Ok(reebe_feel::FeelValue::Duration(ms)) => return once(after_millis(now, ms)),
         Ok(reebe_feel::FeelValue::YearsMonthsDuration(months)) => {
             // Calendar arithmetic: a month has no fixed length.
             let due = u32::try_from(months)
@@ -169,7 +169,7 @@ pub(crate) fn timer_schedule(
         };
         return match parse_duration(period, ctx) {
             Some(interval) => Schedule {
-                due: start.unwrap_or(now + interval),
+                due: start.unwrap_or(after_millis(now, interval)),
                 repetitions,
                 cycle: Some(Cycle::Interval(interval)),
             },
@@ -184,7 +184,7 @@ pub(crate) fn timer_schedule(
         return once(dt);
     }
     match parse_duration(text, ctx) {
-        Some(d) => once(now + d),
+        Some(ms) => once(after_millis(now, ms)),
         None => {
             tracing::warn!(expression = %text, "Could not parse timer expression; firing now");
             once(now)
@@ -198,9 +198,10 @@ fn parse_date_time(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
         .map(|d| d.with_timezone(&chrono::Utc))
 }
 
-fn parse_duration(text: &str, ctx: &reebe_feel::FeelContext) -> Option<chrono::Duration> {
+/// An ISO 8601 days-and-time duration in milliseconds.
+fn parse_duration(text: &str, ctx: &reebe_feel::FeelContext) -> Option<i64> {
     match reebe_feel::evaluate(&format!("duration(\"{}\")", text.trim()), ctx) {
-        Ok(reebe_feel::FeelValue::Duration(ms)) => Some(chrono::Duration::milliseconds(ms)),
+        Ok(reebe_feel::FeelValue::Duration(ms)) => Some(ms),
         _ => None,
     }
 }

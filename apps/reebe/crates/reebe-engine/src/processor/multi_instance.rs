@@ -263,6 +263,7 @@ pub(crate) async fn inner_completing(
 ) -> EngineResult<Result<bool, String>> {
     let pi = inner.process_instance_key;
     let loop_counter = loop_counter(state, inner).await;
+    let items = item_count(state, body).await?;
 
     if let Some(collection) = &mi.output_collection {
         let ctx = scope::feel_context(state, pi, inner.key).await;
@@ -278,11 +279,18 @@ pub(crate) async fn inner_completing(
             .find(|v| &v.name == collection)
             .and_then(|v| v.value.as_array().cloned())
             .unwrap_or_default();
-        let index = (loop_counter - 1) as usize;
-        if outputs.len() <= index {
-            outputs.resize(index + 1, serde_json::Value::Null);
+        // `loopCounter` is a variable the job can overwrite: a value outside the input
+        // collection has no place in the output collection.
+        let index = loop_counter
+            .checked_sub(1)
+            .filter(|i| (0..items).contains(i))
+            .and_then(|i| usize::try_from(i).ok());
+        if let Some(index) = index {
+            if outputs.len() <= index {
+                outputs.resize(index + 1, serde_json::Value::Null);
+            }
+            outputs[index] = value;
         }
-        outputs[index] = value;
         scope::set_local(
             state,
             pi,
@@ -301,7 +309,6 @@ pub(crate) async fn inner_completing(
     else {
         return Ok(Ok(false));
     };
-    let items = item_count(state, body).await?;
     let siblings = siblings(state, body).await?;
     let completed = siblings
         .iter()

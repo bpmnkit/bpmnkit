@@ -58,6 +58,7 @@ pub async fn setup_db(max_connections: u32) -> Option<DbPool> {
 }
 
 /// Start the engine and its scheduler (timers, job timeouts) as the server does.
+#[allow(dead_code)] // The resilience suite keeps the running engine to stop it.
 pub fn start_engine(pool: DbPool) -> EngineHandle {
     start_engine_with_clock(pool, Arc::new(RealClock)).handle
 }

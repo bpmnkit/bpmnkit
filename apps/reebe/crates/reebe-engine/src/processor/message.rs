@@ -1,5 +1,6 @@
 use super::catch_event::{trigger, CatchRef, Triggered};
 use super::{CommandToWrite, EventToWrite, RecordProcessor, Writers};
+use crate::clock::after_millis;
 use crate::engine::EngineState;
 use crate::error::{EngineError, EngineResult};
 use crate::key_gen::KeyGenerator;
@@ -52,7 +53,7 @@ impl MessageProcessor {
             .get("variables")
             .cloned()
             .unwrap_or_else(|| serde_json::Value::Object(Default::default()));
-        let expires_at = state.clock.now() + chrono::Duration::milliseconds(ttl_ms);
+        let expires_at = after_millis(state.clock.now(), ttl_ms);
 
         let msg = Message {
             key: msg_key,

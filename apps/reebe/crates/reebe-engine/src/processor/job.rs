@@ -1,5 +1,6 @@
 use super::throw_event::{element_was_terminated, throw_event, Thrown};
 use super::{CommandToWrite, EventToWrite, RecordProcessor, Writers};
+use crate::clock::after_millis;
 use crate::engine::EngineState;
 use crate::error::{EngineError, EngineResult};
 use crate::key_gen::KeyGenerator;
@@ -244,7 +245,11 @@ impl JobProcessor {
 
         let retries = payload["retries"].as_i64().unwrap_or(0) as i32;
         let error_message = payload["errorMessage"].as_str().map(|s| s.to_string());
-        let retry_back_off_ms = payload["retryBackOff"].as_i64();
+        // The backend adds this to the current time, which no date may be able to hold.
+        let now = state.clock.now();
+        let retry_back_off_ms = payload["retryBackOff"]
+            .as_i64()
+            .map(|ms| (after_millis(now, ms) - now).num_milliseconds());
 
         let job = state.backend.get_job_by_key(job_key).await?;
         state
@@ -462,7 +467,7 @@ impl JobProcessor {
             .ok_or_else(|| EngineError::InvalidState("Missing jobKey".to_string()))?;
         let timeout_ms = payload["timeout"].as_i64().unwrap_or(30_000);
 
-        let deadline = state.clock.now() + chrono::Duration::milliseconds(timeout_ms);
+        let deadline = after_millis(state.clock.now(), timeout_ms);
 
         state.backend.update_job_deadline(job_key, deadline).await?;
 

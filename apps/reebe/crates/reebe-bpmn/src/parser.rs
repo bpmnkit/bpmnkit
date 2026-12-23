@@ -76,7 +76,7 @@ fn definitions_name_range(xml: &str) -> Option<std::ops::Range<usize>> {
         let rest = &xml[start + 1..];
         if rest.starts_with('?') || rest.starts_with('!') {
             // Declarations, comments and doctypes hold no root; `>` ends all that matter here.
-            at = start + xml[start..].find('>').map_or(xml.len(), |e| e + 1);
+            at = start + xml[start..].find('>')? + 1;
             continue;
         }
         let len = rest.find(|c: char| c.is_whitespace() || c == '>' || c == '/')?;
@@ -122,6 +122,29 @@ mod tests {
     <bpmn:sequenceFlow id="Flow_2" sourceRef="ServiceTask_1" targetRef="EndEvent_1"/>
   </bpmn:process>
 </bpmn:definitions>"#;
+
+    #[test]
+    fn sub_processes_nest_as_deep_as_the_parser_allows() {
+        let nested = |n: usize| {
+            let open: String = (0..n)
+                .map(|i| format!(r#"<subProcess id="s{i}">"#))
+                .collect();
+            let close = "</subProcess>".repeat(n);
+            format!(
+                r#"<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d" targetNamespace="t"><process id="p">{open}{close}</process></definitions>"#
+            )
+        };
+        let processes = parse_bpmn(&nested(120)).unwrap();
+        crate::validate_bpmn(&processes[0]);
+        assert!(processes[0].get_element_recursive("s119").is_some());
+    }
+
+    #[test]
+    fn an_unclosed_declaration_is_an_error() {
+        for xml in ["<?", " <?", " <!", "text <!--", "\u{e9}<?xml"] {
+            assert!(parse_bpmn(xml).is_err(), "{xml:?}");
+        }
+    }
 
     #[test]
     fn test_parse_simple_process() {

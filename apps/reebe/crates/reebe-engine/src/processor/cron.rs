@@ -54,7 +54,9 @@ impl Cron {
     /// The first time matching the expression strictly after `after`.
     pub(crate) fn next_after(&self, after: DateTime<Utc>) -> Option<DateTime<Utc>> {
         let has = |set: u64, v: u32| set & (1 << v) != 0;
-        let mut t = after.with_nanosecond(0)? + Duration::seconds(1);
+        let mut t = after
+            .with_nanosecond(0)?
+            .checked_add_signed(Duration::seconds(1))?;
         // Bounded, so that an expression that never matches (`0 0 0 31 2 *`) ends.
         for _ in 0..100_000 {
             if !has(self.months, t.month()) {
@@ -69,11 +71,14 @@ impl Cron {
             {
                 t = midnight(t.date_naive().succ_opt()?);
             } else if !has(self.hours, t.hour()) {
-                t = t.with_minute(0)?.with_second(0)? + Duration::hours(1);
+                t = t
+                    .with_minute(0)?
+                    .with_second(0)?
+                    .checked_add_signed(Duration::hours(1))?;
             } else if !has(self.minutes, t.minute()) {
-                t = t.with_second(0)? + Duration::minutes(1);
+                t = t.with_second(0)?.checked_add_signed(Duration::minutes(1))?;
             } else if !has(self.seconds, t.second()) {
-                t += Duration::seconds(1);
+                t = t.checked_add_signed(Duration::seconds(1))?;
             } else {
                 return Some(t);
             }
