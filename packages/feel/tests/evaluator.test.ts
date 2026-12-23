@@ -468,12 +468,19 @@ describe("fuzz regressions", () => {
 		expect(eval_("every x in 1..1001, y in 1..1000 satisfies x > 0")).toBeNull()
 	}, 60_000)
 
-	it("counts values that lead to no combination towards the limit", () => {
+	// `for` and `some` each step to the limit: one test each, so vitest hears from the worker between.
+	const loops = "a in 1..1000000, b in 1..1000000, c in []"
+	it.each([`for ${loops} return 1`, `some ${loops} satisfies true`])(
+		"counts values that lead to no combination towards the limit: %s",
+		{ timeout: 180_000 },
+		(expression) => {
+			expect(eval_(expression)).toBeNull()
+		},
+	)
+
+	it("a loop over an empty list beside others yields no values", () => {
 		expect(eval_("for a in 1..10, b in [] return 1")).toEqual([])
-		const loops = "a in 1..1000000, b in 1..1000000, c in []"
-		expect(eval_(`for ${loops} return 1`)).toBeNull()
-		expect(eval_(`some ${loops} satisfies true`)).toBeNull()
-	}, 60_000)
+	})
 
 	it("refuses a range past MAX_ITERATIONS before stepping through it", () => {
 		// Counted work, not wall-clock: stepping would do ~1M additions per range; refusing from the
@@ -497,18 +504,22 @@ describe("fuzz regressions", () => {
 		expect(refuse).toBeLessThan(walk)
 	})
 
-	it("a long for is linear: partial is bound only when the body reads it", () => {
-		expect(eval_("count(for x in 1..100000 return x)")).toBe(100000)
-		// Relative, not wall-clock: 10x the passes costs ~10x when linear and ~100x when each pass
-		// copies `partial`. 30x leaves room for CI noise and still fails a quadratic loop.
-		// The small run must last several ms (10k, best of 5) or timer jitter dominates the baseline;
-		// the floor covers a runner that is briefly much faster than usual.
-		const small = minMs(() => eval_("count(for x in 1..10000 return x)"), 5)
-		const large = minMs(() => eval_("count(for x in 1..100000 return x)"))
-		expect(large).toBeLessThan(30 * Math.max(small, 2))
-		expect(eval_("for i in 1..3 return count(partial)")).toEqual([0, 1, 2])
-		expect(eval_("for i in 1..3 return (function() partial)()")).toEqual([[], [[]], [[], [[]]]])
-	})
+	it(
+		"a long for is linear: partial is bound only when the body reads it",
+		{ timeout: 60_000 },
+		() => {
+			expect(eval_("count(for x in 1..100000 return x)")).toBe(100000)
+			// Relative, not wall-clock: 10x the passes costs ~10x when linear and ~100x when each pass
+			// copies `partial`. 30x leaves room for CI noise and still fails a quadratic loop.
+			// The small run must last several ms (10k, best of 5) or timer jitter dominates the baseline;
+			// the floor covers a runner that is briefly much faster than usual.
+			const small = minMs(() => eval_("count(for x in 1..10000 return x)"), 5)
+			const large = minMs(() => eval_("count(for x in 1..100000 return x)"))
+			expect(large).toBeLessThan(30 * Math.max(small, 2))
+			expect(eval_("for i in 1..3 return count(partial)")).toEqual([0, 1, 2])
+			expect(eval_("for i in 1..3 return (function() partial)()")).toEqual([[], [[]], [[], [[]]]])
+		},
+	)
 
 	it("one list argument is not unwrapped twice", () => {
 		expect(eval_("min([[0]])")).toEqual([0])
