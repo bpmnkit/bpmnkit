@@ -43,7 +43,7 @@ function isLiteralOnlyCondition(text: string): boolean {
 	// an input can match in only one way and a failed match cannot backtrack exponentially.
 	const item = String.raw`(?:"[^"]*"|-?\d+(?:\.\d+)?|true|false|null)`
 	const listPattern = new RegExp(
-		String.raw`^\[\s*(?:${item}\s*(?:,\s*${item}\s*)*(?:,\s*)?)?\]$`,
+		String.raw`^\[(?:\s*${item}\s*(?:,\s*${item}\s*)*(?:,\s*)?)?\]$`,
 		"i",
 	)
 	if (listPattern.test(expr)) return true

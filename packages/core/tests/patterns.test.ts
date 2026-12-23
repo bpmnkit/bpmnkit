@@ -541,7 +541,7 @@ describe("analyzePatterns", () => {
 		it("tells lists of literals from other lists", () => {
 			for (const text of ["=[]", "=[1]", "=[1, -2.5,]", '=["a" , "b"]', "=[ true,false, null ]"])
 				expect(flagged(text), text).toBe(true)
-			for (const text of ["=[a]", "=[1, a]", "=[1,,2]", "=[,]", "=[1 2]"])
+			for (const text of ["=[a]", "=[1, a]", "=[1,,2]", "=[,]", "=[1 2]", "=[ ]"])
 				expect(flagged(text), text).toBe(false)
 		})
 
