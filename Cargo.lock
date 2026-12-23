@@ -1844,7 +1844,7 @@ dependencies = [
 
 [[package]]
 name = "landkit"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -1858,7 +1858,7 @@ dependencies = [
 
 [[package]]
 name = "landkit-bpmn"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-bpmn",
  "landkit-core",
@@ -1867,7 +1867,7 @@ dependencies = [
 
 [[package]]
 name = "landkit-core"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "indexmap",
  "serde",
@@ -1876,7 +1876,7 @@ dependencies = [
 
 [[package]]
 name = "landkit-layout"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "bpmnkit-xml",
  "landkit-core",
