@@ -17,7 +17,7 @@ services:
     image: reebe:sqlite
     environment:
       REEBE_HOST: "0.0.0.0"
-      REEBE_DATABASE__URL: "sqlite:/data/reebe.db"
+      REEBE_DATABASE_URL: "sqlite:/data/reebe.db"
       REEBE_PORT: "8080"
     volumes:
       - reebe_data:/data

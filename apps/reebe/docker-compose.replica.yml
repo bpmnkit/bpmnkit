@@ -53,7 +53,7 @@ services:
     image: reebe:latest
     environment:
       REEBE_HOST: "0.0.0.0"
-      REEBE_DATABASE__URL: postgres://reebe:reebe@postgres-primary:5432/reebe
+      REEBE_DATABASE_URL: postgres://reebe:reebe@postgres-primary:5432/reebe
       REEBE_DATABASE__REPLICA_URL: postgres://reebe:reebe@postgres-replica:5432/reebe
       REEBE_PORT: "8080"
     ports:

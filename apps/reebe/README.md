@@ -77,7 +77,7 @@ docker run -d --name reebe-pg \
   -p 5432:5432 postgres:16-alpine
 
 # Run Reebe
-REEBE_DATABASE__URL=postgres://reebe:reebe@localhost:5432/reebe \
+REEBE_DATABASE_URL=postgres://reebe:reebe@localhost:5432/reebe \
   ./target/release/reebe-server
 ```
 
@@ -169,12 +169,11 @@ format = "text"
 
 ### Environment variable overrides
 
-Configuration keys map to environment variables with the `REEBE_` prefix and `__` as the
-section separator:
+These environment variables override the configuration file:
 
 ```
-REEBE_DATABASE__URL=postgres://...
-REEBE_SERVER__PORT=8080
+REEBE_DATABASE_URL=postgres://...
+REEBE_PORT=8080
 RUST_LOG=reebe=info
 ```
 
@@ -455,8 +454,8 @@ Reports PI/s (process instances per second), average latency, and error count.
 
 | Variable | Description | Default |
 |---|---|---|
-| `REEBE_DATABASE__URL` | PostgreSQL connection URL | `postgres://zeebe:zeebe@localhost:5432/zeebe` |
-| `REEBE_SERVER__PORT` | HTTP port | `8080` |
+| `REEBE_DATABASE_URL` | PostgreSQL connection URL | `postgres://zeebe:zeebe@localhost:5432/zeebe` |
+| `REEBE_PORT` | HTTP port | `8080` |
 | `RUST_LOG` | Log filter (see `tracing-subscriber`) | `reebe=info` |
 
 ---
