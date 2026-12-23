@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-23 — hardening: budgets, call depth, cross-site requests
+
+- engine: `EngineOptions.maxProcessInstances` (10,000) and `maxElementActivations` (500,000) bound what follows from one started instance through call activities and thrown signals; past them the instance fails. Chains of starts yield to the event loop, parallel multi-instance starts iterations in batches of 1,000.
+- reebe: call activities nest at most 1,000 deep, then a `CALLED_ELEMENT_ERROR` incident (resolving retries).
+- process-rt `serve`: a request that changes state is refused (403) when a browser sent it from another origin.
+- studio: a run in the browser simulates requests that use `{{secrets.…}}` instead of sending them (behaviour change).
+
 ## 2026-12-23 — hardening: second pass
 
 - FEEL (TS and Rust): one evaluation does at most 10,000,000 steps (loops, filters, calls together), past it the result is null; TS also bounds value size, nesting (parser 256, evaluation 640) and string length as Rust does. Regex functions fall back to a linear-time matcher (`linear-regex.ts`) for costly patterns. A context with a `type` entry is a temporal value only with its parts.

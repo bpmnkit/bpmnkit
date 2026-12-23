@@ -503,7 +503,7 @@
 		{
 			"id": "cli.casen.local-proxy-who-can-use-the-proxy",
 			"file": "chunks/cli.casen.local-proxy-who-can-use-the-proxy.md",
-			"tokens": 917,
+			"tokens": 952,
 			"tags": [
 				"cli",
 				"casen",
@@ -7832,7 +7832,7 @@
 		{
 			"id": "packages.engine.installation",
 			"file": "chunks/packages.engine.installation.md",
-			"tokens": 537,
+			"tokens": 667,
 			"tags": [
 				"packages",
 				"engine",
@@ -7843,6 +7843,8 @@
 			"entities": [
 				"maxCallDepth",
 				"maxLoopInstances",
+				"maxProcessInstances",
+				"maxElementActivations",
 				"StartOptions",
 				"beforeComplete",
 				"engine.getDeployedProcesses()"
