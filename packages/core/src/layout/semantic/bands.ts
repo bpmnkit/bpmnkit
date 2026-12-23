@@ -94,32 +94,32 @@ export function assignBands(
 	return { bands, spine, straightFlows }
 }
 
+interface RankedEdge {
+	source: string
+	target: string
+	x1: number
+	x2: number
+}
+
 /**
  * Two edges cross when their rank spans overlap and their endpoints swap order
  * vertically on the way across. Counting those inversions estimates the
  * crossings a band assignment will produce, without routing anything.
  */
-function inversions(graph: SemanticGraph, bands: Map<string, number>): number {
-	const edges: Array<{ x1: number; y1: number; x2: number; y2: number }> = []
-	for (const [host, flows] of graph.outgoing) {
-		for (const flow of flows) {
-			if (graph.backEdges.has(flow.id)) continue
-			// A boundary event has no rank of its own; it travels with its host.
-			edges.push({
-				x1: graph.ranks.get(host) ?? 0,
-				y1: bands.get(host) ?? 0,
-				x2: graph.ranks.get(flow.targetRef) ?? 0,
-				y2: bands.get(flow.targetRef) ?? 0,
-			})
-		}
-	}
+function inversions(edges: readonly RankedEdge[], bands: Map<string, number>): number {
+	const placed = edges.map((e) => ({
+		x1: e.x1,
+		y1: bands.get(e.source) ?? 0,
+		x2: e.x2,
+		y2: bands.get(e.target) ?? 0,
+	}))
 
 	let count = 0
-	for (let i = 0; i < edges.length; i++) {
-		const a = edges[i]
+	for (let i = 0; i < placed.length; i++) {
+		const a = placed[i]
 		if (!a) continue
-		for (let j = i + 1; j < edges.length; j++) {
-			const b = edges[j]
+		for (let j = i + 1; j < placed.length; j++) {
+			const b = placed[j]
 			if (!b) continue
 			// Only edges travelling over the same ranks can cross.
 			if (Math.min(a.x1, a.x2) >= Math.max(b.x1, b.x2)) continue
@@ -145,7 +145,39 @@ function reduceCrossings(graph: SemanticGraph, bands: Map<string, number>): void
 	const levels = [...new Set(bands.values())].filter((band) => band !== 0).sort((a, b) => a - b)
 	if (levels.length < 2) return
 
-	let best = inversions(graph, bands)
+	const edges: RankedEdge[] = []
+	for (const [host, flows] of graph.outgoing) {
+		for (const flow of flows) {
+			if (graph.backEdges.has(flow.id)) continue
+			// A boundary event has no rank of its own; it travels with its host.
+			edges.push({
+				source: host,
+				target: flow.targetRef,
+				x1: graph.ranks.get(host) ?? 0,
+				x2: graph.ranks.get(flow.targetRef) ?? 0,
+			})
+		}
+	}
+
+	// Who is in each band, and which edges end there. No level lies between two
+	// neighbours, so their swap only reorders pairs of edges that both end in one
+	// of the two: recounting those alone gives the same difference as all of them.
+	const members = new Map<number, string[]>()
+	for (const [id, band] of bands) {
+		const list = members.get(band)
+		if (list) list.push(id)
+		else members.set(band, [id])
+	}
+	const touching = new Map<number, Set<RankedEdge>>()
+	for (const edge of edges) {
+		for (const id of [edge.source, edge.target]) {
+			const band = bands.get(id) ?? 0
+			const set = touching.get(band)
+			if (set) set.add(edge)
+			else touching.set(band, new Set([edge]))
+		}
+	}
+
 	for (let sweep = 0; sweep < levels.length; sweep++) {
 		let improved = false
 		for (let i = 0; i + 1 < levels.length; i++) {
@@ -155,25 +187,23 @@ function reduceCrossings(graph: SemanticGraph, bands: Map<string, number>): void
 			if (lower === undefined || upper === undefined) continue
 			if (Math.sign(lower) !== Math.sign(upper)) continue
 
-			const moved = new Map<string, number>()
-			for (const [id, band] of bands) {
-				if (band === lower) moved.set(id, upper)
-				else if (band === upper) moved.set(id, lower)
-			}
-			if (moved.size === 0) continue
+			const down = members.get(lower) ?? []
+			const up = members.get(upper) ?? []
+			const near = [...new Set([...(touching.get(lower) ?? []), ...(touching.get(upper) ?? [])])]
+			const before = inversions(near, bands)
+			for (const id of down) bands.set(id, upper)
+			for (const id of up) bands.set(id, lower)
 
-			const previous = new Map<string, number>()
-			for (const [id, band] of moved) {
-				previous.set(id, bands.get(id) ?? 0)
-				bands.set(id, band)
-			}
-
-			const candidate = inversions(graph, bands)
-			if (candidate < best) {
-				best = candidate
+			if (inversions(near, bands) < before) {
 				improved = true
+				members.set(lower, up)
+				members.set(upper, down)
+				const moved = touching.get(lower) ?? new Set<RankedEdge>()
+				touching.set(lower, touching.get(upper) ?? new Set())
+				touching.set(upper, moved)
 			} else {
-				for (const [id, band] of previous) bands.set(id, band)
+				for (const id of down) bands.set(id, lower)
+				for (const id of up) bands.set(id, upper)
 			}
 		}
 		if (!improved) break

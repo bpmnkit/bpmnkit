@@ -375,6 +375,12 @@ describe("audit log", () => {
 })
 
 describe("a store that cannot be read as one", () => {
+	it("does not repeat the file's content in the error", () => {
+		mkdirSync(dirname(getConfigFilePath()), { recursive: true })
+		writeFileSync(getConfigFilePath(), "clientsecret-value")
+		expect(() => listProfiles()).toThrow(/^(?!.*clients)/)
+	})
+
 	it("refuses a corrupt file instead of overwriting it", () => {
 		mkdirSync(dirname(getConfigFilePath()), { recursive: true })
 		writeFileSync(getConfigFilePath(), '{"profiles": {"prod": ')
@@ -395,5 +401,21 @@ describe("a store that cannot be read as one", () => {
 		saveProfile("dev", local)
 		expect(getProfile("dev")?.config).toEqual(local)
 		expect(readStore().settings).toEqual({ theme: "dark" })
+	})
+})
+
+describe("profile names that are also object members", () => {
+	it("are stored and looked up like any other name", () => {
+		expect(getProfile("constructor")).toBeUndefined()
+		expect(useProfile("toString")).toBe(false)
+		for (const name of ["__proto__", "constructor"]) {
+			saveProfile(name, local, "admin", { description: "d" })
+			appendAuditEntry(name, { group: "g", command: "c", positional: [], flags: {}, status: "ok" })
+			expect(getProfile(name)).toMatchObject({ name, apiType: "admin", config: local })
+			expect(getAuditLog(name)).toHaveLength(1)
+		}
+		expect(({} as Record<string, unknown>).apiType).toBeUndefined()
+		expect((Object as unknown as Record<string, unknown>).apiType).toBeUndefined()
+		expect(listProfiles().map((p) => p.name)).toEqual(["__proto__", "constructor"])
 	})
 })

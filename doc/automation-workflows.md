@@ -56,7 +56,7 @@ All built-in workers follow this convention:
 | **Job type** | `io.bpmnkit:<name>:<version>` |
 | **Primary inputs** | Process variables (set via IO mapping) |
 | **Static config** | Zeebe task headers (set at design time, never change at runtime) |
-| **Secrets** | `{{secrets.NAME}}` in any header or variable value |
+| **Secrets** | `{{secrets.NAME}}` in any header (not in variable values) |
 | **Outputs** | Returned as output variables via `job.complete({ ... })` |
 | **Errors** | Job fails → incident created → visible in Studio |
 
@@ -76,7 +76,7 @@ actually execute shell commands, call an LLM, and read/write files.
   - Reads active profile from CLI config (same as proxy)
   - Graceful start/stop; logs each job start + result
   - `startWorkerDaemon()` called from `index.ts` on server startup
-  - `BPMNKIT_WORKERS=false` env var to opt out
+  - `BPMNKIT_WORKERS=false` env var to opt out; clusters on another machine need `BPMNKIT_WORKERS_REMOTE=true`
   - Worker status exposed on `GET /status`
 
 - [x] `apps/proxy/src/workers/cli.ts` — Shell command worker (`io.bpmnkit:cli:1`)
@@ -109,7 +109,7 @@ actually execute shell commands, call an LLM, and read/write files.
 - [x] Wire daemon into `apps/proxy/src/index.ts`
   - Starts daemon after server is ready
   - Worker status in `GET /status` response: `{ workers: { active, jobTypes, pollCount, lastError } }`
-  - `BPMNKIT_WORKERS=false` env var to opt out
+  - `BPMNKIT_WORKERS=false` env var to opt out; clusters on another machine need `BPMNKIT_WORKERS_REMOTE=true`
 
 - [x] `apps/proxy/src/worker-templates.ts` — Element template definitions (JSON)
   - One template per job type (CLI, LLM, FS×4, JS), following Camunda element template schema
@@ -290,7 +290,7 @@ actually execute shell commands, call an LLM, and read/write files.
 - [x] Worker security hardening
   - CLI worker: optional `allowedCommands` allowlist via `BPMNKIT_CLI_ALLOWED` env var
   - FS worker: optional `rootDir` restriction via `BPMNKIT_FS_ROOT` env var
-  - JS worker: stricter sandbox using `node:vm` `runInNewContext`
+  - JS worker: runs in an `isolated-vm` isolate (10 s, 64 MB)
 
 ---
 

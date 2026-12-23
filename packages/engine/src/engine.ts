@@ -6,7 +6,7 @@ import type {
 	FormDefinition,
 } from "@bpmnkit/core"
 import { checkAdHocFromAiCalls } from "./ad-hoc.js"
-import { ProcessInstance } from "./instance.js"
+import { DEFAULT_MAX_CALL_DEPTH, DEFAULT_MAX_LOOP_INSTANCES, ProcessInstance } from "./instance.js"
 import type { EventRefs, InstanceHost, ParentLink } from "./instance.js"
 import type { SecretResolver } from "./secrets.js"
 import type { JobHandler } from "./types.js"
@@ -29,6 +29,16 @@ export interface EngineOptions {
 	 * failing the instance, as Camunda 8 does. For runs with made-up variables, such as `dryRun`.
 	 */
 	lenientConditions?: boolean
+	/**
+	 * How deep call activities may nest before the calling instance fails, so that a process
+	 * that calls itself ends. Default 1 000.
+	 */
+	maxCallDepth?: number
+	/**
+	 * How many instances one multi-instance activity may run; more fail the instance.
+	 * Default 100 000.
+	 */
+	maxLoopInstances?: number
 }
 
 export class Engine {
@@ -46,20 +56,22 @@ export class Engine {
 	} satisfies EventRefs
 	/** Instances started by this engine that may still be running — signal broadcast targets. */
 	private readonly running = new Set<ProcessInstance>()
-	private readonly host: InstanceHost = {
-		processes: this.processes,
-		refs: this.refs,
-		lenientConditions: false,
-		broadcastSignal: (name, variables) => {
-			this.broadcastSignal(name, variables)
-		},
-		startChild: (process, variables, beforeComplete, parent) =>
-			this.launch(process, variables, { beforeComplete, parent }),
-	}
+	private readonly host: InstanceHost
 
 	constructor(options?: EngineOptions) {
 		this.secretResolver = options?.secretResolver
-		this.host.lenientConditions = options?.lenientConditions === true
+		this.host = {
+			processes: this.processes,
+			refs: this.refs,
+			lenientConditions: options?.lenientConditions === true,
+			maxCallDepth: options?.maxCallDepth ?? DEFAULT_MAX_CALL_DEPTH,
+			maxLoopInstances: options?.maxLoopInstances ?? DEFAULT_MAX_LOOP_INSTANCES,
+			broadcastSignal: (name, variables) => {
+				this.broadcastSignal(name, variables)
+			},
+			startChild: (process, variables, beforeComplete, parent) =>
+				this.launch(process, variables, { beforeComplete, parent }),
+		}
 	}
 
 	/**

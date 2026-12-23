@@ -68,8 +68,10 @@ export class HttpClient {
 			this.#emitter.emit("cacheMiss", { url })
 		}
 
+		// Shared by all attempts, so one request refreshes the token at most once
+		const auth = { refreshed: false }
 		return withRetry(
-			() => this.#executeRequest<T>(url, options),
+			() => this.#executeRequest<T>(url, options, auth),
 			this.#config.retry,
 			(err) => this.#shouldRetry(err, options.method),
 			(ctx) => {
@@ -83,7 +85,11 @@ export class HttpClient {
 		)
 	}
 
-	async #executeRequest<T>(url: string, options: RequestOptions): Promise<T> {
+	async #executeRequest<T>(
+		url: string,
+		options: RequestOptions,
+		auth: { refreshed: boolean },
+	): Promise<T> {
 		const authHeader = await this.#auth.getAuthorizationHeader()
 		const headers: Record<string, string> = {
 			"Content-Type": "application/json",
@@ -106,7 +112,7 @@ export class HttpClient {
 		}
 
 		const requestEvent = { method: options.method, url, headers, body: options.body }
-		this.#logger.debug("Request", requestEvent)
+		this.#logger.debug("Request", withoutCredentials(requestEvent))
 		this.#emitter.emit("request", requestEvent)
 
 		const timeout = options.timeout ?? this.#config.timeout ?? 30_000
@@ -174,10 +180,11 @@ export class HttpClient {
 		}
 
 		// Handle 401 with potential token refresh
-		if (response.status === 401) {
+		if (response.status === 401 && !auth.refreshed) {
 			const canRetry = await this.#auth.handleUnauthorized()
 			if (canRetry) {
-				return this.#executeRequest<T>(url, options)
+				auth.refreshed = true
+				return this.#executeRequest<T>(url, options, auth)
 			}
 		}
 
@@ -276,6 +283,21 @@ export class HttpClient {
 	/** Expose cache for manual invalidation. */
 	get cache(): Cache | null {
 		return this.#cache
+	}
+}
+
+/** Copy for the log: no Authorization value, and no password of a user being created or changed. */
+function withoutCredentials<E extends { headers: Record<string, string>; body?: unknown }>(
+	event: E,
+): E {
+	const { headers, body } = event
+	return {
+		...event,
+		headers: headers.Authorization ? { ...headers, Authorization: "***" } : headers,
+		body:
+			typeof body === "object" && body !== null && "password" in body
+				? { ...body, password: "***" }
+				: body,
 	}
 }
 

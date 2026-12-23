@@ -29,6 +29,7 @@
  * @packageDocumentation
  */
 
+import { align } from "../xml/align.js"
 import { type JsonMember, type JsonNode, parseJsonSpans } from "./json-spans.js"
 
 /** A replacement of one region of the original document. */
@@ -60,9 +61,11 @@ function whitespaceStart(source: string, offset: number): number {
 
 /** The indentation of the line `offset` sits on, when it starts that line. */
 function indentAt(source: string, offset: number): string {
+	// Only the whitespace is searched: a file on one line has no line start near by
 	const start = whitespaceStart(source, offset)
-	const lineStart = source.lastIndexOf("\n", offset - 1) + 1
-	return start <= lineStart ? source.slice(lineStart, offset) : ""
+	const space = source.slice(start, offset)
+	const newline = space.lastIndexOf("\n")
+	return newline < 0 && start > 0 ? "" : space.slice(newline + 1)
 }
 
 /**
@@ -122,47 +125,6 @@ function itemKey(node: JsonNode): string {
 	return canonical(node)
 }
 
-/**
- * Lines up two sequences by longest common subsequence.
- *
- * Returns, for each index in `a`, the index in `b` it pairs with, or -1.
- * Array order is meaning in JSON, so this has to produce the reordering the
- * two sequences differ by rather than patching each item where it stands.
- */
-function align(a: readonly string[], b: readonly string[]): number[] {
-	const rows = a.length
-	const columns = b.length
-	const table = Array.from({ length: rows + 1 }, () => new Int32Array(columns + 1))
-	for (let i = rows - 1; i >= 0; i -= 1) {
-		for (let j = columns - 1; j >= 0; j -= 1) {
-			const row = table[i] as Int32Array
-			const next = table[i + 1] as Int32Array
-			row[j] =
-				a[i] === b[j]
-					? (next[j + 1] as number) + 1
-					: Math.max(next[j] as number, row[j + 1] as number)
-		}
-	}
-
-	const pairing = new Array<number>(rows).fill(-1)
-	let i = 0
-	let j = 0
-	while (i < rows && j < columns) {
-		if (a[i] === b[j]) {
-			pairing[i] = j
-			i += 1
-			j += 1
-		} else if (
-			((table[i + 1] as Int32Array)[j] as number) >= ((table[i] as Int32Array)[j + 1] as number)
-		) {
-			i += 1
-		} else {
-			j += 1
-		}
-	}
-	return pairing
-}
-
 /** How a document indents one level, read from its first indented line. */
 function indentUnit(source: string): string {
 	const match = /\n([ \t]+)\S/.exec(source)
@@ -200,13 +162,14 @@ function reindent(
 }
 
 /** The text of a value from the update, re-indented for where it is going. */
-function transplant(updated: string, node: JsonNode, indent: string, original: string): string {
+function transplant(context: Context, node: JsonNode, indent: string): string {
+	const { updated } = context
 	return reindent(
 		updated.slice(node.start, node.end),
 		indentAt(updated, node.start),
 		indent,
-		indentUnit(updated),
-		indentUnit(original),
+		context.updatedUnit,
+		context.originalUnit,
 	)
 }
 
@@ -214,6 +177,9 @@ interface Context {
 	readonly original: string
 	readonly updated: string
 	readonly edits: Edit[]
+	/** The indentation step of each document, read once: finding it may take the whole file. */
+	readonly originalUnit: string
+	readonly updatedUnit: string
 }
 
 function diffValue(context: Context, a: JsonNode, b: JsonNode): void {
@@ -221,7 +187,7 @@ function diffValue(context: Context, a: JsonNode, b: JsonNode): void {
 		context.edits.push({
 			start: a.start,
 			end: a.end,
-			text: transplant(context.updated, b, indentAt(context.original, a.start), context.original),
+			text: transplant(context, b, indentAt(context.original, a.start)),
 		})
 		return
 	}
@@ -247,7 +213,7 @@ function diffValue(context: Context, a: JsonNode, b: JsonNode): void {
 }
 
 function diffObject(context: Context, a: JsonNode, b: JsonNode): void {
-	const { original, updated, edits } = context
+	const { original, edits } = context
 	const present = new Map((a.members ?? []).map((member) => [member.key, member]))
 	const wanted = new Map((b.members ?? []).map((member) => [member.key, member]))
 
@@ -264,12 +230,9 @@ function diffObject(context: Context, a: JsonNode, b: JsonNode): void {
 	if (additions.length === 0) return
 
 	const survivors = (a.members ?? []).filter((member) => wanted.has(member.key))
-	const indent = memberIndent(original, a, survivors[0])
+	const indent = memberIndent(context, a, survivors[0])
 	const text = additions
-		.map(
-			(member) =>
-				`"${escapeKey(member.key)}": ${transplant(updated, member.value, indent, original)}`,
-		)
+		.map((member) => `"${escapeKey(member.key)}": ${transplant(context, member.value, indent)}`)
 		.join(`,\n${indent}`)
 
 	const last = survivors[survivors.length - 1]
@@ -287,9 +250,13 @@ function diffObject(context: Context, a: JsonNode, b: JsonNode): void {
 }
 
 /** Where a new member's line should start. */
-function memberIndent(original: string, a: JsonNode, sample: JsonMember | undefined): string {
+function memberIndent(
+	{ original, originalUnit }: Context,
+	a: JsonNode,
+	sample: JsonMember | undefined,
+): string {
 	if (sample !== undefined) return indentAt(original, sample.start)
-	return `${indentAt(original, a.start)}${indentUnit(original)}`
+	return `${indentAt(original, a.start)}${originalUnit}`
 }
 
 function escapeKey(key: string): string {
@@ -321,11 +288,16 @@ function removeMember(original: string, owner: JsonNode, member: JsonMember): Ed
 }
 
 function diffArray(context: Context, a: JsonNode, b: JsonNode): void {
-	const { original, updated, edits } = context
+	const { original, edits } = context
 	const items = a.items ?? []
 	const wanted = b.items ?? []
-	const pairing = align(items.map(itemKey), wanted.map(itemKey))
-	const matched = new Set(pairing.filter((index) => index >= 0))
+	const keys = items.map(itemKey)
+	const pairing = align(keys, wanted.map(itemKey))
+	const matched = new Map<number, JsonNode>()
+	for (const [index, item] of items.entries()) {
+		const match = pairing[index] ?? -1
+		if (match >= 0) matched.set(match, item)
+	}
 
 	// A wholesale change reads worse as a hundred small edits than as one
 	// replacement, and pairing nothing means there is no structure to keep.
@@ -333,14 +305,14 @@ function diffArray(context: Context, a: JsonNode, b: JsonNode): void {
 		edits.push({
 			start: a.start,
 			end: a.end,
-			text: transplant(updated, b, indentAt(original, a.start), original),
+			text: transplant(context, b, indentAt(original, a.start)),
 		})
 		return
 	}
 
 	const indent =
 		items[0] === undefined
-			? `${indentAt(original, a.start)}${indentUnit(original)}`
+			? `${indentAt(original, a.start)}${context.originalUnit}`
 			: indentAt(original, (items[0] as JsonNode).start)
 
 	for (const [index, item] of items.entries()) {
@@ -349,42 +321,27 @@ function diffArray(context: Context, a: JsonNode, b: JsonNode): void {
 			edits.push(removeItem(original, a, item, index, items))
 			continue
 		}
-		diffValue(context, item, wanted[match] as JsonNode)
+		// Items paired by their value say the same already; only an id leaves room to differ
+		if (keys[index]?.startsWith("#")) diffValue(context, item, wanted[match] as JsonNode)
 	}
 
+	// A new item follows the nearest kept one before it, or goes in front of the first
+	// kept one. There is one: an array that keeps nothing is replaced above.
+	const first = wanted.findIndex((_, index) => matched.has(index))
+	let at = { offset: matched.get(first)?.start ?? a.end - 1, after: false }
 	for (const [index, item] of wanted.entries()) {
-		if (matched.has(index)) continue
-		const at = insertionPoint(original, items, pairing, index)
-		const text = transplant(updated, item, indent, original)
+		const kept = matched.get(index)
+		if (kept !== undefined) {
+			at = { offset: kept.end, after: true }
+			continue
+		}
+		const text = transplant(context, item, indent)
 		edits.push(
 			at.after
 				? { start: at.offset, end: at.offset, text: `,\n${indent}${text}` }
 				: { start: at.offset, end: at.offset, text: `${text},\n${indent}` },
 		)
 	}
-}
-
-/** Where a new item belongs, and whether it follows what is already there. */
-function insertionPoint(
-	original: string,
-	items: readonly JsonNode[],
-	pairing: readonly number[],
-	index: number,
-): { offset: number; after: boolean } {
-	for (let before = index - 1; before >= 0; before -= 1) {
-		const inA = pairing.indexOf(before)
-		if (inA >= 0) return { offset: (items[inA] as JsonNode).end, after: true }
-	}
-	for (let after = index + 1; after < pairing.length + items.length; after += 1) {
-		const inA = pairing.indexOf(after)
-		if (inA >= 0) return { offset: (items[inA] as JsonNode).start, after: false }
-	}
-	// Nothing kept on either side of it. Reachable only with at least one item
-	// paired — an array with none goes through the wholesale branch above — but
-	// stated rather than assumed, because being wrong here would be an exception.
-	const last = items[items.length - 1]
-	if (last === undefined) return { offset: original.length, after: true }
-	return { offset: whitespaceStart(original, last.end), after: true }
 }
 
 /** Removes an array item and one comma, the same way {@link removeMember} does. */
@@ -462,7 +419,17 @@ export function preserveJsonFormatting(original: string, updated: string): Prese
 	let candidate: string
 	try {
 		const edits: Edit[] = []
-		diffValue({ original, updated, edits }, a, b)
+		diffValue(
+			{
+				original,
+				updated,
+				edits,
+				originalUnit: indentUnit(original),
+				updatedUnit: indentUnit(updated),
+			},
+			a,
+			b,
+		)
 		if (edits.length === 0) return { json: original, outcome: "preserved" }
 		candidate = applyEdits(original, edits)
 	} catch {

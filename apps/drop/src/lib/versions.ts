@@ -151,6 +151,20 @@ export async function appendMilestone(
 	return { written: true, seq, replaced: sameBucket }
 }
 
+/** Whether a file's history already holds this content, as the original or a milestone. */
+export async function isKept(
+	db: D1Database,
+	fileId: string,
+	contentHash: string,
+): Promise<boolean> {
+	if ((await originalHash(db, fileId)) === contentHash) return true
+	const row = await db
+		.prepare("SELECT 1 AS kept FROM file_versions WHERE file_id = ? AND content_hash = ? LIMIT 1")
+		.bind(fileId, contentHash)
+		.first()
+	return row !== null
+}
+
 /** The uploaded original's content hash — the state milestone 1 supersedes. */
 async function originalHash(db: D1Database, fileId: string): Promise<string | null> {
 	const row = await db
@@ -256,7 +270,12 @@ export async function setCurrent(
 			)
 			.bind(params.fileId, params.body, params.json, params.contentHash, params.now),
 		db
-			.prepare("UPDATE drops SET updated_at = ?, expires_at = ? WHERE id = ?")
+			.prepare(
+				// A pinned drop (no expiry) stays pinned.
+				`UPDATE drops SET updated_at = ?,
+				   expires_at = CASE WHEN expires_at IS NULL THEN NULL ELSE ? END
+				 WHERE id = ?`,
+			)
 			.bind(params.now, params.expiresAt, params.shareId),
 	])
 }

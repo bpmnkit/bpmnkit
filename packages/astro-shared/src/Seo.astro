@@ -1,4 +1,5 @@
 ---
+import { jsonLdText } from "./seo.js"
 import { SITE } from "./site.js"
 
 interface Props {
@@ -61,7 +62,7 @@ const jsonLdItems = jsonLd === undefined ? [] : Array.isArray(jsonLd) ? jsonLd :
 <meta name="twitter:image" content={image} />
 
 {jsonLdItems.map((item) => (
-	<script type="application/ld+json" set:html={JSON.stringify(item)} />
+	<script type="application/ld+json" set:html={jsonLdText(item)} />
 ))}
 {analyticsToken && (
 	<script

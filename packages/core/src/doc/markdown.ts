@@ -13,12 +13,15 @@ import {
  * would open a heading, quote or list are neutralised.
  */
 function md(s: string): string {
-	return s
-		.replace(/&/g, "&amp;")
-		.replace(/</g, "&lt;")
-		.replace(/>/g, "&gt;")
-		.replace(/[\\`*_[\]|~]/g, "\\$&")
-		.replace(/^(\s*)([#+-]|\d+\.)/gm, "$1\\$2")
+	return (
+		s
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;")
+			.replace(/[\\`*_[\]|~]/g, "\\$&")
+			// Indentation only: `\s` would run over following lines, quadratic on a run of blank ones.
+			.replace(/^([^\S\r\n\u2028\u2029]*)([#+-]|\d+\.)/gm, "$1\\$2")
+	)
 }
 
 /** A table cell: one line, pipes escaped. */
@@ -31,7 +34,8 @@ function code(s: string): string {
 	// it themselves — so only what breaks the span or the table needs handling:
 	// backticks (longer fence) and pipes.
 	const body = s.replace(/\r?\n/g, " ").replace(/\|/g, "\\|")
-	const fence = body.includes("`") ? "``" : "`"
+	// Longer than any backtick run inside, so the content cannot close the span.
+	const fence = "`".repeat((body.match(/`+/g) ?? []).reduce((n, r) => Math.max(n, r.length), 0) + 1)
 	return `${fence}${fence.length > 1 ? " " : ""}${body}${fence.length > 1 ? " " : ""}${fence}`
 }
 

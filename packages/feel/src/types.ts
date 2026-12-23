@@ -112,7 +112,30 @@ export function isFeelRange(v: FeelValue): v is FeelRange {
 
 export function isFeelFunction(v: FeelValue): v is FeelFunction {
 	if (typeof v !== "object" || v === null || Array.isArray(v)) return false
-	return objType(v) === "function"
+	// A context may well hold an entry called `type`; only a real callable is a function.
+	return objType(v) === "function" && isCallable(v)
+}
+
+/** Whether a value carries something that can actually be called. */
+export function isCallable(v: FeelValue): v is FeelFunction {
+	return typeof v === "object" && v !== null && typeof (v as { call?: unknown }).call === "function"
+}
+
+/**
+ * Reads an entry of a context or scope. What every JS object inherits (`constructor`,
+ * `__proto__`, `toString`) is not an entry, and neither is a raw JS function: FEEL functions
+ * are `FeelFunction` objects.
+ */
+export function getEntry(ctx: Record<string, FeelValue>, key: string): FeelValue | undefined {
+	if (key in Object.prototype && !Object.hasOwn(ctx, key)) return undefined
+	const value = ctx[key]
+	return typeof value === "function" ? undefined : value
+}
+
+/** Writes an entry; assigning to "__proto__" would replace the object's prototype instead. */
+export function setEntry(ctx: Record<string, FeelValue>, key: string, value: FeelValue): void {
+	if (key === "__proto__") defineEntry(ctx, key, value)
+	else ctx[key] = value
 }
 
 export function isFeelDuration(v: FeelValue): v is FeelDayTimeDuration | FeelYearsMonthsDuration {
@@ -133,7 +156,7 @@ export function isFeelContext(v: FeelValue): v is FeelContext {
 		t !== "days-time-duration" &&
 		t !== "years-months-duration" &&
 		t !== "range" &&
-		t !== "function"
+		!isFeelFunction(v)
 	)
 }
 
@@ -193,8 +216,7 @@ export function getProperty(v: FeelValue, key: string): FeelValue {
 		return null
 	}
 	// FeelContext
-	const val = (v as FeelContext)[key]
-	return val !== undefined ? val : null
+	return getEntry(v as FeelContext, key) ?? null
 }
 
 /** A time offset is a duration, not a number of hours. */
@@ -209,7 +231,8 @@ function weekdayOf(d: FeelDate): number {
 	let days = 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400)
 	const monthLengths = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 	const leap = (d.year % 4 === 0 && d.year % 100 !== 0) || d.year % 400 === 0
-	for (let m = 1; m < d.month; m++) days += (m === 2 && leap ? 29 : monthLengths[m]) ?? 30
+	for (let m = 1; m < d.month && m <= 12; m++)
+		days += (m === 2 && leap ? 29 : monthLengths[m]) ?? 30
 	days += d.day
 	// 0001-01-01 was a Monday in the proleptic Gregorian calendar.
 	return ((days - 1) % 7) + 1

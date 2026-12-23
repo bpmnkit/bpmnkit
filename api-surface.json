@@ -545,6 +545,7 @@
 			"isBpmnUserTask": "value",
 			"isCamundaCompatFinding": "value",
 			"isDeployable": "value",
+			"isPlainColor": "value",
 			"isZeebePlacementAllowed": "value",
 			"labelFontCss": "value",
 			"laneForNewNode": "value",

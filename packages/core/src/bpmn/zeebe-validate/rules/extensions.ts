@@ -51,7 +51,7 @@ function nodeOwners(ctx: ZeebeContext): Owner[] {
 }
 
 /** The static priority/number text Java's `new BigDecimal(text)` accepts. */
-const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
+const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/
 
 /** Zeebe's static-number test: a decimal with no fraction. */
 function isStaticInteger(text: string): boolean {

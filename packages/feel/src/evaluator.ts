@@ -10,7 +10,9 @@ import type { FeelContext, FeelFunction, FeelValue } from "./types.js"
 import {
 	FeelNumber,
 	fromJs,
+	getEntry,
 	getProperty,
+	isCallable,
 	isFeelContext,
 	isFeelDate,
 	isFeelDateTime,
@@ -21,6 +23,7 @@ import {
 	isFeelRange,
 	isFeelTime,
 	isFeelYearsMonthsDuration,
+	setEntry,
 } from "./types.js"
 
 /**
@@ -88,7 +91,7 @@ export function evaluate(node: FeelNode, ctx: EvalContext): FeelValue {
 
 function lookupVar(ctx: Scope, name: string): FeelValue {
 	if (name === "?") return ctx.input ?? null
-	const v = ctx.vars[name]
+	const v = getEntry(ctx.vars, name)
 	if (v !== undefined) return v
 	if (ctx.parent) return lookupVar(ctx.parent, name)
 	return null
@@ -111,9 +114,7 @@ function childCtx(parent: Scope, vars: Record<string, FeelValue> = {}): Scope {
  * called `item` is the element's own, not the element.
  */
 function filterCtx(parent: Scope, item: FeelValue): Scope {
-	const vars: Record<string, FeelValue> = { item }
-	if (isFeelContext(item)) Object.assign(vars, item)
-	return childCtx(parent, vars)
+	return childCtx(parent, isFeelContext(item) ? { item, ...item } : { item })
 }
 
 /**
@@ -121,6 +122,9 @@ function filterCtx(parent: Scope, item: FeelValue): Scope {
  * `for`/`some`/`every` visits. Beyond it the expression is null instead of
  * running for minutes or exhausting memory; Camunda has no such bound. The
  * Rust `bpmnkit-feel` uses the same number so both evaluators agree.
+ *
+ * Values that lead to no combination, because a later domain is empty, count too: with `n`
+ * bindings, `n` times this many values. Fewer combinations than the limit never reach that.
  */
 export const MAX_ITERATIONS = 1_000_000
 
@@ -287,7 +291,7 @@ function DAYS_IN_MONTH_TABLE(y: number, m: number): number {
 function dateToEpochDays(d: import("./types.js").FeelDate): number {
 	const y = d.year - 1
 	let days = 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400)
-	for (let m = 1; m < d.month; m++) days += DAYS_IN_MONTH_TABLE(d.year, m)
+	for (let m = 1; m < d.month && m <= 12; m++) days += DAYS_IN_MONTH_TABLE(d.year, m)
 	days += d.day
 	return days - 719163
 }
@@ -392,8 +396,8 @@ function evalNode(node: FeelNode, ctx: Scope): FeelValue {
 			for (const entry of node.entries) {
 				// A key given twice names two different values, which is not a
 				// context at all.
-				if (entry.key in result) return null
-				result[entry.key] = evalNode(entry.value, entryCtx)
+				if (Object.hasOwn(result, entry.key)) return null
+				setEntry(result, entry.key, evalNode(entry.value, entryCtx))
 			}
 			return result
 		}
@@ -434,7 +438,11 @@ function evalNode(node: FeelNode, ctx: Scope): FeelValue {
 				const val = base[Math.floor(idx)]
 				return val !== undefined ? val : null
 			}
-			return base.filter((item) => evalNode(node.condition, filterCtx(ctx, item)) === true)
+			// The first item's answer is known already; asking again would double the work at
+			// every level of a filter nested in a condition.
+			return base.filter(
+				(item, i) => (i === 0 ? first : evalNode(node.condition, filterCtx(ctx, item))) === true,
+			)
 		}
 
 		case "call":
@@ -500,7 +508,7 @@ function evalNode(node: FeelNode, ctx: Scope): FeelValue {
 				call: (args: FeelValue[]) => {
 					const vars: Record<string, FeelValue> = {}
 					for (let i = 0; i < node.params.length; i++) {
-						vars[node.params[i] ?? ""] = args[i] ?? null
+						setEntry(vars, node.params[i] ?? "", args[i] ?? null)
 					}
 					return evalNode(node.body, childCtx(ctx, vars))
 				},
@@ -661,9 +669,9 @@ function evalCall(callee: string, argNodes: FeelNode[], ctx: Scope): FeelValue {
 		return builtin.call(args)
 	}
 	const fn = lookupVar(ctx, callee)
-	if (fn === null || typeof fn !== "object" || !("call" in fn)) return null
+	if (!isCallable(fn)) return null
 	const args = argNodes.map((a) => evalNode(a, ctx))
-	return (fn as FeelFunction).call(args)
+	return fn.call(args)
 }
 
 type Binding = { name: string; domain: FeelNode }
@@ -686,6 +694,8 @@ function mentions(node: unknown, name: string): boolean {
 function evalFor(bindings: Binding[], body: FeelNode, ctx: Scope): FeelValue {
 	const results: FeelValue[] = []
 	let failed = false
+	let steps = 0
+	const maxSteps = bindings.length * MAX_ITERATIONS
 	// Copying the results for `partial` on every iteration is quadratic, so it is bound
 	// only when the body can read it.
 	const readsPartial = mentions(body, "partial")
@@ -710,6 +720,11 @@ function evalFor(bindings: Binding[], body: FeelNode, ctx: Scope): FeelValue {
 			return
 		}
 		for (const value of domain) {
+			if (failed) return
+			if (++steps > maxSteps) {
+				failed = true
+				return
+			}
 			iterate(idx + 1, childCtx(scope, { [binding.name]: value }))
 		}
 	}
@@ -734,6 +749,8 @@ function evalQuantifier(
 	let sawUnknown = false
 	let failed = false
 	let visited = 0
+	let steps = 0
+	const maxSteps = bindings.length * MAX_ITERATIONS
 
 	const visit = (idx: number, scope: Scope): void => {
 		if (failed) return
@@ -757,6 +774,11 @@ function evalQuantifier(
 			return
 		}
 		for (const value of domain) {
+			if (failed) return
+			if (++steps > maxSteps) {
+				failed = true
+				return
+			}
 			visit(idx + 1, childCtx(scope, { [binding.name]: value }))
 		}
 	}
@@ -877,7 +899,7 @@ function checkInstanceOf(val: FeelValue, typeName: string): boolean {
 		case "context":
 			return isFeelContext(val)
 		case "function":
-			return typeof val === "object" && val !== null && "call" in val
+			return isCallable(val)
 		case "Any":
 		case "any":
 			return true

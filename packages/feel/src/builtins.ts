@@ -14,6 +14,8 @@ import type {
 	FeelYearsMonthsDuration,
 } from "./types.js"
 import {
+	getEntry,
+	isCallable,
 	isFeelContext,
 	isFeelDate,
 	isFeelDateTime,
@@ -24,6 +26,7 @@ import {
 	isFeelTime,
 	isFeelYearsMonthsDuration,
 	num,
+	setEntry,
 } from "./types.js"
 
 // -------------------------------------------------------------------------
@@ -45,7 +48,7 @@ function dateToEpochDays(d: FeelDate): number {
 	// Days since 1970-01-01 (Gregorian proleptic)
 	const y = d.year - 1
 	let days = 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400)
-	for (let m = 1; m < d.month; m++) {
+	for (let m = 1; m < d.month && m <= 12; m++) {
 		days += daysInMonth(d.year, m)
 	}
 	days += d.day
@@ -246,7 +249,7 @@ function dayOfWeek(d: FeelDate): number {
 
 function dayOfYear(d: FeelDate): number {
 	let n = d.day
-	for (let m = 1; m < d.month; m++) n += daysInMonth(d.year, m)
+	for (let m = 1; m < d.month && m <= 12; m++) n += daysInMonth(d.year, m)
 	return n
 }
 
@@ -646,7 +649,7 @@ function escapeLeadingClassBracket(pattern: string): string {
 	return out
 }
 
-const COUNTED_REPETITION = /^\{\s*(\d+)\s*(?:(,)\s*(\d*)\s*)?\}/
+const COUNTED_REPETITION = /^\{\s*(\d+)\s*(?:(,)\s*(?:(\d+)\s*)?)?\}/
 const MAX_REPETITION_COUNT = 2 ** 32 - 1
 
 /**
@@ -1088,7 +1091,8 @@ reg("mode", (...args) => {
 		else counts.set(key, { value: n, count: 1 })
 	}
 	if (counts.size === 0) return []
-	const maxCount = Math.max(...[...counts.values()].map((e) => e.count))
+	let maxCount = 0
+	for (const e of counts.values()) maxCount = Math.max(maxCount, e.count)
 	// The most frequent values, in ascending order.
 	return [...counts.values()]
 		.filter((e) => e.count === maxCount)
@@ -1146,7 +1150,8 @@ reg("concatenate", (...args) => {
 	const flat = flattenToList(args)
 	const result: FeelValue[] = []
 	for (const v of flat) {
-		if (isFeelList(v)) result.push(...v)
+		// Item by item: spreading a long list into push() overflows the stack.
+		if (isFeelList(v)) for (const item of v) result.push(item)
 		else result.push(v)
 	}
 	return result
@@ -1251,13 +1256,16 @@ reg("index of", (list, match) => {
 function distinct(items: FeelValue[]): FeelValue[] {
 	const out: FeelValue[] = []
 	const keyed = new Set<unknown>()
+	const buckets = new Map<string, FeelValue[]>()
 	for (const item of items) {
 		const key = scalarKey(item)
 		if (key !== undefined) {
 			if (keyed.has(key)) continue
 			keyed.add(key)
-		} else if (out.some((o) => sameItem(o, item))) {
-			continue
+		} else {
+			const bucket = bucketOf(buckets, item)
+			if (bucket.some((o) => sameItem(o, item))) continue
+			bucket.push(item)
 		}
 		out.push(item)
 	}
@@ -1274,6 +1282,67 @@ function scalarKey(v: FeelValue): unknown {
 	return undefined
 }
 
+/** How many values `structureKey` looks at, so that a large item costs no more than a small one. */
+const STRUCTURE_KEY_NODES = 64
+
+/**
+ * A key that equal (`sameItem`) structured values share. Different values may share it as well,
+ * so it only narrows down which items to compare; without it n items take n² comparisons.
+ */
+function structureKey(v: FeelValue): string {
+	if (isFeelDate(v)) return `date ${dateToEpochDays(v)}`
+	if (isFeelDayTimeDuration(v)) return `seconds ${v.seconds}`
+	if (isFeelYearsMonthsDuration(v)) return `months ${v.months}`
+	if (isFeelTime(v)) return `time ${secondsKey(v, 0)}`
+	if (isFeelDateTime(v) && isFeelDate(v.date)) {
+		const day = dateToEpochDays(v.date)
+		return `date-time ${secondsKey(v.time, day, day * 86400)}`
+	}
+	let budget = STRUCTURE_KEY_NODES
+	const visit = (x: FeelValue): string => {
+		if (--budget < 0) return ""
+		if (isFeelNumber(x)) return numberKey(x)
+		if (typeof x === "string") return JSON.stringify(x)
+		if (isFeelList(x)) {
+			let key = `[${x.length}`
+			for (let i = 0; i < x.length && budget > 0; i++) key += `,${visit(x[i] ?? null)}`
+			return `${key}]`
+		}
+		if (x !== null && isFeelContext(x)) {
+			// Entry order does not count for equality, so the keys go in one fixed order.
+			const names = Object.keys(x).sort()
+			let key = `{${names.length}`
+			for (let i = 0; i < names.length && budget > 0; i++) {
+				const name = names[i] as string
+				key += `,${JSON.stringify(name)}:${visit(x[name] ?? null)}`
+			}
+			return `${key}}`
+		}
+		return typeof x === "boolean" ? String(x) : valueType(x)
+	}
+	return visit(v)
+}
+
+/** The instant a time names, in seconds from `base`; empty for a time that has none. */
+function secondsKey(t: FeelTime, epochDays: number, base = 0): string {
+	if (!isFeelTime(t)) return ""
+	const whole = base + timeToWholeSeconds(t, epochDays)
+	return Number.isFinite(whole) && Number.isFinite(t.second)
+		? String(exactSeconds(whole, t.second))
+		: ""
+}
+
+/** The bucket of `buckets` that holds every value equal to `item`. */
+function bucketOf<T>(buckets: Map<string, T[]>, item: FeelValue): T[] {
+	const key = structureKey(item)
+	let bucket = buckets.get(key)
+	if (!bucket) {
+		bucket = []
+		buckets.set(key, bucket)
+	}
+	return bucket
+}
+
 reg("union", (...args) => distinct(args.flatMap((v) => (isFeelList(v) ? v : [v]))))
 
 reg("distinct values", (list) => (isFeelList(list) ? distinct(list) : null))
@@ -1284,17 +1353,20 @@ reg("duplicate values", (list) => {
 	if (!isFeelList(list)) return null
 	// Each value that occurs more than once, in the order it first occurs.
 	// Numbers, strings and booleans are counted by key; structured values
-	// (dates, lists, contexts) are compared against the groups seen so far.
+	// (dates, lists, contexts) are compared against the groups that could match.
 	type Group = { item: FeelValue; count: number }
 	const groups: Group[] = []
 	const byKey = new Map<unknown, Group>()
+	const buckets = new Map<string, Group[]>()
 	for (const item of list) {
 		const key = scalarKey(item)
-		let group = key !== undefined ? byKey.get(key) : groups.find((g) => sameItem(g.item, item))
+		const bucket = key === undefined ? bucketOf(buckets, item) : undefined
+		let group = bucket ? bucket.find((g) => sameItem(g.item, item)) : byKey.get(key)
 		if (!group) {
 			group = { item, count: 0 }
 			groups.push(group)
-			if (key !== undefined) byKey.set(key, group)
+			if (bucket) bucket.push(group)
+			else byKey.set(key, group)
 		}
 		group.count++
 	}
@@ -1329,10 +1401,9 @@ reg("flatten", (list) => {
 reg("sort", (list, fn) => {
 	if (!isFeelList(list)) return null
 	const sorted = [...list]
-	if (fn !== undefined && fn !== null && typeof fn === "object" && "call" in fn) {
-		const f = fn as FeelFunction
+	if (fn !== undefined && isCallable(fn)) {
 		sorted.sort((a, b) => {
-			const r = f.call([a, b])
+			const r = fn.call([a, b])
 			return r === true ? -1 : r === false ? 1 : 0
 		})
 	} else {
@@ -1389,7 +1460,7 @@ reg("get value", (ctx, key) => {
 	for (const step of path) {
 		const name = toStr(step)
 		if (name === null || !isFeelContext(current)) return null
-		const next: FeelValue | undefined = current[name]
+		const next: FeelValue | undefined = getEntry(current, name)
 		if (next === undefined) return null
 		current = next
 	}
@@ -1415,15 +1486,15 @@ function putPath(ctx: FeelContext, path: FeelValue[], value: FeelValue): FeelVal
 	if (name === null) return null
 	const result: FeelContext = { ...ctx }
 	if (path.length === 1) {
-		result[name] = value
+		setEntry(result, name, value)
 		return result
 	}
-	const nested: FeelValue | undefined = result[name]
+	const nested: FeelValue | undefined = getEntry(result, name)
 	// A step onto something that is not a context has nowhere to go.
 	if (nested !== undefined && !isFeelContext(nested)) return null
 	const inner = putPath(nested ?? {}, path.slice(1), value)
 	if (inner === null) return null
-	result[name] = inner
+	setEntry(result, name, inner)
 	return result
 }
 
@@ -1436,7 +1507,7 @@ reg("context merge", (...args) => {
 	const result: FeelContext = {}
 	for (const v of contexts) {
 		if (!isFeelContext(v)) return null
-		for (const [k, cv] of Object.entries(v)) result[k] = cv
+		for (const [k, cv] of Object.entries(v)) setEntry(result, k, cv)
 	}
 	return result
 })
@@ -1449,8 +1520,8 @@ reg("context", (entries) => {
 		const k = item.key
 		if (typeof k !== "string") return null
 		// An entry naming a key already set is a conflict, not an overwrite.
-		if (k in result) return null
-		result[k] = item.value !== undefined ? item.value : null
+		if (Object.hasOwn(result, k)) return null
+		setEntry(result, k, item.value !== undefined ? item.value : null)
 	}
 	return result
 })

@@ -23,8 +23,9 @@ const definitions = Bpmn.createProcess("LoanApproval")
 	// Fetch credit score from external bureau
 	.restConnector("fetchCreditScore", {
 		name: "Fetch Credit Score",
-		method: "GET",
-		url: '=creditBureauUrl + "/score/" + applicant.ssn',
+		method: "POST",
+		url: '=creditBureauUrl + "/score"',
+		body: "={ssn: applicant.ssn}",
 		authentication: { type: "bearer", token: "=secrets.CREDIT_BUREAU_TOKEN" },
 		resultVariable: "creditBureauResponse",
 		resultExpression: "=creditBureauResponse.body",

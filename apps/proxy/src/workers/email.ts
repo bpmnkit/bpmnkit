@@ -1,5 +1,5 @@
 import type { WorkerJob } from "../worker.js"
-import { interpolate } from "../worker.js"
+import { interpolate, redactSecrets } from "../worker.js"
 
 export const JOB_TYPE_FETCH = "io.bpmnkit:email:fetch:1"
 export const JOB_TYPE_SEND = "io.bpmnkit:email:send:1"
@@ -26,7 +26,7 @@ export async function handleFetch(job: WorkerJob): Promise<Record<string, unknow
 	const unreadOnly = interpolate(h.unreadOnly ?? "true", vars) !== "false"
 	const resultVariable = interpolate(h.resultVariable ?? "emails", vars)
 
-	console.log(`[worker:email:fetch] folder=${folder} limit=${limit}`)
+	console.log(`[worker:email:fetch] folder=${redactSecrets(job, folder)} limit=${limit}`)
 
 	const { ImapFlow } = await import("imapflow")
 
@@ -108,7 +108,7 @@ export async function handleSend(job: WorkerJob): Promise<Record<string, unknown
 	const smtpUser = interpolate(h.smtpUser ?? "", vars)
 	const smtpPassword = interpolate(h.smtpPassword ?? "", vars)
 	const smtpSecure = interpolate(h.smtpSecure ?? "false", vars) !== "false"
-	const from = interpolate(h.from ?? smtpUser, vars)
+	const from = h.from === undefined ? smtpUser : interpolate(h.from, vars)
 
 	const to = String(vars.to ?? h.to ?? "")
 	const subject = String(vars.subject ?? h.subject ?? "")

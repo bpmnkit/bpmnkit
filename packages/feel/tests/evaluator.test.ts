@@ -464,6 +464,13 @@ describe("fuzz regressions", () => {
 		expect(eval_("every x in 1..1001, y in 1..1000 satisfies x > 0")).toBeNull()
 	}, 60_000)
 
+	it("counts values that lead to no combination towards the limit", () => {
+		expect(eval_("for a in 1..10, b in [] return 1")).toEqual([])
+		const loops = "a in 1..1000000, b in 1..1000000, c in []"
+		expect(eval_(`for ${loops} return 1`)).toBeNull()
+		expect(eval_(`some ${loops} satisfies true`)).toBeNull()
+	}, 60_000)
+
 	it("refuses a range past MAX_ITERATIONS before stepping through it", () => {
 		// Counted work, not wall-clock: stepping would do ~1M additions per range; refusing from the
 		// span alone does a handful.
@@ -612,3 +619,81 @@ function minMs(run: () => unknown, runs = 3): number {
 	}
 	return best
 }
+
+describe("entry names every JS object inherits", () => {
+	it("are not entries unless the context has them", () => {
+		expect(eval_("{}.constructor")).toBeNull()
+		expect(eval_("{}.__proto__")).toBeNull()
+		expect(eval_("[{}].toString")).toEqual([null])
+		expect(eval_('get value({}, "constructor")')).toBeNull()
+		expect(eval_("sum.call")).toBeNull()
+		expect(eval_("constructor(1)")).toBeNull()
+		expect(eval_("{toString: 1}.toString")).toBe(1)
+		expect(eval_('context([{key: "constructor", value: 1}]).constructor')).toBe(1)
+	})
+
+	it("__proto__ is an ordinary key wherever a context is written", () => {
+		const own = '{"__proto__":{"a":1}}'
+		for (const source of [
+			'{"__proto__": {a: 1}}',
+			'context put({}, "__proto__", {a: 1})',
+			'context put({}, ["__proto__", "a"], 1)',
+			'context([{key: "__proto__", value: {a: 1}}])',
+			"context merge([ctx])",
+		]) {
+			const vars = { ctx: JSON.parse(own) }
+			expect(JSON.stringify(eval_(source, vars)), source).toBe(own)
+			expect(eval_(`(${source}).a`, vars), source).toBeNull()
+		}
+		expect(eval_("(function(__proto__) a(1))({a: sum})")).toBeNull()
+		expect(eval_("[ctx][a = 1]", { ctx: JSON.parse(own) })).toEqual([])
+	})
+
+	it("a context with a `type` entry of function is not callable", () => {
+		expect(eval_('{type: "function", call: 1}(2)')).toBeNull()
+		expect(eval_('{f: {type: "function", call: {}.constructor}, r: f(1)}.r')).toBeNull()
+		expect(eval_('{type: "function"}.type')).toBe("function")
+	})
+})
+
+describe("work stays in proportion to the input", () => {
+	it("a filter nested in filter conditions evaluates each condition once per item", () => {
+		let source = "true"
+		for (let i = 0; i < 60; i++) source = `[1][(${source}) != null]`
+		expect(eval_(source)).toEqual([1])
+	})
+
+	it("a context that looks like a date with a far-off month does not count up to it", () => {
+		const source = '{type: "date", year: 2000, month: 1000000000000, day: 1}'
+		expect(() => eval_(`day of year(${source})`)).not.toThrow()
+		expect(() => eval_(`${source} < ${source}`)).not.toThrow()
+	})
+
+	it("many distinct structured values are compared only with likely matches", () => {
+		const items = Array.from({ length: 60_000 }, (_, i) => ({ a: i, b: [i] }))
+		expect(eval_("count(distinct values(xs))", { xs: items })).toBe(60_000)
+		expect(eval_("duplicate values(xs)", { xs: [...items, { b: [7], a: 7 }] })).toEqual([
+			{ a: 7, b: [7] },
+		])
+	}, 60_000)
+
+	it("equal temporals written differently are still one distinct value", () => {
+		expect(eval_('count(distinct values([@"10:00:00Z", @"11:00:00+01:00"]))')).toBe(1)
+		expect(
+			eval_('count(distinct values([@"2024-01-01T00:30:00+01:00", @"2023-12-31T23:30:00Z"]))'),
+		).toBe(1)
+		expect(eval_('count(distinct values([@"P1D", @"PT24H", @"P1Y", @"P12M"]))')).toBe(2)
+	})
+
+	it("mode and concatenate take long lists", () => {
+		const xs = Array.from({ length: 200_000 }, (_, i) => i)
+		expect(eval_("count(mode(xs))", { xs })).toBe(200_000)
+		expect(eval_("count(concatenate([xs, xs]))", { xs })).toBe(400_000)
+	}, 60_000)
+
+	it("a long unclosed counted repetition is rejected in linear time", () => {
+		expect(eval_('matches("a", p)', { p: `a{1,${" ".repeat(400_000)}x` })).toBeNull()
+		expect(eval_('matches("aa", "^a{ 1 , 2 }$")')).toBe(true)
+		expect(eval_('matches("aaa", "^a{2, }$")')).toBe(true)
+	})
+})

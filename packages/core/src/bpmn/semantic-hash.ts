@@ -71,36 +71,56 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+/** A canonical value with its JSON text, which is what array entries are ordered by. */
+interface Canonical {
+	readonly value: JsonValue
+	readonly text: string
+}
+
 /**
  * Canonicalises a value: drops empties, sorts object keys, and sorts array
  * entries by their own canonical form so ordering cannot affect the result.
+ *
+ * The text is put together from the parts' own texts: serialising each subtree
+ * again at every level it is nested in costs the square of the depth.
  */
-function canonicalise(value: unknown, excludedKeys?: ReadonlySet<string>): JsonValue | undefined {
+function canonicalise(value: unknown, excludedKeys?: ReadonlySet<string>): Canonical | undefined {
 	if (value === undefined || value === null) return undefined
 	if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-		return value
+		return { value, text: JSON.stringify(value) }
 	}
 
 	if (Array.isArray(value)) {
 		const entries = value
 			.map((entry) => canonicalise(entry))
-			.filter((entry): entry is JsonValue => entry !== undefined)
-			.map((entry) => [JSON.stringify(entry), entry] as const)
-			.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-			.map(([, entry]) => entry)
-		return entries.length > 0 ? entries : undefined
+			.filter((entry): entry is Canonical => entry !== undefined)
+			.sort(({ text: left }, { text: right }) => (left < right ? -1 : left > right ? 1 : 0))
+		if (entries.length === 0) return undefined
+		return {
+			value: entries.map((entry) => entry.value),
+			text: `[${entries.map((entry) => entry.text).join(",")}]`,
+		}
 	}
 
 	if (!isRecord(value)) return undefined
 
 	const result: Record<string, JsonValue> = {}
+	const texts = new Map<string, string>()
 	for (const key of Object.keys(value).sort()) {
 		if (excludedKeys?.has(key)) continue
 		if (isExcludedAttribute(key)) continue
 		const projected = canonicalise(value[key])
-		if (projected !== undefined) result[key] = projected
+		if (projected === undefined) continue
+		result[key] = projected.value
+		texts.set(key, projected.text)
 	}
-	return Object.keys(result).length > 0 ? result : undefined
+	// The object's own key order, which puts integer-like keys first, is the order JSON has.
+	const keys = Object.keys(result)
+	if (keys.length === 0) return undefined
+	return {
+		value: result,
+		text: `{${keys.map((key) => `${JSON.stringify(key)}:${texts.get(key)}`).join(",")}}`,
+	}
 }
 
 /**
@@ -162,7 +182,7 @@ export interface SemanticProjection {
  * @param definitions - The model to project.
  */
 export function projectSemantics(definitions: BpmnDefinitions): SemanticProjection {
-	const value = canonicalise(definitions, EXCLUDED_DEFINITIONS_KEYS) ?? {}
+	const value = canonicalise(definitions, EXCLUDED_DEFINITIONS_KEYS)?.value ?? {}
 	const elements = new Map<string, JsonValue>()
 	collectElements(value, elements)
 	return { value, elements }

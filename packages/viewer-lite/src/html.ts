@@ -27,7 +27,10 @@ const EMPTY_VIEWER =
 const DEFAULT_TITLE = "BPMN diagram"
 
 // CDATA sections and comments hold `<` literally; everything else cannot.
-const LITERAL = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g
+const LITERAL_OPEN = /<!\[CDATA\[|<!--/g
+// Either of these can change how an HTML parser finds the end of a script element.
+const SCRIPT_STATE_CDATA = /<(?=!--|script)/gi
+const SCRIPT_STATE_COMMENT = /<(?=script)/gi
 const END_TAG = /<\/script/gi
 const HAS_END_TAG = /<\/script/i
 
@@ -72,14 +75,31 @@ function themeCss(theme: string | undefined, colors: HtmlOptions["colors"]): str
 	return css
 }
 
+/** CDATA sections and comments, in one pass: an unclosed opener is plain text. */
+function* literals(xml: string): Generator<{ at: number; text: string }> {
+	const unclosed = new Set<string>()
+	let next = 0
+	for (const m of xml.matchAll(LITERAL_OPEN)) {
+		const close = m[0] === "<!--" ? "-->" : "]]>"
+		if (m.index < next || unclosed.has(close)) continue
+		const end = xml.indexOf(close, m.index + m[0].length)
+		if (end === -1) {
+			unclosed.add(close)
+			continue
+		}
+		next = end + close.length
+		yield { at: m.index, text: xml.slice(m.index, next) }
+	}
+}
+
 const escapeHtml = (s: string): string =>
 	s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 
 /**
  * Makes BPMN XML safe inside `<script type="application/bpmn+xml">` without
  * changing what it parses to: an HTML parser ends that element at the first
- * `</script`, and the viewer reads the raw text, so only XML-level escapes
- * survive.
+ * `</script` (and `<!--` with `<script` changes which one counts), and the viewer
+ * reads the raw text, so only XML-level escapes survive.
  */
 export function escapeXmlForScript(xml: string): string {
 	let out = ""
@@ -92,14 +112,15 @@ export function escapeXmlForScript(xml: string): string {
 		}
 		return s
 	}
-	for (const m of xml.matchAll(LITERAL)) {
-		const at = m.index ?? 0
+	for (const { at, text } of literals(xml)) {
 		out += plain(xml.slice(last, at))
-		last = at + m[0].length
-		out += m[0].startsWith("<![CDATA[")
+		last = at + text.length
+		out += text.startsWith("<![CDATA[")
 			? // Close and reopen the section so the text is the same after parsing.
-				m[0].replace(END_TAG, (t) => `</]]><![CDATA[${t.slice(2)}`)
-			: m[0].replace(END_TAG, (t) => `<\\${t.slice(1)}`)
+				text
+					.replace(END_TAG, (t) => `</]]><![CDATA[${t.slice(2)}`)
+					.replace(SCRIPT_STATE_CDATA, "<]]><![CDATA[")
+			: text.replace(END_TAG, (t) => `<\\${t.slice(1)}`).replace(SCRIPT_STATE_COMMENT, "<\\")
 	}
 	return out + plain(xml.slice(last))
 }

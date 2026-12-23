@@ -1,6 +1,7 @@
 import type { Env } from "../env.js"
 import { deleteDrop, getDrop, listReports, setReportStatus } from "../lib/db.js"
 import { json, timingSafeEqual } from "../lib/http.js"
+import { purgeRoom } from "../room.js"
 
 function authorized(request: Request, env: Env): boolean {
 	const token = env.DROP_ADMIN_TOKEN
@@ -50,7 +51,11 @@ export async function handleAdmin(
 		if (request.method === "DELETE") {
 			const ban = url.searchParams.get("ban") === "1"
 			const ok = await deleteDrop(env.DB, shareId, { ban, now })
-			return ok ? json({ ok: true, banned: ban }) : json({ error: "not found" }, { status: 404 })
+			// Also when the row is already gone, so repeating a delete retries a purge that failed.
+			const roomPurged = await purgeRoom(env, shareId)
+			return ok
+				? json({ ok: true, banned: ban, roomPurged })
+				: json({ error: "not found" }, { status: 404 })
 		}
 	}
 

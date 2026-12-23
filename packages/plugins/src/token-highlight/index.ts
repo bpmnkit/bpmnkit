@@ -70,12 +70,12 @@ export function createTokenHighlightPlugin(): CanvasPlugin & { api: TokenHighlig
 	// ── Helpers ──────────────────────────────────────────────────────────────
 
 	function shapeEl(id: string): SVGGElement | undefined {
-		const el = canvasApi?.viewportEl.querySelector(`[data-bpmnkit-id="${id}"]`)
+		const el = canvasApi?.viewportEl.querySelector(`[data-bpmnkit-id="${CSS.escape(id)}"]`)
 		return el instanceof SVGGElement ? el : undefined
 	}
 
 	function edgeEl(id: string): SVGGElement | undefined {
-		const el = canvasApi?.viewportEl.querySelector(`[data-bpmnkit-id="${id}"]`)
+		const el = canvasApi?.viewportEl.querySelector(`[data-bpmnkit-id="${CSS.escape(id)}"]`)
 		return el instanceof SVGGElement ? el : undefined
 	}
 

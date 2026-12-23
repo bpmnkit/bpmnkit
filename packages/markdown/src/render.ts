@@ -95,12 +95,12 @@ export function renderBpmnBlock(
 		return { ok: false, error, html: errorHtml(lang, error) }
 	}
 
-	const title = options.title?.trim() || defaultTitle(defs)
+	const title = oneLine(options.title?.trim() || defaultTitle(defs))
 	const id = `bpmn-${hash(`${lang}\0${code}\0${title}`)}`
 	const svg = themeSvg(exportSvg(defs), {
 		id,
 		title,
-		description: describe(defs),
+		description: oneLine(describe(defs)),
 		theme: options.theme ?? "auto",
 		maxWidth: options.maxWidth,
 	})
@@ -185,6 +185,12 @@ function describe(defs: BpmnDefinitions): string {
 		: "BPMN process diagram."
 }
 
+/** Names may hold line breaks; `<title>`, `<desc>` and the Markdown alt text are one line. */
+function oneLine(text: string): string {
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is replaced
+	return text.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ")
+}
+
 function errorHtml(lang: BpmnLang, error: string): string {
 	return [
 		`<div class="bpmnkit-diagram-error" style="margin:1.5em 0;padding:12px 16px;border:1px solid var(--bpmnkit-danger, #dc2626);color:var(--bpmnkit-fg, #1a1a2e);background:var(--bpmnkit-surface, #ffffff)">`,
@@ -216,7 +222,7 @@ export function parseFenceInfo(info: string): { lang: string; attrs: Record<stri
 
 export function parseFenceMeta(meta: string | null | undefined): Record<string, string> {
 	const attrs: Record<string, string> = {}
-	for (const m of (meta ?? "").matchAll(/([\w-]+)=(?:"([^"]*)"|(\S+))/g)) {
+	for (const m of (meta ?? "").matchAll(/(?<![\w-])([\w-]+)=(?:"([^"]*)"|(\S+))/g)) {
 		const key = m[1]
 		if (key) attrs[key] = m[2] ?? m[3] ?? ""
 	}

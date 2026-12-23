@@ -1,5 +1,37 @@
 # Progress
 
+## 2026-12-23 — limits for call depth, loop instances and generated flows
+
+- engine: `EngineOptions.maxCallDepth` (1,000) and `maxLoopInstances` (100,000); past them the instance fails. FEEL: loop values without a combination count towards *bindings* × 1,000,000; exponents past ±13,000 print short. Process text: at most 10,000 flows led past boundary events.
+
+## 2026-12-23 — core, FEEL and engine: long and unusual input
+
+- FEEL: own-entry lookup and writes for contexts and scopes (`getEntry`/`setEntry`), only real callables are functions; nested filters, the formatter, far-apart exponents, month loops, distinct values and long names no longer blow up.
+- core: process text (edges indexed in `flow-edges.ts`, line regexes replaced by scans), compact stream, XML/JSON patch (`xml/align.ts`), validation lookups indexed in `ZeebeContext`, semantic hash text built bottom-up, band ordering, repeated ids in auto-layout; DI colours in SVG limited to plain colours.
+- engine: ids and variable names escaped in patterns, linear secret and condition scans. profiles: own-key lookups, store errors without file content.
+
+## 2026-12-23 — core: faster condition-list and title matching
+
+- `optimize()` and `parseProcessText()` take linear time on long condition and title text. A condition list without commas between items is no longer reported as a literal condition.
+
+## 2026-12-23 — rendering and output hardening
+
+- plugins: form HTML components and template hints go through an allowlist (`src/shared/sanitize-html.ts`); documentation links only for http(s); FEEL results and input chips are set as text; element ids are escaped in selectors.
+- markdown: output paths written in a document must be relative `.svg` paths; `bpmnkit-md` keeps them inside the working directory, the file's directory or `--out-dir`. Linear scanning of fences and code blocks here and in viewer-lite.
+- canvas/editor accept only plain DI colours; ascii removes terminal control characters and stores only drawn cells; viewer-lite, docspack and astro-shared escape/path edge cases.
+- studio "Try it" simulates requests that use secrets; vscode notifications show external text as plain text; demo server answers this machine only; example 03 sends the SSN in a body; landing pins the asciinema player with SRI.
+
+## 2026-12-23 — hardening: proxy, CLI, drop, API client, workflows
+
+- `apps/proxy`: CLI worker passes placeholder values as environment variables and checks every command against `BPMNKIT_CLI_ALLOWED`; secrets resolve only in task headers and are redacted from logs and job errors; JS worker runs in `isolated-vm`; async sandbox runs are bounded after an `await`; MCP tools call only operations in the spec and write only plain file names; request errors answer 400/500; metadata and `configFolder` stay in the workspace root.
+- `apps/proxy`: built-in workers and the file-watch trigger serve only clusters with a loopback base URL; `BPMNKIT_WORKERS_REMOTE=true` allows others (behaviour change).
+- `apps/proxy`: `/secrets/*` serves only the environment variables named in `BPMNKIT_SECRETS` (behaviour change); Studio's Settings page says so.
+- `apps/proxy`: Copilot runs disable the MCP servers of the user's `mcp-config.json` by name, Gemini runs allow none; SECURITY.md states what Copilot keeps.
+- Workflows: actions pinned by SHA (bosun-owned files and `actions/download-artifact` in `release-cli.yml` excepted); `mcp-publisher` and `cargo-dist` install from pinned, checksum-checked modules. Dev tools: vite 8.4.5, shell-quote 1.12, cross-spawn 7.1.
+- `apps/drop`: pinned drops stay pinned; delete and expiry empty the live room; expiry works in chunks; AI limits and budget are atomic, with 3 uncached reviews per hour; restore takes the human check.
+- CLI, `@bpmnkit/api`, `@bpmnkit/connector-gen`, `casen-report`: credentials hidden in error output and logs; one token refresh per request; control characters replaced in terminal output; names from specs stay in their FEEL position and the base URL is added once; report values escaped. `yaml` ^2.8.3.
+- Workflows: the consumable check runs in its own read-only job before release; checksum-verified wasm-pack everywhere; explicit read-only permissions.
+
 ## 2026-12-23 — mainfix #386: stale Cargo.lock after version packages
 
 - #376 bumped the landkit crates to 0.10.0 in their `Cargo.toml` but left `Cargo.lock` at 0.9.1, so `cargo clippy --locked` (bosun `lint` gate) failed on main. `Cargo.lock` regenerated (`cargo update -w`, 4 workspace entries only). Closes #386.
@@ -332,7 +364,6 @@ Routes lazy-load (entry chunk 957 KB → 162 KB gzip; dead `manualChunks` rule d
 
 Autosave flushes on unmount/`pagehide`/hidden tab and `beforeunload` prompts while pending (`lib/model-io.ts`). Welcome "Start from scratch" creates `Untitled N` and opens it; New Model modal focuses the name, prefilled. Import parses first, toasts `file: msg` per bad file, rejects unknown extensions. `editor.load` is guarded (ErrorState + Download raw). Minimap mounted, `M` toggles.
 
-
 ## 2026-12-09 — Fly appliance: health check during warm-up, build context
 
 First live `deploy.sh` failed: the builder ran `--warm` (minutes on a cold volume) before binding,
@@ -664,7 +695,6 @@ Engine evaluates exactly inside FEEL (`amount * 1.1 <= 110` takes the conditiona
 ## 2026-11-25 — @bpmnkit/feel: Decimal128 numbers (#320)
 
 FEEL numbers are now `FeelNumber` (DMN Decimal128: 34 significant digits, HALF_EVEN, Java `BigDecimal` semantics as in Camunda's feel-scala) instead of float64. `0.1 + 0.2 = 0.3`, `amount * 1.1 <= 110` (amount 100) and `floor(0.29 * 100) = 29` now agree with Camunda 8.10.10; `1 / 3` has 34 digits and `9007199254740993 + 1` is exact. Literals, arithmetic, comparisons, integer `**`, ranges, aggregates (`sum`, `mean`, `median`, `mode`, `product`), `modulo` and the rounding functions are exact; `sqrt`, `exp`, `log`, `stddev`'s root and fractional `**` stay float64. `string()` keeps the scale (`110.0`, `decimal(1, 2)` is `1.00`). `evaluate` still takes plain JS numbers in `vars` (converted at the edge); `toJs`/`fromJs` convert results. Breaking: results and the number AST node hold `FeelNumber`, not `number`. Conformance: 9 FEEL cases re-recorded (arithmetic 8/15/23/26/27, fuzz 2/7/8/24). DMN TCK unchanged at 1,941 / 2,053; it now matches exactly apart from the float64 functions.
-
 
 ## 2026-11-25 — bpmnkit-feel: Decimal128 numbers (#320, Rust side)
 

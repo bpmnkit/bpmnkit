@@ -82,7 +82,13 @@ function splitPairs(part: string): string[] {
 		else if (ch === "(" || ch === "[" || ch === "{") depth++
 		else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1)
 		else if (ch === "=" && part[i + 1] === "=" && depth === 0) break
-		else if (/\s/.test(ch ?? "") && depth === 0 && /^\s+[A-Za-z_][\w.]*\*?=/.test(part.slice(i))) {
+		else if (
+			/\s/.test(ch ?? "") &&
+			// Only where the spaces start: the rest of them lead to the same word
+			!/\s/.test(part[i - 1] ?? "") &&
+			depth === 0 &&
+			/^\s+[A-Za-z_][\w.]*\*?=/.test(part.slice(i))
+		) {
 			pairs.push(part.slice(start, i))
 			start = i + 1
 		}

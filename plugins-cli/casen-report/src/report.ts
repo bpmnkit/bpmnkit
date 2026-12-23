@@ -124,7 +124,7 @@ ${tbody}
 </html>`
 }
 
-function esc(s: string): string {
+export function esc(s: string): string {
 	return s
 		.replace(/&/g, "&amp;")
 		.replace(/</g, "&lt;")
@@ -133,5 +133,5 @@ function esc(s: string): string {
 }
 
 export function badge(text: string, cls: string): string {
-	return `<span class="badge badge-${cls}">${text}</span>`
+	return `<span class="badge badge-${esc(cls)}">${esc(text)}</span>`
 }

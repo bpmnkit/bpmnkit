@@ -38,12 +38,21 @@ export interface EventRefs {
 	readonly messageCorrelationKeys: ReadonlyMap<string, string>
 }
 
+/** Zeebe's own default for how deep call activities nest. */
+export const DEFAULT_MAX_CALL_DEPTH = 1_000
+/** Far above a real multi-instance body, far below what exhausts memory. */
+export const DEFAULT_MAX_LOOP_INSTANCES = 100_000
+
 /** What an instance needs from the {@link Engine} that started it. */
 export interface InstanceHost {
 	readonly processes: ReadonlyMap<string, BpmnProcess>
 	readonly refs: EventRefs
 	/** See `EngineOptions.lenientConditions`. */
 	lenientConditions: boolean
+	/** See `EngineOptions.maxCallDepth`. */
+	readonly maxCallDepth: number
+	/** See `EngineOptions.maxLoopInstances`. */
+	readonly maxLoopInstances: number
 	broadcastSignal(name: string, variables: Record<string, unknown> | undefined): void
 	startChild(
 		process: BpmnProcess,
@@ -55,6 +64,8 @@ export interface InstanceHost {
 
 /** How a call activity's child instance hands an uncaught error or escalation to its caller. */
 export interface ParentLink {
+	/** How many call activities lead to the child: 1 for a child of a top-level instance. */
+	readonly depth: number
 	/** Returns true when the calling instance caught it. */
 	propagate(
 		kind: "error" | "escalation",
@@ -1512,6 +1523,15 @@ export class ProcessInstance {
 			return
 		}
 
+		const depth = (this.parent?.depth ?? 0) + 1
+		if (depth > host.maxCallDepth) {
+			this.failElement(
+				el.id,
+				`Call activity "${el.id}" would be nested ${depth} calls deep, more than maxCallDepth (${host.maxCallDepth})`,
+			)
+			return
+		}
+
 		const parentVars = this.variables.getAll(token.varScopeId)
 		const childVars = called.propagateAllParentVariables
 			? parentVars
@@ -1521,6 +1541,7 @@ export class ProcessInstance {
 
 		const outcome = await new Promise<{ variables: Vars } | { error: string }>((resolve) => {
 			const child = host.startChild(process, childVars, this.beforeComplete, {
+				depth,
 				propagate: (kind, code, vars) =>
 					this.alive(token) && this.propagate(kind, code, ctx, token, vars),
 			})
@@ -1561,6 +1582,15 @@ export class ProcessInstance {
 		ctx: ScopeCtx,
 	): Promise<void> {
 		const loop = parseZeebeLoop(lc.extensionElements)
+		const maxInstances = this.host?.maxLoopInstances ?? DEFAULT_MAX_LOOP_INSTANCES
+		const tooMany = (count: number): boolean => {
+			if (count <= maxInstances) return false
+			this.failElement(
+				el.id,
+				`Multi-instance "${el.id}" would run ${count} instances, more than maxLoopInstances (${maxInstances})`,
+			)
+			return true
+		}
 		let items: unknown[]
 		if (loop.inputCollection !== undefined && loop.inputCollection.trim() !== "") {
 			const value = this.evalFeel(loop.inputCollection, ctx.scopeId, {
@@ -1574,6 +1604,7 @@ export class ProcessInstance {
 				)
 				return
 			}
+			if (tooMany(value.length)) return
 			items = value
 		} else if (lc.loopCardinality !== undefined && lc.loopCardinality.text.trim() !== "") {
 			const n = this.evalFeel(lc.loopCardinality.text, ctx.scopeId, {
@@ -1587,6 +1618,7 @@ export class ProcessInstance {
 				)
 				return
 			}
+			if (tooMany(n)) return
 			items = Array.from({ length: n }, (_, i) => i + 1)
 		} else {
 			this.failElement(

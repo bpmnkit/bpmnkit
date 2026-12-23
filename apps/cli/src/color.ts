@@ -24,6 +24,15 @@ export const magenta = wrap("35", "39")
 export const cyan = wrap("36", "39")
 export const white = wrap("37", "39")
 
+/**
+ * Replaces the control characters of a value that goes to the terminal, so that only the CLI's own
+ * codes act on it. Newline and tab stay. Apply it before colouring.
+ */
+export function printable(s: string): string {
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to replace
+	return s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)/g, "\ufffd")
+}
+
 /** Check if colors should be enabled given env + TTY state. */
 export function shouldUseColor(noColorFlag: boolean): boolean {
 	if (noColorFlag) return false

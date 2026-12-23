@@ -61,28 +61,31 @@ const BUILTIN_NAMES = new Set([
 	"from json",
 ])
 
-// All strict prefixes of multi-word built-in names
-const BUILTIN_PREFIXES = ((): Set<string> => {
-	const s = new Set<string>()
-	for (const name of BUILTIN_NAMES) {
-		const parts = name.split(" ")
-		for (let i = 1; i < parts.length; i++) {
-			s.add(parts.slice(0, i).join(" "))
-		}
-	}
-	return s
-})()
-
-/** Every strict prefix of the given multi-word names. */
-function prefixesOf(names: Iterable<string>): Set<string> {
-	const prefixes = new Set<string>()
-	for (const name of names) {
-		if (!name.includes(" ")) continue
-		const parts = name.split(" ")
-		for (let i = 1; i < parts.length; i++) prefixes.add(parts.slice(0, i).join(" "))
-	}
-	return prefixes
+/** The words that can follow in a multi-word name, and whether a name may end here. */
+interface NameTree {
+	next: Map<string, NameTree>
+	isName: boolean
 }
+
+/** Multi-word names by word: a set of every prefix grows with the square of a name's length. */
+function nameTree(names: Iterable<string>): NameTree {
+	const root: NameTree = { next: new Map(), isName: false }
+	for (const name of names) {
+		let node = root
+		for (const word of name.split(" ")) {
+			let child = node.next.get(word)
+			if (!child) {
+				child = { next: new Map(), isName: false }
+				node.next.set(word, child)
+			}
+			node = child
+		}
+		node.isName = true
+	}
+	return root
+}
+
+const BUILTIN_NAME_TREE = nameTree(BUILTIN_NAMES)
 
 export interface ParseOptions {
 	/**
@@ -108,23 +111,13 @@ const MULTIWORD_TYPES = ["years and months duration", "days and time duration", 
 class Parser {
 	private tokens: FeelToken[]
 	private pos = 0
-	private readonly names: ReadonlySet<string>
-	private readonly namePrefixes: ReadonlySet<string>
+	private readonly scopeNames: NameTree | null
 	readonly errors: ParseError[] = []
 
 	constructor(input: string, options: ParseOptions = {}) {
 		this.tokens = tokenize(input).filter((t) => t.kind !== "whitespace" && t.kind !== "comment")
 		const scopeNames = options.names ? [...options.names].filter((n) => n.includes(" ")) : []
-		this.names = new Set(scopeNames)
-		this.namePrefixes = prefixesOf(scopeNames)
-	}
-
-	private isKnownName(name: string): boolean {
-		return BUILTIN_NAMES.has(name) || this.names.has(name)
-	}
-
-	private isKnownPrefix(name: string): boolean {
-		return BUILTIN_PREFIXES.has(name) || this.namePrefixes.has(name)
+		this.scopeNames = scopeNames.length > 0 ? nameTree(scopeNames) : null
 	}
 
 	private peek(offset = 0): FeelToken | undefined {
@@ -169,14 +162,17 @@ class Parser {
 		let name = first
 		let longest = first
 		let longestPos = this.pos
-		while (this.isKnownPrefix(name)) {
+		let builtin = BUILTIN_NAME_TREE.next.get(first)
+		let scoped = this.scopeNames?.next.get(first)
+		while (builtin || scoped) {
 			const next = this.peek()
 			if (!next || (next.kind !== "name" && next.kind !== "keyword")) break
-			const extended = `${name} ${next.value}`
-			if (!this.isKnownName(extended) && !this.isKnownPrefix(extended)) break
+			builtin = builtin?.next.get(next.value)
+			scoped = scoped?.next.get(next.value)
+			if (!builtin && !scoped) break
 			this.advance()
-			name = extended
-			if (this.isKnownName(name)) {
+			name += ` ${next.value}`
+			if (builtin?.isName || scoped?.isName) {
 				longest = name
 				longestPos = this.pos
 			}

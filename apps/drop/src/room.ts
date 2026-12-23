@@ -1,7 +1,13 @@
 import { semanticHash, sha256Hex } from "@bpmnkit/core"
 import type { EditorOp } from "@bpmnkit/editor/headless"
 import type { Env } from "./env.js"
-import { findBannedHashes, getFileRef, recordViews } from "./lib/db.js"
+import {
+	type DropStatus,
+	findBannedHashes,
+	getDropStatus,
+	getFileRef,
+	recordViews,
+} from "./lib/db.js"
 import {
 	type RoomDoc,
 	advance,
@@ -66,6 +72,34 @@ export const ROOM_COMMENT_PATH = "/internal/comment"
 /** Where the Worker posts a suggestion for the room to fan out; unreachable from outside, as above. */
 export const ROOM_SUGGESTION_PATH = "/internal/suggestion"
 
+/** Where the Worker tells the room its drop is gone; unreachable from outside, as above. */
+export const ROOM_PURGE_PATH = "/internal/purge"
+
+/** What a share id looks like, as the Worker's routes match it. */
+const SHARE_ID = /^[\w-]+$/
+
+/** How long the room trusts its last look at the drop's row while ops arrive. */
+const STATUS_TTL_MS = 5_000
+
+/**
+ * Empties a deleted drop's room and disconnects everyone in it.
+ *
+ * Never throws, so one room that cannot be reached does not stop the others.
+ *
+ * @returns Whether the room confirmed it.
+ */
+export async function purgeRoom(env: Env, shareId: string): Promise<boolean> {
+	try {
+		const stub = env.ROOM.get(env.ROOM.idFromName(shareId))
+		const res = await stub.fetch(`https://room${ROOM_PURGE_PATH}`, { method: "POST" })
+		if (!res.ok) throw new Error(`status ${res.status}`)
+		return true
+	} catch (err) {
+		console.error("room purge failed", shareId, err)
+		return false
+	}
+}
+
 /**
  * One instance per shareId: the room a drop's viewers share.
  *
@@ -113,6 +147,16 @@ export class DocRoom implements DurableObject {
 	 */
 	private readonly docs = new Map<string, RoomDoc>()
 
+	/**
+	 * The drop is gone, for good: share ids are never reused. A handler that was
+	 * waiting while the room was purged checks this before it ends, and removes
+	 * whatever it wrote since.
+	 */
+	private purged = false
+
+	/** The last look at the drop's row, shared by the ops that arrive meanwhile. */
+	private lastStatus: { at: number; status: Promise<DropStatus> } | null = null
+
 	constructor(
 		private readonly state: DurableObjectState,
 		private readonly env: Env,
@@ -131,13 +175,21 @@ export class DocRoom implements DurableObject {
 			this.broadcast({ type: "suggestion", suggestion })
 			return new Response(null, { status: 204 })
 		}
+		if (path === ROOM_PURGE_PATH && request.method === "POST") {
+			await this.purge()
+			return new Response(null, { status: 204 })
+		}
 		if (request.headers.get("Upgrade") !== "websocket") {
 			return new Response("expected a WebSocket upgrade", { status: 426 })
 		}
 
 		// The object knows its id, not the name it was derived from, so the first
 		// connection tells it which drop it belongs to.
-		const shareId = new URL(request.url).pathname.split("/").pop() ?? ""
+		const shareId = path.split("/").pop() ?? ""
+		const known = await this.state.storage.get<string>("shareId")
+		if (!SHARE_ID.test(shareId) || (known && known !== shareId)) {
+			return new Response("not this room", { status: 400 })
+		}
 		await this.noteView(shareId)
 
 		const pair = new WebSocketPair()
@@ -178,6 +230,10 @@ export class DocRoom implements DurableObject {
 	}
 
 	async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+		await this.sweeping(() => this.handleMessage(ws, raw))
+	}
+
+	private async handleMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
 		if (typeof raw !== "string") return
 		let message: ClientMessage
 		try {
@@ -203,10 +259,12 @@ export class DocRoom implements DurableObject {
 	}
 
 	async webSocketClose(ws: WebSocket): Promise<void> {
-		const actor = this.actorOf(ws)
-		if (actor) await this.release(actor, "disconnected")
-		await this.broadcastPresence(ws)
-		await this.rearm()
+		await this.sweeping(async () => {
+			const actor = this.actorOf(ws)
+			if (actor) await this.release(actor, "disconnected")
+			await this.broadcastPresence(ws)
+			await this.rearm()
+		})
 	}
 
 	async webSocketError(ws: WebSocket): Promise<void> {
@@ -219,11 +277,70 @@ export class DocRoom implements DurableObject {
 	 * one after.
 	 */
 	async alarm(): Promise<void> {
+		await this.sweeping(async () => {
+			const now = Date.now()
+			await this.flushViews(now)
+			await this.flushDoc(now)
+			await this.checkBaton(now)
+			await this.rearm(now)
+		})
+	}
+
+	// ── The end of a drop ──────────────────────────────────────────────────────
+
+	/** Disconnects everyone and forgets everything: the drop was deleted, or expired. */
+	private async purge(): Promise<void> {
+		this.purged = true
+		for (const ws of this.state.getWebSockets()) {
+			try {
+				ws.close(1008, "this drop is no longer available")
+			} catch {
+				// already closed — ignore
+			}
+		}
+		await this.wipe()
+	}
+
+	private async wipe(): Promise<void> {
+		this.docs.clear()
+		await this.state.storage.deleteAlarm()
+		await this.state.storage.deleteAll()
+	}
+
+	/** Runs a handler, and removes what it stored if the room was purged meanwhile. */
+	private async sweeping(handler: () => Promise<void>): Promise<void> {
+		try {
+			await handler()
+		} finally {
+			if (this.purged) await this.wipe()
+		}
+	}
+
+	/**
+	 * Why the room must not hand out or change this drop's documents, or null when
+	 * it may. The room's own copy outlives the row, so the row is what is asked.
+	 *
+	 * @param maxAgeMs - How old an earlier answer may be. Ops arrive at drag speed
+	 * and pass a few seconds; anything that hands out a document asks afresh.
+	 */
+	private async closedReason(maxAgeMs = 0): Promise<"banned" | "no-document" | null> {
+		if (this.purged) return "no-document"
+		if (await this.banned()) return "banned"
+		const shareId = await this.state.storage.get<string>("shareId")
+		if (!shareId) return "no-document"
+		// The demo has no row; its own refusal comes later.
+		if (isDemoShare(shareId)) return null
+
 		const now = Date.now()
-		await this.flushViews(now)
-		await this.flushDoc(now)
-		await this.checkBaton(now)
-		await this.rearm(now)
+		if (!this.lastStatus || now - this.lastStatus.at >= maxAgeMs) {
+			this.lastStatus = { at: now, status: getDropStatus(this.env.DB, shareId) }
+		}
+		const status = await this.lastStatus.status
+		if (status === "live") return null
+		if (status === "banned") return "banned"
+		// Deleted without the room hearing of it: what it still holds goes now.
+		this.purged = true
+		return "no-document"
 	}
 
 	// ── The baton ──────────────────────────────────────────────────────────────
@@ -234,12 +351,9 @@ export class DocRoom implements DurableObject {
 		filename: string,
 		token?: string,
 	): Promise<void> {
-		// A drop banned mid-session stays banned: the content is still there to be
-		// read and reported, but nobody gets to add to it.
-		if (await this.banned()) {
-			this.send(ws, { type: "rejected", seq: 0, reason: "banned" })
-			return
-		}
+		// A drop banned mid-session stays banned, and nobody gets to add to it.
+		const closed = await this.closedReason()
+		if (closed) return this.reject(ws, 0, closed)
 		const holder = await this.holder()
 		if (holder !== null && holder !== actor) {
 			this.send(ws, { type: "denied", holder })
@@ -419,6 +533,13 @@ export class DocRoom implements DurableObject {
 		const op = parseOp(message.op)
 		if (!op) return this.reject(ws, seq, "malformed")
 
+		// A look that fails is not an answer: the edit goes on, and the next op asks again.
+		const closed = await this.closedReason(STATUS_TTL_MS).catch(() => {
+			this.lastStatus = null
+			return null
+		})
+		if (closed) return this.reject(ws, seq, closed)
+
 		const filename = await this.holderFile()
 		const doc = filename ? await this.doc(filename) : null
 		if (!doc) return this.reject(ws, seq, "no-document")
@@ -459,6 +580,8 @@ export class DocRoom implements DurableObject {
 
 	/** Sends a file's current state to one socket — the answer to a divergence. */
 	private async sendState(ws: WebSocket, filename: string): Promise<void> {
+		const closed = await this.closedReason()
+		if (closed) return this.reject(ws, 0, closed)
 		const doc = await this.doc(filename)
 		if (!doc) return this.reject(ws, 0, "no-document")
 		this.send(ws, {
@@ -541,6 +664,7 @@ export class DocRoom implements DurableObject {
 
 	private async noteView(shareId: string): Promise<void> {
 		const pending = (await this.state.storage.get<number>("pendingViews")) ?? 0
+		if (this.purged) return
 		await this.state.storage.put({ pendingViews: pending + 1, shareId })
 		if (pending === 0) {
 			await this.state.storage.put("viewFlushAt", Date.now() + VIEW_FLUSH_MS)

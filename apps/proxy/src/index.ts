@@ -299,7 +299,7 @@ function collectFiles(root: string, dir: string): FsFileInfo[] {
 			} catch {
 				/* skip unreadable files */
 			}
-			const meta = readMeta(abs)
+			const meta = workspace.contains(root, sidecarPath(abs)) ? readMeta(abs) : null
 			const nameNoExt = basename(entry.name, extname(entry.name))
 			results.push({ relativePath: rel, name: nameNoExt, absPath: abs, fileType, content, meta })
 		}
@@ -318,10 +318,38 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
 	res.end(JSON.stringify(body))
 }
 
-const handleRequest: http.RequestListener = async (req, res) => {
+/**
+ * The value of a secret the user lets clients have: a diagram chooses which name to
+ * ask for and where its value goes, so only the names in `BPMNKIT_SECRETS` are served.
+ */
+function servedSecret(name: string): string | undefined {
+	const served = (process.env.BPMNKIT_SECRETS ?? "").split(",").map((s) => s.trim())
+	return name !== "" && served.includes(name) ? process.env[name] : undefined
+}
+
+const handleRequest: http.RequestListener = (req, res) => {
+	routeRequest(req, res).catch((err: unknown) => {
+		// Only the kind of error: its message can carry a URL or a credential.
+		const { name, code, cause } = err as { name?: string; code?: string; cause?: { code?: string } }
+		const path = (req.url ?? "").split("?")[0]
+		console.error(
+			`[server] ${req.method} ${path} failed: ${name ?? "Error"} ${code ?? cause?.code ?? ""}`.trimEnd(),
+		)
+		if (res.headersSent) res.destroy()
+		else sendJson(res, 500, { error: "Internal error" })
+	})
+}
+
+async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
 	if (guardRequest(accessPolicy, req, res)) return
 
-	const url = new URL(req.url ?? "/", `http://localhost:${PORT}`)
+	let url: URL
+	try {
+		url = new URL(req.url ?? "/", `http://localhost:${PORT}`)
+	} catch {
+		sendJson(res, 400, { error: "Invalid URL" })
+		return
+	}
 
 	console.log(`[server] ${req.method} ${url.pathname}`)
 
@@ -1805,7 +1833,7 @@ const handleRequest: http.RequestListener = async (req, res) => {
 		}
 		const result: Record<string, boolean> = {}
 		for (const name of names) {
-			result[name] = process.env[name] !== undefined
+			result[name] = servedSecret(name) !== undefined
 		}
 		res.writeHead(200, { "Content-Type": "application/json" })
 		res.end(JSON.stringify(result))
@@ -1820,10 +1848,14 @@ const handleRequest: http.RequestListener = async (req, res) => {
 			res.end(JSON.stringify({ error: "Secret name required" }))
 			return
 		}
-		const secretValue = process.env[name]
+		const secretValue = servedSecret(name)
 		if (secretValue === undefined) {
 			res.writeHead(404, { "Content-Type": "application/json" })
-			res.end(JSON.stringify({ error: `Secret "${name}" is not configured` }))
+			res.end(
+				JSON.stringify({
+					error: `Secret "${name}" is not configured. Set it in the proxy's environment and add its name to BPMNKIT_SECRETS.`,
+				}),
+			)
 			return
 		}
 		const body = await readBody(req)

@@ -218,7 +218,7 @@ npx bpmnkit-md --check README.md docs/*.md
 
 | Option | Meaning |
 |---|---|
-| `--out-dir <dir>` | Where new SVGs go, relative to each Markdown file. Default `diagrams`. A fence attribute `file=path/to.svg` picks one block's path. |
+| `--out-dir <dir>` | Where new SVGs go, relative to each Markdown file. Default `diagrams`. A fence attribute `file=path/to.svg` picks one block's path: relative, with `/` separators, ending in `.svg`, and inside the working directory, the Markdown file's directory or `--out-dir`. |
 | `--theme auto\|light\|dark` | Default `auto`: the SVG follows the reader's colour scheme, GitHub dark mode included. |
 | `--max-width <px>` | Largest width to draw a diagram at. |
 | `--check` | Verify only; exit 1 if anything would change. |

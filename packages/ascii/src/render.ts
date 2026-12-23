@@ -4,6 +4,7 @@ import { drawPortedEdge } from "./edges.js"
 import { AsciiGrid } from "./grid.js"
 import { CELL_H, CELL_W, drawElement, entryCol, exitCol, midCol } from "./shapes.js"
 import type { RenderOptions } from "./types.js"
+import { printable } from "./util.js"
 
 /**
  * Convert a node's pixel bounds to its ASCII mid-row (the middle of its 3-row box).
@@ -50,7 +51,7 @@ const GATEWAY_TYPES = new Set([
  * sequence flows as orthogonal lines.
  */
 export function renderBpmnAscii(xml: string, options?: RenderOptions): string {
-	const defs = Bpmn.parse(xml)
+	const defs = printable(Bpmn.parse(xml))
 	const process = defs.processes[0]
 	if (!process) return "(empty)"
 
@@ -104,7 +105,7 @@ export function renderBpmnAscii(xml: string, options?: RenderOptions): string {
 	const diagram = grid.toString()
 
 	// Optional title header
-	const title = resolveTitle(options, process.name)
+	const title = printable(resolveTitle(options, process.name))
 	if (!title) return diagram
 
 	const line = "─".repeat(title.length)

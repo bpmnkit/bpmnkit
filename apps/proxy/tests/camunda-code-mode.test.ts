@@ -120,4 +120,53 @@ describe("camunda_execute", () => {
 			handleCamundaExecute(`await camunda.incident.resolveIncident({ incidentKey: 'bad' })`),
 		).rejects.toThrow()
 	})
+
+	it("calls only the operations the spec lists", async () => {
+		const request = vi.fn().mockResolvedValue("called")
+		const { CamundaClient } = await import("@bpmnkit/api")
+		vi.mocked(CamundaClient).mockImplementation(
+			() =>
+				({
+					config: { baseUrl: "x" },
+					http: { request },
+					incident: {
+						resolveIncident: vi.fn().mockResolvedValue("ok"),
+						http: { request },
+						request,
+					},
+				}) as never,
+		)
+		for (const call of [
+			"config.valueOf()",
+			"http.request({})",
+			"incident.request({})",
+			"incident.valueOf()",
+			"incident.constructor('x')",
+			"constructor.keys({})",
+			"__proto__.valueOf()",
+		]) {
+			await expect(handleCamundaExecute(`return await camunda.${call}`), call).rejects.toThrow(
+				/Unknown (resource|method)/,
+			)
+		}
+		expect(request).not.toHaveBeenCalled()
+		expect(await handleCamundaExecute("return await camunda.incident.resolveIncident({})")).toBe(
+			'"ok"',
+		)
+	})
+
+	it("lists every resource method of the real client", async () => {
+		const { CamundaClient } = await vi.importActual<typeof import("@bpmnkit/api")>("@bpmnkit/api")
+		const client = new CamundaClient({ baseUrl: "http://localhost", auth: { type: "none" } })
+		const missing: string[] = []
+		for (const [resource, api] of Object.entries(client)) {
+			if (resource === "http" || resource === "config") continue
+			for (const method of Object.getOwnPropertyNames(Object.getPrototypeOf(api))) {
+				if (method !== "constructor" && !CAMUNDA_SPEC[resource]?.[method]) {
+					missing.push(`${resource}.${method}`)
+				}
+			}
+		}
+		expect(missing).toEqual([])
+	})
 })

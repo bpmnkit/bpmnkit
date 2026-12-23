@@ -251,7 +251,10 @@ export async function recordViews(
 	if (count <= 0) return
 	await db
 		.prepare(
-			"UPDATE drops SET view_count = view_count + ?, last_viewed_at = ?, expires_at = ? WHERE id = ?",
+			// A pinned drop (no expiry) stays pinned, however often it is viewed.
+			`UPDATE drops SET view_count = view_count + ?, last_viewed_at = ?,
+			   expires_at = CASE WHEN expires_at IS NULL THEN NULL ELSE ? END
+			 WHERE id = ?`,
 		)
 		.bind(count, now, expiresAt, shareId)
 		.run()
@@ -361,15 +364,56 @@ export async function currentHashes(db: D1Database, shareId: string): Promise<st
 	return results.map((r) => r.hash)
 }
 
-/** Delete every drop whose sliding TTL has elapsed. Returns the number removed. */
-export async function deleteExpired(db: D1Database, now: number): Promise<number> {
-	const { results } = await db
-		.prepare("SELECT id FROM drops WHERE expires_at IS NOT NULL AND expires_at < ?")
-		.bind(now)
-		.all<{ id: string }>()
-	if (results.length === 0) return 0
+/** Whether a drop may be shown and edited: its row exists, and no file's current content is banned. */
+export type DropStatus = "live" | "gone" | "banned"
 
-	const ids = results.map((r) => r.id)
+export async function getDropStatus(db: D1Database, shareId: string): Promise<DropStatus> {
+	const row = await db
+		.prepare(
+			`SELECT EXISTS (
+			          SELECT 1 FROM files f
+			          LEFT JOIN file_current cur ON cur.file_id = f.id
+			          JOIN banned_hashes b ON b.content_hash = COALESCE(cur.content_hash, f.content_hash)
+			          WHERE f.drop_id = d.id
+			        ) AS banned
+			 FROM drops d WHERE d.id = ?`,
+		)
+		.bind(shareId)
+		.first<{ banned: number }>()
+	if (!row) return "gone"
+	return row.banned ? "banned" : "live"
+}
+
+/** D1 takes at most 100 bound parameters a statement. */
+const MAX_BOUND_PARAMS = 100
+
+/**
+ * Delete every drop whose sliding TTL has elapsed. Returns the number removed.
+ *
+ * `afterChunk` gets the ids of each chunk once its rows are gone, so a run cut
+ * short leaves whole chunks for the next one rather than rows without follow-up.
+ */
+export async function deleteExpired(
+	db: D1Database,
+	now: number,
+	afterChunk?: (ids: string[]) => Promise<void>,
+): Promise<number> {
+	let removed = 0
+	for (;;) {
+		const { results } = await db
+			.prepare("SELECT id FROM drops WHERE expires_at IS NOT NULL AND expires_at < ? LIMIT ?")
+			.bind(now, MAX_BOUND_PARAMS)
+			.all<{ id: string }>()
+		if (results.length === 0) return removed
+		const ids = results.map((r) => r.id)
+		await deleteDropRows(db, ids)
+		removed += ids.length
+		await afterChunk?.(ids)
+	}
+}
+
+/** Deletes the rows of at most {@link MAX_BOUND_PARAMS} drops, in one transaction. */
+async function deleteDropRows(db: D1Database, ids: string[]): Promise<void> {
 	const placeholders = ids.map(() => "?").join(", ")
 	const children = `(SELECT id FROM files WHERE drop_id IN (${placeholders}))`
 	await db.batch([
@@ -382,7 +426,6 @@ export async function deleteExpired(db: D1Database, now: number): Promise<number
 		db.prepare(`DELETE FROM comment_authors WHERE drop_id IN (${placeholders})`).bind(...ids),
 		db.prepare(`DELETE FROM drops WHERE id IN (${placeholders})`).bind(...ids),
 	])
-	return ids.length
 }
 
 /** Insert an abuse report. Returns false if this reporter already has an open report on the drop. */

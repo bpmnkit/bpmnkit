@@ -85,10 +85,14 @@ async function loadReports(): Promise<void> {
 async function deleteDrop(shareId: string, ban: boolean): Promise<void> {
 	if (!confirm(`${ban ? "Delete and ban" : "Delete"} drop ${shareId}?`)) return
 	const res = await api(`/drops/${shareId}${ban ? "?ban=1" : ""}`, { method: "DELETE" })
+	if (!res.ok) return say(`Error ${res.status}`)
+	const { roomPurged } = (await res.json()) as { roomPurged: boolean }
 	say(
-		res.ok ? `Deleted ${shareId}${ban ? " and banned its content." : "."}` : `Error ${res.status}`,
+		`Deleted ${shareId}${ban ? " and banned its content." : "."}${
+			roomPurged ? "" : " Its live room could not be emptied — delete it again to retry."
+		}`,
 	)
-	if (res.ok) void loadReports()
+	void loadReports()
 }
 
 async function dismiss(reportId: string): Promise<void> {

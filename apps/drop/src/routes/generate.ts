@@ -2,11 +2,11 @@ import { parseProcessText } from "@bpmnkit/core"
 import type { Env } from "../env.js"
 import { checkAiChallenge } from "../lib/ai-pass.js"
 import {
-	addBudget,
 	checkAiPasscode,
-	getBudgetSpent,
 	getCachedGeneration,
 	putCachedGeneration,
+	reserveBudget,
+	settleBudget,
 	takeGenerateCall,
 } from "../lib/ai.js"
 import {
@@ -224,11 +224,25 @@ async function answer(
 
 	const day = new Date(now).toISOString().slice(0, 10)
 	const budget = Number.parseInt(env.AI_DAILY_BUDGET, 10) || 0
-	if ((await getBudgetSpent(env.DB, day)) >= budget) {
+	// Not hedged: the fallback is picked for text, and a second image call would double its cost.
+	const fallbackModel =
+		image || env.AI_GENERATE_FALLBACK_MODEL === model ? undefined : env.AI_GENERATE_FALLBACK_MODEL
+	// The most this can cost, the hedge included.
+	let reserved = 0
+	for (const name of fallbackModel ? [model, fallbackModel] : [model]) {
+		reserved += neuronsFor(name, {
+			promptTokens: promptTokenEstimate,
+			completionTokens: maxTokensFor(name, long),
+		})
+	}
+	if (!(await reserveBudget(env.DB, day, reserved, budget))) {
 		return json({ error: "AI generation is busy today — try again tomorrow." }, { status: 503 })
 	}
 	const limited = await takeGenerateCall(request, env, now)
-	if (limited) return limited
+	if (limited) {
+		await settleBudget(env.DB, day, reserved, 0)
+		return limited
+	}
 
 	const ai = env.AI as unknown as AiStreamLike
 	const call = (name: string) =>
@@ -245,8 +259,6 @@ async function answer(
 				{ extraHeaders: { "x-session-affinity": `drop-generate-${name}` } },
 			),
 		)
-	// Not hedged: the fallback is picked for text, and a second image call would double its cost.
-	const fallbackModel = image ? undefined : env.AI_GENERATE_FALLBACK_MODEL
 	const hedgeMs = Number.parseInt(env.AI_GENERATE_HEDGE_MS ?? "", 10)
 
 	return new Response(
@@ -254,7 +266,7 @@ async function answer(
 			async start(controller) {
 				const { winner, started } = await hedge(
 					call(model),
-					fallbackModel && fallbackModel !== model ? () => call(fallbackModel) : null,
+					fallbackModel ? () => call(fallbackModel) : null,
 					Number.isFinite(hedgeMs) ? hedgeMs : DEFAULT_HEDGE_MS,
 				)
 				// Only diagram lines leave the Worker, and only they are judged and cached.
@@ -283,7 +295,7 @@ async function answer(
 						},
 					)
 				}
-				await addBudget(env.DB, day, neurons)
+				await settleBudget(env.DB, day, reserved, neurons)
 
 				const usable = winner !== null && !winner.failed && isUsable(text)
 				// A small model sometimes writes the draft back as it was (2 of 30 changes

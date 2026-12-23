@@ -8,16 +8,12 @@
  * extension's own directory.
  */
 
+import { randomBytes } from "node:crypto"
 import * as vscode from "vscode"
 
 /** A fresh script nonce per load; a reused one is not a nonce. */
 function nonce(): string {
-	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	let out = ""
-	for (let i = 0; i < 32; i += 1) {
-		out += alphabet[Math.floor(Math.random() * alphabet.length)]
-	}
-	return out
+	return randomBytes(24).toString("base64url")
 }
 
 export interface WebviewShellOptions {

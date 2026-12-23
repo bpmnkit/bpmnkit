@@ -2991,10 +2991,19 @@ CLIs, so it is locked down by default:
   are refused.
 - **AI CLIs without tools.** \`claude\`, \`copilot\` and \`gemini\` run with permission checks
   on, no built-in tools (no shell, file or web access), in an empty temporary folder, and
-  without your own MCP servers, settings or extensions. A \`/chat\` diagram edit may call only
+  without your own MCP servers, settings or extensions. \`copilot\` has no switch for that: it
+  keeps read-only tools for the empty folder, and MCP servers from its plugins can still start,
+  but their tools are refused. A \`/chat\` diagram edit may call only
   the proxy's diagram MCP tools, and \`compose_diagram\` runs the model's code in an
   \`isolated-vm\` isolate. Request data reaches the model fenced as untrusted input.
   \`askText\` gives other callers, such as \`bpmnkit ask\`, the same lockdown.
+- **Local clusters only for workers.** The built-in \`io.bpmnkit:*\` workers and the file-watch
+  trigger run commands and use files on your machine for processes deployed to the active
+  profile's cluster. They serve only a cluster with a loopback base URL. Set
+  \`BPMNKIT_WORKERS_REMOTE=true\` to serve a cluster on another machine: everyone who can deploy
+  there can then do the same. \`BPMNKIT_WORKERS=false\` and \`BPMNKIT_TRIGGERS=false\` turn them off.
+- **Named secrets only.** Studio resolves \`{{secrets.NAME}}\` through the proxy, which serves only
+  the environment variables named in \`BPMNKIT_SECRETS\` (comma-separated).
 
 Programs that send no \`Origin\` header — the CLI, the MCP server, \`curl\` — are served as
 before.

@@ -1,7 +1,8 @@
-import { runInNewContext } from "node:vm"
 import type { WorkerJob } from "../worker.js"
 
 export const JOB_TYPE = "io.bpmnkit:js:1"
+
+const TIMEOUT_MS = 10_000
 
 /**
  * JavaScript eval worker — evaluates an expression with process variables in scope.
@@ -20,7 +21,14 @@ export async function handle(job: WorkerJob): Promise<Record<string, unknown>> {
 
 	const resultVariable = job.customHeaders.resultVariable ?? "result"
 
-	const result: unknown = runInNewContext(`(${expression})`, { variables: job.variables })
+	// Loaded on first use: isolated-vm is native, and the other workers do not need it.
+	const { runSandboxed } = await import("../sandbox.js")
+	// Outputs are sent as JSON, so serialising inside the sandbox loses nothing.
+	const json = await runSandboxed(
+		`return JSON.stringify((${expression}))`,
+		{ data: { variables: job.variables } },
+		TIMEOUT_MS,
+	)
 
-	return { [resultVariable]: result }
+	return { [resultVariable]: typeof json === "string" ? JSON.parse(json) : undefined }
 }

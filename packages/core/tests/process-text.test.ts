@@ -1591,3 +1591,12 @@ describe("Phase C final review: mappings, titles, inside= and doc", () => {
 		expect(PROCESS_TEXT_GUIDE.split("\n").filter((l) => l.includes("doc <id>:"))).toHaveLength(1)
 	})
 })
+
+describe("title line performance", () => {
+	it("handles a long repeated attribute key quickly", () => {
+		const text = `# T | ${"camunda=".repeat(26)} x\nstart > task A > end\n`
+		const start = performance.now()
+		parseProcessText(text)
+		expect(performance.now() - start).toBeLessThan(200)
+	}, 30_000)
+})

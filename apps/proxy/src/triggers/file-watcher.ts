@@ -12,7 +12,8 @@ import { existsSync, readFileSync, readdirSync, statSync, watch } from "node:fs"
 import type { FSWatcher } from "node:fs"
 import { homedir } from "node:os"
 import { basename, join, relative } from "node:path"
-import { clusterApiUrl, getActiveProfile, getAuthHeader } from "@bpmnkit/profiles"
+import { clusterApiUrl, getAuthHeader } from "@bpmnkit/profiles"
+import { getServedCluster } from "../worker-cluster.js"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -49,10 +50,9 @@ function matchesGlob(filename: string, glob: string): boolean {
 // ── Start a process instance ──────────────────────────────────────────────────
 
 async function fireProcess(processId: string, variables: Record<string, unknown>): Promise<void> {
-	const profile = getActiveProfile()
-	if (!profile?.config.baseUrl) return
-	const baseUrl = profile.config.baseUrl.replace(/\/$/, "")
-	if (!baseUrl.startsWith("http")) return
+	const cluster = getServedCluster()
+	if (!cluster) return
+	const { profile, baseUrl } = cluster
 
 	let authHeader = ""
 	try {
@@ -233,11 +233,14 @@ function extractWatchDefs(processId: string, xml: string): WatchDef[] {
 
 // ── Scan and (re)apply watchers ───────────────────────────────────────────────
 
-async function scanAndApply(): Promise<void> {
-	const profile = getActiveProfile()
-	if (!profile?.config.baseUrl) return
-	const baseUrl = profile.config.baseUrl.replace(/\/$/, "")
-	if (!baseUrl.startsWith("http")) return
+/** One scan of the active cluster. Exported for tests. */
+export async function scanAndApply(): Promise<void> {
+	const cluster = getServedCluster()
+	if (!cluster) {
+		stopAll()
+		return
+	}
+	const { profile, baseUrl } = cluster
 
 	let authHeader = ""
 	try {
