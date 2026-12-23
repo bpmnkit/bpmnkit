@@ -115,7 +115,7 @@ export function createPatternAdvisorPlugin(options?: PatternAdvisorOptions): Pat
 		}
 
 		for (const [elementId, severity] of worstSeverity) {
-			const el = vp.querySelector(`[data-bpmnkit-id="${elementId}"]`)
+			const el = vp.querySelector(`[data-bpmnkit-id="${CSS.escape(elementId)}"]`)
 			if (el !== null) {
 				el.classList.add(`bpmnkit-pa-${severity}-ring`)
 			}
