@@ -50,10 +50,7 @@ lane sales[Sales]: start, review
 start[start S] > review[user Review] > done[end E]
 lane ops[Ops]: done`)
 		expect(problems).toEqual([])
-		expect(read?.lanes?.map((lane) => lane.members)).toEqual([
-			["start", "review"],
-			["done"],
-		])
+		expect(read?.lanes?.map((lane) => lane.members)).toEqual([["start", "review"], ["done"]])
 	})
 })
 
