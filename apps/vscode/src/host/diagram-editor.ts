@@ -20,6 +20,7 @@ import * as vscode from "vscode"
 import type { HostMessage, ViewerKind, WebviewMessage } from "../shared/protocol.js"
 import { DocumentSync } from "./document-sync.js"
 import { kindForPath } from "./documents.js"
+import { notificationText } from "./notify.js"
 import { currentTheme } from "./theme.js"
 import { webviewShell } from "./webview-html.js"
 
@@ -109,7 +110,8 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
 			// bundle has run is dropped, and the panel stays blank forever.
 			panel.webview.onDidReceiveMessage((message: WebviewMessage) => {
 				if (message.type === "ready") render()
-				else if (message.type === "error") void vscode.window.showErrorMessage(message.message)
+				else if (message.type === "error")
+					void vscode.window.showErrorMessage(notificationText(message.message))
 				else if (message.type === "edit") {
 					queued = message.text
 					flush.run()

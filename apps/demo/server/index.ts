@@ -4,9 +4,9 @@ import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 import { serve } from "@hono/node-server"
 import { Hono } from "hono"
-import { cors } from "hono/cors"
 import { streamSSE } from "hono/streaming"
 import type { Recording, TokenUsage } from "../shared/recording-types.js"
+import { localOnly } from "./access.js"
 import { executeCompactDsl } from "./compact-executor.js"
 import { executeCompactJson } from "./compact-json-executor.js"
 import {
@@ -78,7 +78,7 @@ const DISALLOWED_TOOLS = [
 ].join(" ")
 
 const app = new Hono()
-app.use("*", cors())
+app.use("*", localOnly)
 
 app.get("/health", (c) => c.json({ status: "ok" }))
 
@@ -339,6 +339,6 @@ function jsonRoute(
 jsonRoute("/stream/compact-json", COMPACT_JSON_SYSTEM_PROMPT, executeCompactJson, "CompactDiagram")
 jsonRoute("/stream/plan", PLAN_SYSTEM_PROMPT, executePlan, "ProcessPlan")
 
-serve({ fetch: app.fetch, port: PORT }, () => {
-	console.log(`Demo server running on http://localhost:${PORT}`)
+serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => {
+	console.log(`Demo server running on http://127.0.0.1:${PORT}`)
 })

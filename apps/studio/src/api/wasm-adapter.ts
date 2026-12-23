@@ -217,7 +217,7 @@ async function applySecrets(value: string): Promise<string> {
 	return resolveSecretString(value, proxySecretResolver)
 }
 
-async function handleHttpJob(
+export async function handleHttpJob(
 	eng: WasmEngine,
 	job: WasmJob,
 	allVars: WasmVariable[],
@@ -233,9 +233,18 @@ async function handleHttpJob(
 	}
 
 	const rawUrl = typeof varMap.url === "string" ? varMap.url : undefined
-	const url = rawUrl ? await applySecrets(rawUrl) : undefined
 	const method = typeof varMap.method === "string" ? varMap.method.toUpperCase() : "GET"
-	const decision = trying ? tryItDecision(job.job_type, method) : undefined
+	// Decided on the unresolved values, so a simulated request never fetches a secret.
+	const decision = trying
+		? tryItDecision(job.job_type, method, [
+				rawUrl,
+				varMap.headers,
+				varMap.authentication,
+				varMap.queryParameters,
+				varMap.body,
+				job.custom_headers,
+			])
+		: undefined
 	if (decision && !decision.send) {
 		try {
 			eng.complete_job(
@@ -255,6 +264,7 @@ async function handleHttpJob(
 		})
 		return
 	}
+	const url = rawUrl ? await applySecrets(rawUrl) : undefined
 	const reqBody =
 		method !== "GET" && method !== "HEAD" && varMap.body !== undefined
 			? JSON.stringify(varMap.body)
