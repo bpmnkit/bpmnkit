@@ -210,7 +210,7 @@ npx bpmnkit-docs ask "how do I deploy a process"
 - [BPMN Diagrams in Markdown — What goes in a block](.llms/chunks/guides.bpmn-in-markdown.what-goes-in-a-block.md) — 368 tokens
 - [BPMN Diagrams in Markdown — Astro](.llms/chunks/guides.bpmn-in-markdown.astro.md) — 185 tokens
 - [BPMN Diagrams in Markdown — VitePress](.llms/chunks/guides.bpmn-in-markdown.vitepress.md) — 291 tokens
-- [BPMN Diagrams in Markdown — Plain HTML pipelines](.llms/chunks/guides.bpmn-in-markdown.plain-html-pipelines.md) — 488 tokens
+- [BPMN Diagrams in Markdown — Plain HTML pipelines](.llms/chunks/guides.bpmn-in-markdown.plain-html-pipelines.md) — 516 tokens
 - [BPMN Diagrams in Markdown — Options](.llms/chunks/guides.bpmn-in-markdown.options.md) — 231 tokens
 - [BPMN Diagrams in Markdown — Theming](.llms/chunks/guides.bpmn-in-markdown.theming.md) — 179 tokens
 - [BPMN Diagrams in Markdown — Accessibility](.llms/chunks/guides.bpmn-in-markdown.accessibility.md) — 201 tokens

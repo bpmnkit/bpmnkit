@@ -1233,7 +1233,8 @@ export function initEditorHud(
 				? "bpmnkit-color-swatch active"
 				: "bpmnkit-color-swatch bpmnkit-color-swatch--default"
 			if (currentFill) {
-				singleSwatch.style.background = currentFill
+				// The fill comes from the file: this property takes a colour and nothing else.
+				singleSwatch.style.backgroundColor = currentFill
 				const palette = COLOR_PALETTE.find((p) => p.fill === currentFill)
 				if (palette) singleSwatch.style.outlineColor = palette.stroke
 			}

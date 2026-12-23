@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { basename, dirname, extname, join, resolve } from "node:path"
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { parseArgs } from "node:util"
 import { prerenderMarkdown } from "./prerender.js"
 import type { DiagramTheme } from "./render.js"
@@ -71,7 +71,19 @@ function main(argv: string[]): number {
 				...(values["out-dir"] ? { outDir: values["out-dir"] } : {}),
 			})
 			outputs.set(input, markdown)
-			for (const file of files) outputs.set(join(dirname(input), file.path), file.svg)
+			const allowed = [process.cwd(), dirname(input)]
+			// The option comes from whoever runs the command, unlike paths in the document.
+			if (values["out-dir"]) allowed.push(join(dirname(input), values["out-dir"]))
+			const roots = allowed.map(realTarget).filter((dir) => dir !== undefined)
+			for (const file of files) {
+				const path = join(dirname(input), file.path)
+				if (!staysInside(path, roots)) {
+					throw new Error(
+						`output path "${file.path}" is outside the working directory, the Markdown file's directory and --out-dir`,
+					)
+				}
+				outputs.set(path, file.svg)
+			}
 		} catch (err) {
 			console.error(`bpmnkit-md: ${input}: ${err instanceof Error ? err.message : String(err)}`)
 			return 1
@@ -90,6 +102,34 @@ function main(argv: string[]): number {
 		console.log(`bpmnkit-md: wrote ${path}`)
 	}
 	return 0
+}
+
+/**
+ * Where writing `path` lands once links are followed: the nearest existing part is
+ * resolved, the rest is still to be created.
+ */
+function realTarget(path: string): string | undefined {
+	let existing = resolve(path)
+	const missing: string[] = []
+	while (!lstatSync(existing, { throwIfNoEntry: false })) {
+		missing.unshift(basename(existing))
+		existing = dirname(existing)
+	}
+	try {
+		return join(realpathSync(existing), ...missing)
+	} catch {
+		return undefined // a link to nowhere: writing would create whatever it names
+	}
+}
+
+/** Whether writing `path` lands inside one of `roots` (real paths). */
+function staysInside(path: string, roots: string[]): boolean {
+	const real = realTarget(path)
+	if (real === undefined) return false
+	return roots.some((root) => {
+		const rest = relative(root, real)
+		return rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest)
+	})
 }
 
 function read(path: string): string | undefined {

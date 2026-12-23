@@ -18,6 +18,7 @@ import type {
 	LabelFontCss,
 } from "@bpmnkit/core"
 import { collectLabelStyles, labelFontCss, readDiColor, resolveLabelFont } from "@bpmnkit/core"
+import { isPlainColor } from "./color.js"
 import { AVG_CHAR_PX, LABEL_FONT_FAMILY, LABEL_FONT_SIZE, wrapText } from "./measure.js"
 import type { RenderedEdge, RenderedShape } from "./types.js"
 
@@ -521,10 +522,10 @@ function buildIndex(defs: BpmnDefinitions): ModelIndex {
 /** Applies bioc/color namespace attributes as inline style on a shape body element. */
 function applyColor(el: SVGElement, shape: BpmnDiShape): void {
 	const { fill, stroke } = readDiColor(shape.unknownAttributes)
-	if (!fill && !stroke) return
 	const parts: string[] = []
-	if (fill) parts.push(`fill: ${fill}`)
-	if (stroke) parts.push(`stroke: ${stroke}`)
+	if (fill && isPlainColor(fill)) parts.push(`fill: ${fill}`)
+	if (stroke && isPlainColor(stroke)) parts.push(`stroke: ${stroke}`)
+	if (parts.length === 0) return
 	el.setAttribute("style", parts.join("; "))
 }
 
