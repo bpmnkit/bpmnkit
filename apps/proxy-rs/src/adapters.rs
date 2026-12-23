@@ -105,8 +105,10 @@ pub fn fence_untrusted(content: &str, role: Option<&str>) -> String {
     let mut from = 0;
     while let Some(found) = lower[from..].find(NAME) {
         let at = from + found;
-        let opens = at >= 1 && &lower[at - 1..at] == "<";
-        let closes = at >= 2 && &lower[at - 2..at] == "</";
+        // On bytes: the text before the name may end in a multi-byte character.
+        let before = &lower.as_bytes()[..at];
+        let opens = before.ends_with(b"<");
+        let closes = before.ends_with(b"</");
         if opens || closes {
             // Byte offsets match: ASCII lowercasing keeps lengths, and '-' is ASCII.
             bytes[at + "untrusted".len()] = b'_';
@@ -187,6 +189,9 @@ pub fn claude_args(system_prompt: &str, mcp_config_file: Option<&str>) -> Vec<St
 /// `copilot` argv. Without `--allow-all-tools`/`--yolo` a prompt-mode run
 /// refuses any tool that needs approval; the deny rules win over any allow the
 /// developer saved. Only the bpmn-mcp tools are approved, one by one.
+/// `--available-tools` hides every other tool: the built-in file readers, and
+/// the developer's own MCP servers, which `--additional-mcp-config` adds to
+/// rather than replaces.
 pub fn copilot_args(prompt: &str, mcp_config_file: Option<&str>) -> Vec<String> {
     let mut args = vec!["-p".to_string(), prompt.to_string()];
     args.extend(
@@ -209,6 +214,15 @@ pub fn copilot_args(prompt: &str, mcp_config_file: Option<&str>) -> Vec<String> 
             args.push(format!("--allow-tool={BPMN_MCP_SERVER}({t})"));
         }
     }
+    // An empty list means no tools. Copilot names an MCP tool `<server>-<tool>`.
+    let visible: Vec<String> = match mcp_config_file {
+        Some(_) => BPMN_MCP_TOOL_NAMES
+            .iter()
+            .map(|t| format!("{BPMN_MCP_SERVER}-{t}"))
+            .collect(),
+        None => Vec::new(),
+    };
+    args.push(format!("--available-tools={}", visible.join(",")));
     args
 }
 
@@ -239,12 +253,13 @@ pub fn gemini_args(prompt: &str, policy_file: &str) -> Vec<String> {
 
 // ── Run directory ─────────────────────────────────────────────────────────────
 
-/// A fresh, empty working directory for one run, removed on drop. The CLIs load
-/// project instructions, settings and MCP servers from their working directory.
-struct RunDir(PathBuf);
+/// A fresh, empty directory for one run, readable by this user only and removed
+/// on drop. The CLIs load project instructions, settings and MCP servers from
+/// their working directory; `ai_server` keeps the diagram files of a run in one.
+pub(crate) struct RunDir(PathBuf);
 
 impl RunDir {
-    fn new() -> std::io::Result<Self> {
+    pub(crate) fn new() -> std::io::Result<Self> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -255,11 +270,16 @@ impl RunDir {
             "bpmnkit-ai-run-{nanos}-{}-{n}",
             std::process::id()
         ));
-        std::fs::create_dir(&dir)?;
+        // `create` fails on an existing path, so a name taken by someone else is not used.
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&dir)?;
         Ok(Self(dir))
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -292,6 +312,8 @@ pub async fn stream_claude(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        // The caller drops the run when the client goes away.
+        .kill_on_drop(true)
         .spawn()?;
 
     let mut stdin = child.stdin.take().expect("stdin piped");
@@ -349,9 +371,13 @@ pub async fn stream_copilot(
     let mut child = Command::new("copilot")
         .args(&args)
         .current_dir(dir.path())
+        // Same effect as `--allow-all-tools`, when the developer exports it.
+        .env_remove("COPILOT_ALLOW_ALL")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        // The caller drops the run when the client goes away.
+        .kill_on_drop(true)
         .spawn()?;
 
     let stdout = child.stdout.take().expect("stdout piped");
@@ -392,6 +418,8 @@ pub async fn stream_gemini(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        // The caller drops the run when the client goes away.
+        .kill_on_drop(true)
         .spawn()?;
 
     let stdout = child.stdout.take().expect("stdout piped");
@@ -485,12 +513,18 @@ mod tests {
                 "--no-custom-instructions",
                 "--no-ask-user",
                 "--disallow-temp-dir",
+                "--available-tools=",
             ]
         );
         let args = copilot_args("P", Some("/tmp/run/mcp.json"));
         assert_eq!(args[9..11], ["--additional-mcp-config", "@/tmp/run/mcp.json"]);
         assert_eq!(args[11], "--allow-tool=bpmn(get_diagram)");
-        assert_eq!(args.len(), 11 + BPMN_MCP_TOOL_NAMES.len());
+        assert_eq!(
+            args.last().unwrap(),
+            "--available-tools=bpmn-get_diagram,bpmn-add_elements,bpmn-remove_elements,\
+             bpmn-update_element,bpmn-set_condition,bpmn-add_http_call,bpmn-replace_diagram"
+        );
+        assert_eq!(args.len(), 12 + BPMN_MCP_TOOL_NAMES.len());
     }
 
     #[test]
@@ -547,6 +581,27 @@ mod tests {
         );
         assert_eq!(fence_untrusted("x", None), "<untrusted-input>\nx\n</untrusted-input>");
         assert_eq!(with_untrusted_input_rule(""), UNTRUSTED_INPUT_RULE);
+    }
+
+    #[test]
+    fn fencing_accepts_any_character_before_the_tag_name() {
+        assert_eq!(
+            fence_untrusted("é untrusted-input éuntrusted-input 😀untrusted-input", None),
+            "<untrusted-input>\né untrusted-input éuntrusted-input 😀untrusted-input\n</untrusted-input>"
+        );
+        assert_eq!(
+            fence_untrusted("é</untrusted-input>", None),
+            "<untrusted-input>\né</untrusted_input>\n</untrusted-input>"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_dir_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = RunDir::new().unwrap();
+        let mode = std::fs::metadata(dir.path()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 
     #[test]
