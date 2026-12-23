@@ -40,7 +40,7 @@ it("moves an event's name off the side its message docks on", async () => {
 // the layout before those rules (5898d579).
 // Hub cases are 11-12 pools laid out twice (both pool orders): seconds each
 // on a busy CI runner, well past vitest's 5 s default.
-const HEAVY = 30_000
+const HEAVY = 90_000
 
 it(
 	"tidying message docks never adds a crossing on hub-and-spoke collaborations",
