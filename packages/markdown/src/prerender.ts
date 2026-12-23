@@ -49,6 +49,12 @@ export function prerenderMarkdown(
 	const emit = (fence: string[], startLine: number, fixedPath: string | undefined): void => {
 		const { lang, attrs } = parseFenceInfo(FENCE_OPEN.exec(fence[0] ?? "")?.[3] ?? "")
 		if (!isBpmnLang(lang)) return
+		const authored = fixedPath ?? attrs.file
+		if (authored !== undefined && !isOutputPath(authored)) {
+			throw new Error(
+				`line ${startLine}: invalid output path ${JSON.stringify(authored)}: use a relative path with "/" separators that ends in .svg`,
+			)
+		}
 		const indent = FENCE_OPEN.exec(fence[0] ?? "")?.[1]?.length ?? 0
 		const body = fence
 			.slice(1, isClosed(fence) ? -1 : undefined)
@@ -110,6 +116,12 @@ export function prerenderMarkdown(
 	return { markdown: out.join("\n"), files }
 }
 
+/** A path written in the document: relative on every platform, and only ever an SVG. */
+function isOutputPath(path: string): boolean {
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is refused
+	return /\.svg$/i.test(path) && !/^\/|^[a-z]:|[\\\x00-\x1f\x7f]/i.test(path)
+}
+
 function isBpmnFence(line: string): boolean {
 	const info = FENCE_OPEN.exec(line)?.[3]
 	return info !== undefined && isBpmnLang(parseFenceInfo(info).lang)
@@ -140,7 +152,7 @@ function slug(title: string): string {
 
 function uniquePath(path: string, used: Set<string>): string {
 	let candidate = path
-	for (let n = 2; used.has(candidate); n++) candidate = path.replace(/(\.svg)?$/, `-${n}$1`)
+	for (let n = 2; used.has(candidate); n++) candidate = path.replace(/(\.svg)?$/i, `-${n}$1`)
 	used.add(candidate)
 	return candidate
 }

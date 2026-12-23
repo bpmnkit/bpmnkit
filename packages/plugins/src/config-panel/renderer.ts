@@ -7,6 +7,8 @@ import {
 	defaultTranslate,
 } from "@bpmnkit/editor"
 import { parseExpression } from "@bpmnkit/feel"
+import { sanitizeHtml } from "../shared/sanitize-html.js"
+import { isWebUrl } from "../shared/url.js"
 import type { FieldSchema, FieldValue, GroupSchema, PanelAdapter, PanelSchema } from "./types.js"
 
 const SVG_NS = "http://www.w3.org/2000/svg"
@@ -782,7 +784,7 @@ export class ConfigPanelRenderer {
 		header.appendChild(info)
 
 		// Docs link — shown when the schema provides a documentation URL
-		if (reg.schema.docsUrl) {
+		if (reg.schema.docsUrl && isWebUrl(reg.schema.docsUrl)) {
 			const docsLink = document.createElement("a")
 			docsLink.className = "bpmnkit-cfg-docs-link"
 			docsLink.href = reg.schema.docsUrl
@@ -1050,7 +1052,7 @@ export class ConfigPanelRenderer {
 				labelRow.appendChild(star)
 			}
 
-			if (field.docsUrl) {
+			if (field.docsUrl && isWebUrl(field.docsUrl)) {
 				const link = document.createElement("a")
 				link.className = "bpmnkit-cfg-field-docs"
 				link.textContent = this._t("docs")
@@ -1125,8 +1127,8 @@ export class ConfigPanelRenderer {
 		if (field.hint) {
 			const hint = document.createElement("div")
 			hint.className = "bpmnkit-cfg-field-hint"
-			// hint may contain safe HTML from template descriptions (e.g. <a> links)
-			hint.innerHTML = this._t(field.hint)
+			// Template descriptions may carry markup such as <a> links, from any author.
+			hint.appendChild(sanitizeHtml(this._t(field.hint)))
 			wrapper.appendChild(hint)
 		}
 

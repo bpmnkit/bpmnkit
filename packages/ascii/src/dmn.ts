@@ -1,6 +1,7 @@
 import { Dmn } from "@bpmnkit/core"
 import type { DmnDecisionTable } from "@bpmnkit/core"
 import type { RenderOptions } from "./types.js"
+import { printable } from "./util.js"
 
 // ── Box-drawing characters ───────────────────────────────────────────────────
 
@@ -134,7 +135,7 @@ function renderTable(name: string | undefined, table: DmnDecisionTable): string 
  * box-drawing characters. Multiple decisions are separated by a blank line.
  */
 export function renderDmnAscii(xml: string, options?: RenderOptions): string {
-	const defs = Dmn.parse(xml)
+	const defs = printable(Dmn.parse(xml))
 
 	const decisions = defs.decisions.filter((d) => d.decisionTable)
 	if (decisions.length === 0) return "(no decision tables)"
@@ -143,7 +144,7 @@ export function renderDmnAscii(xml: string, options?: RenderOptions): string {
 
 	const body = blocks.join("\n\n")
 
-	const title = resolveTitle(options, defs.name)
+	const title = printable(resolveTitle(options, defs.name))
 	if (!title) return body
 
 	const line = "─".repeat(title.length)

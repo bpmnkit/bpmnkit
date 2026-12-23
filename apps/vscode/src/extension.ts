@@ -27,6 +27,7 @@ import { openFeelPanel, selectedExpression } from "./host/feel-panel.js"
 import { basename, readText } from "./host/files.js"
 import { GitUnavailableError, readAtRef } from "./host/git.js"
 import { LintProvider } from "./host/lint-provider.js"
+import { notificationText } from "./host/notify.js"
 import { type Payload, discoverPayloads } from "./host/payloads.js"
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -79,14 +80,16 @@ async function diffWithHead(context: vscode.ExtensionContext, arg: unknown): Pro
 		before = await readAtRef(uri, "HEAD")
 	} catch (error) {
 		void vscode.window.showErrorMessage(
-			error instanceof GitUnavailableError ? error.message : String(error),
+			notificationText(error instanceof GitUnavailableError ? error.message : String(error)),
 		)
 		return
 	}
 
 	if (before === null) {
 		void vscode.window.showInformationMessage(
-			`${basename(uri)} is not in HEAD yet, so there is no earlier version to compare it with.`,
+			notificationText(
+				`${basename(uri)} is not in HEAD yet, so there is no earlier version to compare it with.`,
+			),
 		)
 		return
 	}
@@ -132,14 +135,16 @@ async function copyAscii(arg: unknown): Promise<void> {
 		art = renderForPaste(await readText(uri))
 	} catch (error) {
 		void vscode.window.showErrorMessage(
-			`Could not render ${basename(uri)}: ${error instanceof Error ? error.message : String(error)}`,
+			notificationText(
+				`Could not render ${basename(uri)}: ${error instanceof Error ? error.message : String(error)}`,
+			),
 		)
 		return
 	}
 
 	await vscode.env.clipboard.writeText(art)
 	const choice = await vscode.window.showInformationMessage(
-		`${basename(uri)} copied as text.`,
+		notificationText(`${basename(uri)} copied as text.`),
 		"Show",
 	)
 	if (choice !== "Show") return
@@ -169,18 +174,25 @@ async function deploy(arg: unknown, andStart: boolean): Promise<void> {
 	const content = await readText(uri)
 	try {
 		const deployed = await vscode.window.withProgress(
-			{ location: vscode.ProgressLocation.Notification, title: `Deploying to ${profile.name}…` },
+			{
+				location: vscode.ProgressLocation.Notification,
+				title: notificationText(`Deploying to ${profile.name}…`),
+			},
 			() => deployResource(profile.name, basename(uri), content),
 		)
 
 		if (!andStart) {
-			void vscode.window.showInformationMessage(describeDeployment(deployed, profile.name))
+			void vscode.window.showInformationMessage(
+				notificationText(describeDeployment(deployed, profile.name)),
+			)
 			return
 		}
 		await start(deployed, profile, uri)
 	} catch (error) {
 		void vscode.window.showErrorMessage(
-			error instanceof DeployError ? error.message : `Deploy failed: ${String(error)}`,
+			notificationText(
+				error instanceof DeployError ? error.message : `Deploy failed: ${String(error)}`,
+			),
 		)
 	}
 }
@@ -230,7 +242,7 @@ async function start(
 
 	const key = await startInstance(profile.name, chosen.processDefinitionKey, variables)
 	void vscode.window.showInformationMessage(
-		`Started ${chosen.processDefinitionId} on ${profile.name} — instance ${key}.`,
+		notificationText(`Started ${chosen.processDefinitionId} on ${profile.name} — instance ${key}.`),
 	)
 }
 
@@ -281,7 +293,9 @@ async function pickVariables(
 	const folder = vscode.workspace.getWorkspaceFolder(uri)
 	const { payloads, problems } = await discoverPayloads(uri.fsPath, folder?.uri.fsPath)
 	for (const problem of problems) {
-		void vscode.window.showWarningMessage(`Ignoring ${problem.path}: ${problem.message}`)
+		void vscode.window.showWarningMessage(
+			notificationText(`Ignoring ${problem.path}: ${problem.message}`),
+		)
 	}
 
 	if (payloads.length > 0) {

@@ -792,10 +792,16 @@ export function createProcessRunnerPlugin(
 					if (names.length > 0) {
 						const hintsEl = document.createElement("div")
 						hintsEl.className = "bpmnkit-runner-play-ivar-hints"
-						const chips = names
-							.map((n) => `<span class="bpmnkit-runner-play-ivar-hint-chip">${n}</span>`)
-							.join("")
-						hintsEl.innerHTML = `<span class="bpmnkit-runner-play-ivar-hints-label">${t("Expected:")}</span> ${chips}`
+						const labelEl = document.createElement("span")
+						labelEl.className = "bpmnkit-runner-play-ivar-hints-label"
+						labelEl.textContent = t("Expected:")
+						hintsEl.append(labelEl, " ")
+						for (const name of names) {
+							const chip = document.createElement("span")
+							chip.className = "bpmnkit-runner-play-ivar-hint-chip"
+							chip.textContent = name
+							hintsEl.appendChild(chip)
+						}
 						ivarsPaneEl.appendChild(hintsEl)
 					}
 				}

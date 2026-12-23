@@ -8,6 +8,7 @@
 
 import * as vscode from "vscode"
 import type { HostMessage, WebviewMessage } from "../shared/protocol.js"
+import { notificationText } from "./notify.js"
 import { currentTheme } from "./theme.js"
 import { webviewShell } from "./webview-html.js"
 
@@ -49,7 +50,8 @@ export function openFeelPanel(context: vscode.ExtensionContext, expression: stri
 	const subscriptions = [
 		panel.webview.onDidReceiveMessage((message: WebviewMessage) => {
 			if (message.type === "ready") void panel?.webview.postMessage(seed())
-			else if (message.type === "error") void vscode.window.showErrorMessage(message.message)
+			else if (message.type === "error")
+				void vscode.window.showErrorMessage(notificationText(message.message))
 		}),
 		vscode.window.onDidChangeActiveColorTheme(() => {
 			void panel?.webview.postMessage({

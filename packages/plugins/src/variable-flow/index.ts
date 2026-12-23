@@ -157,7 +157,7 @@ export function createVariableFlowPlugin(options?: VariableFlowOptions): Variabl
 			const reads = (elementConsumes.get(elementId)?.length ?? 0) > 0
 			if (!writes && !reads) continue
 
-			const el = vp.querySelector(`[data-bpmnkit-id="${elementId}"]`)
+			const el = vp.querySelector(`[data-bpmnkit-id="${CSS.escape(elementId)}"]`)
 			if (el === null) continue
 
 			if (writes && reads) {

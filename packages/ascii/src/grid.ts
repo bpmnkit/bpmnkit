@@ -5,26 +5,30 @@
  * Out-of-bounds writes are silently ignored.
  */
 export class AsciiGrid {
-	private readonly cells: string[][]
+	/** Only the drawn cells, by row and column: a large diagram is mostly empty. */
+	private readonly cells = new Map<number, Map<number, string>>()
 	readonly cols: number
 	readonly rows: number
 
 	constructor(cols: number, rows: number) {
 		this.cols = cols
 		this.rows = rows
-		this.cells = Array.from({ length: rows }, () => Array<string>(cols).fill(" "))
 	}
 
 	/** Overwrite a single cell. Out-of-bounds writes are silently ignored. */
 	set(col: number, row: number, ch: string): void {
 		if (col < 0 || col >= this.cols || row < 0 || row >= this.rows) return
-		const r = this.cells[row]
-		if (r !== undefined) r[col] = ch[0] ?? " "
+		let r = this.cells.get(row)
+		if (r === undefined) {
+			r = new Map()
+			this.cells.set(row, r)
+		}
+		r.set(col, ch[0] ?? " ")
 	}
 
 	get(col: number, row: number): string {
 		if (col < 0 || col >= this.cols || row < 0 || row >= this.rows) return " "
-		return this.cells[row]?.[col] ?? " "
+		return this.cells.get(row)?.get(col) ?? " "
 	}
 
 	/**
@@ -48,7 +52,13 @@ export class AsciiGrid {
 
 	/** Serialise to a newline-separated string. Trailing spaces on each row are stripped. */
 	toString(): string {
-		return this.cells.map((row) => row.join("").trimEnd()).join("\n")
+		return Array.from({ length: this.rows }, (_, row) => {
+			let line = ""
+			for (const [col, ch] of [...(this.cells.get(row) ?? [])].sort((a, b) => a[0] - b[0])) {
+				line = line.padEnd(col) + ch
+			}
+			return line.trimEnd()
+		}).join("\n")
 	}
 }
 

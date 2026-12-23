@@ -6,6 +6,7 @@ import type { FormComponent, FormUnknownComponent } from "@bpmnkit/core"
 // the default branch still handles unknown types at runtime.
 type KnownFormComponent = Exclude<FormComponent, FormUnknownComponent>
 import type { RenderOptions } from "./types.js"
+import { printable } from "./util.js"
 
 // ── Width ────────────────────────────────────────────────────────────────────
 
@@ -219,7 +220,7 @@ function renderComponent(c: FormComponent, depth = 0): string[] {
  * showing labels, input placeholders, options, and buttons.
  */
 export function renderFormAscii(json: string, options?: RenderOptions): string {
-	const form = Form.parse(json)
+	const form = printable(Form.parse(json))
 
 	const lines: string[] = []
 	for (const comp of form.components) {
@@ -233,7 +234,7 @@ export function renderFormAscii(json: string, options?: RenderOptions): string {
 
 	const body = lines.join("\n")
 
-	const title = resolveTitle(options, form.id)
+	const title = printable(resolveTitle(options, form.id))
 	if (!title) return body
 
 	const line = "─".repeat(title.length)
