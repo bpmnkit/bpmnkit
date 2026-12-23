@@ -369,6 +369,9 @@ const defs = Bpmn.createProcess("wait-signal")
 A boundary starts its own line, names its task with `on=`, and leads only to the handling. By default
 it interrupts the task. `nonint` keeps the task running.
 
+A flow drawn into a boundary event goes to what the boundary leads to instead. At most 10,000 flows
+are drawn this way; the rest are left out and reported as problems.
+
 ```bpmnkit-text
 # Timeout on a task
 s[start Request] > work[user Do the work] > e[end Done]

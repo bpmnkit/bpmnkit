@@ -253,6 +253,12 @@ export const POOL_LINE = /^pool\s+([A-Za-z_][\w.-]*)\s*\[([^\]]*)\]\s*$/
 export const MESSAGE_LINE =
 	/^msg\s+([A-Za-z_][\w.-]*)\s*-{0,2}>\s*(?:\(([^()]*)\)\s*)?([A-Za-z_][\w.-]*)\s*$/
 
+/**
+ * The most flows drawn in place of flows into boundary events. Each one into a
+ * boundary becomes one per flow out of it, so a short text can ask for millions.
+ */
+const MAX_LED_FLOWS = 10_000
+
 /** A title segment that is only attributes of a known key: `camunda=8.10`. */
 // A separator is required between attributes, so a match cannot backtrack exponentially.
 const HEADER_SEGMENT = /^[\s,]*(?:camunda=[^\s,|]*(?:[\s,]+|$))+$/
@@ -1495,13 +1501,30 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 	// A branch drawn into a boundary event (`check >(No) failed[boundary:error … |
 	// on=pay] > notify`) means the path that boundary leads to. Nothing can flow
 	// into a boundary, so the branch goes to its handler instead of being lost.
+	const leaving = new Map<string, Edge[]>()
+	for (const edge of edgesRead) {
+		const list = leaving.get(edge.from)
+		if (list) list.push(edge)
+		else leaving.set(edge.from, [edge])
+	}
+	let led = 0
 	const written = outside.flatMap((edge) => {
 		const target = reader.nodes.get(edge.to)
 		if (target?.element.type !== "boundaryEvent") return [edge]
 		// `poll > late[… | on=poll]`: the arrow from its own task only says where it sits
 		if (target.on === edge.from) return []
-		const next = edgesRead.filter((out) => out.from === edge.to)
+		const next = leaving.get(edge.to) ?? []
 		if (next.length === 0) return [edge]
+		if (led + next.length > MAX_LED_FLOWS) {
+			if (final) {
+				problems.push({
+					line: edge.line,
+					message: `more than ${MAX_LED_FLOWS} flows are led past boundary events; flow ${edge.from} > ${edge.to} left out`,
+				})
+			}
+			return []
+		}
+		led += next.length
 		if (final) {
 			fixes.push(
 				`led ${edge.from} > ${edge.to} to what the boundary leads to, since nothing flows into a boundary event`,

@@ -320,6 +320,12 @@ describe("exponents far apart", () => {
 		expect(n(5).mod(far)?.toString()).toBe("5")
 	})
 
+	it("keeps an exponent that Decimal128 cannot hold short in text", () => {
+		expect(n("1e13000").toString()).toBe(`1${"0".repeat(13_000)}`)
+		expect(n("-12e999999999").toString()).toBe("-12e999999999")
+		expect(n("5e-999999999").toString()).toBe("5e-999999999")
+	})
+
 	it("strips a long run of trailing zeros at once", () => {
 		const v = n(`12${"0".repeat(1_000_000)}`).stripTrailingZeros()
 		expect(parts(v)).toEqual([12n, 1_000_000])

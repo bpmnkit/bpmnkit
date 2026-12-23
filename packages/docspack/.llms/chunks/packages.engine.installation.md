@@ -7,9 +7,17 @@ pnpm add @bpmnkit/engine
 
 ## API Reference
 
-### `new Engine()`
+### `new Engine(options?)`
 
 Creates a new engine instance. Each instance has its own process registry and running instances.
+
+Two options limit what one process can start. An instance that goes past a limit fails with an
+error that names it.
+
+| Option | Default | Limits |
+|---|---|---|
+| `maxCallDepth` | 1,000 | How deep call activities nest, for example in a process that calls itself |
+| `maxLoopInstances` | 100,000 | How many instances one multi-instance activity runs |
 
 ### `engine.deploy(options)`
 

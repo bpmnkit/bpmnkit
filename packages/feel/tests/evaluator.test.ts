@@ -464,6 +464,13 @@ describe("fuzz regressions", () => {
 		expect(eval_("every x in 1..1001, y in 1..1000 satisfies x > 0")).toBeNull()
 	}, 60_000)
 
+	it("counts values that lead to no combination towards the limit", () => {
+		expect(eval_("for a in 1..10, b in [] return 1")).toEqual([])
+		const loops = "a in 1..1000000, b in 1..1000000, c in []"
+		expect(eval_(`for ${loops} return 1`)).toBeNull()
+		expect(eval_(`some ${loops} satisfies true`)).toBeNull()
+	}, 60_000)
+
 	it("refuses a range past MAX_ITERATIONS before stepping through it", () => {
 		// Counted work, not wall-clock: stepping would do ~1M additions per range; refusing from the
 		// span alone does a handful.

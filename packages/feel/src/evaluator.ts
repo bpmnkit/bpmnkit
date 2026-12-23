@@ -122,6 +122,9 @@ function filterCtx(parent: Scope, item: FeelValue): Scope {
  * `for`/`some`/`every` visits. Beyond it the expression is null instead of
  * running for minutes or exhausting memory; Camunda has no such bound. The
  * Rust `bpmnkit-feel` uses the same number so both evaluators agree.
+ *
+ * Values that lead to no combination, because a later domain is empty, count too: with `n`
+ * bindings, `n` times this many values. Fewer combinations than the limit never reach that.
  */
 export const MAX_ITERATIONS = 1_000_000
 
@@ -691,6 +694,8 @@ function mentions(node: unknown, name: string): boolean {
 function evalFor(bindings: Binding[], body: FeelNode, ctx: Scope): FeelValue {
 	const results: FeelValue[] = []
 	let failed = false
+	let steps = 0
+	const maxSteps = bindings.length * MAX_ITERATIONS
 	// Copying the results for `partial` on every iteration is quadratic, so it is bound
 	// only when the body can read it.
 	const readsPartial = mentions(body, "partial")
@@ -715,6 +720,11 @@ function evalFor(bindings: Binding[], body: FeelNode, ctx: Scope): FeelValue {
 			return
 		}
 		for (const value of domain) {
+			if (failed) return
+			if (++steps > maxSteps) {
+				failed = true
+				return
+			}
 			iterate(idx + 1, childCtx(scope, { [binding.name]: value }))
 		}
 	}
@@ -739,6 +749,8 @@ function evalQuantifier(
 	let sawUnknown = false
 	let failed = false
 	let visited = 0
+	let steps = 0
+	const maxSteps = bindings.length * MAX_ITERATIONS
 
 	const visit = (idx: number, scope: Scope): void => {
 		if (failed) return
@@ -762,6 +774,11 @@ function evalQuantifier(
 			return
 		}
 		for (const value of domain) {
+			if (failed) return
+			if (++steps > maxSteps) {
+				failed = true
+				return
+			}
 			visit(idx + 1, childCtx(scope, { [binding.name]: value }))
 		}
 	}

@@ -2,6 +2,7 @@ import { Bpmn } from "@bpmnkit/core"
 import type { BpmnDefinitions, BpmnFlowElement, BpmnSequenceFlow } from "@bpmnkit/core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Engine } from "../src/engine.js"
+import type { EngineOptions } from "../src/engine.js"
 import type { ProcessInstance } from "../src/instance.js"
 import type { Job, ProcessEvent } from "../src/types.js"
 
@@ -53,8 +54,9 @@ function run(
 	processId: string,
 	vars: Record<string, unknown> = {},
 	setup?: (engine: Engine) => void,
+	options?: EngineOptions,
 ): Run {
-	const engine = new Engine()
+	const engine = new Engine(options)
 	engine.deploy({ bpmn: parse(xml) })
 	setup?.(engine)
 	const instance = engine.start(processId, vars)
@@ -457,6 +459,21 @@ describe("call activity", () => {
 		expect(warning).toMatchObject({ elementId: "call" })
 		expect(warning?.type === "element:warning" && warning.message).toContain('"missing"')
 	})
+
+	it.each([
+		[undefined, 1000],
+		[3, 3],
+	])("a process that calls itself fails at maxCallDepth (%s)", async (maxCallDepth, limit) => {
+		const xml = `<bpmn:process id="p" isExecutable="true">
+  <bpmn:startEvent id="start"/>
+  <bpmn:callActivity id="call"><bpmn:extensionElements><zeebe:calledElement processId="p"/></bpmn:extensionElements></bpmn:callActivity>
+  ${flow("f1", "start", "call")}
+</bpmn:process>`
+		const { instance, events } = run(xml, "p", {}, undefined, { maxCallDepth })
+		await vi.waitFor(() => expect(instance.state).toBe("failed"), 10_000)
+		const failed = events.find((e) => e.type === "process:failed")
+		expect(failed?.type === "process:failed" && failed.error).toContain(`maxCallDepth (${limit})`)
+	})
 })
 
 // ── Event sub-processes ───────────────────────────────────────────────────────
@@ -733,6 +750,28 @@ describe("multi-instance", () => {
 		expect(instance.variables_snapshot).toMatchObject({ results: [10, 20, 30] })
 		expect(instance.variables_snapshot).not.toHaveProperty("item")
 	})
+
+	it.each([
+		["loopCardinality", "", "<bpmn:loopCardinality>=100001</bpmn:loopCardinality>", {}, 100_000],
+		["inputCollection", collect, "", { maxLoopInstances: 2 }, 2],
+	])(
+		"more instances than maxLoopInstances fail (%s)",
+		async (_from, zeebe, inner, options, limit) => {
+			const { instance, events } = run(
+				miXml("", zeebe, inner),
+				"p",
+				{ items: [1, 2, 3] },
+				undefined,
+				options,
+			)
+			await flush()
+			expect(instance.state).toBe("failed")
+			const failed = events.find((e) => e.type === "process:failed")
+			expect(failed?.type === "process:failed" && failed.error).toContain(
+				`maxLoopInstances (${limit})`,
+			)
+		},
+	)
 
 	it("sequential: one job at a time, with loopCounter", async () => {
 		const seen: unknown[] = []

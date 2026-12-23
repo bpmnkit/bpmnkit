@@ -127,3 +127,10 @@ it("generated types keep an id with a line separator inside its comment", () => 
 		.filter((line) => line.startsWith("//"))
 	expect(comments.join("\n")).toContain("a b c")
 })
+
+it("flows led past a boundary event stop at a limit", () => {
+	const lines = ["# T", "start > a[user A]", "b[boundary:timer B | on=a after=PT1H]"]
+	for (let i = 0; i < 200; i++) lines.push(`t${i}[user T] > b`, `b > u${i}[user U]`)
+	const { problems } = parseProcessText(lines.join("\n"))
+	expect(problems.some((p) => p.message.includes("more than 10000 flows are led"))).toBe(true)
+})

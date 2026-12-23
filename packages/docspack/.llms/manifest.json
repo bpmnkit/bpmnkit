@@ -4525,7 +4525,7 @@
 		{
 			"id": "guides.process-text-reference.events-and-exceptions-boundary-events",
 			"file": "chunks/guides.process-text-reference.events-and-exceptions-boundary-events.md",
-			"tokens": 583,
+			"tokens": 626,
 			"tags": [
 				"guides",
 				"process-text-reference",
@@ -7818,7 +7818,7 @@
 		{
 			"id": "packages.engine.installation",
 			"file": "chunks/packages.engine.installation.md",
-			"tokens": 446,
+			"tokens": 537,
 			"tags": [
 				"packages",
 				"engine",
@@ -7827,6 +7827,8 @@
 				"reference"
 			],
 			"entities": [
+				"maxCallDepth",
+				"maxLoopInstances",
 				"StartOptions",
 				"beforeComplete",
 				"engine.getDeployedProcesses()"
@@ -7929,7 +7931,7 @@
 		{
 			"id": "packages.feel.camunda-parity",
 			"file": "chunks/packages.feel.camunda-parity.md",
-			"tokens": 737,
+			"tokens": 798,
 			"tags": [
 				"packages",
 				"feel",

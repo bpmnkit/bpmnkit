@@ -327,7 +327,7 @@ npx bpmnkit-docs ask "how do I deploy a process"
 - [BPMN Kit Text — element reference — Events and exceptions — Start events](.llms/chunks/guides.process-text-reference.events-and-exceptions-start-events.md) — 219 tokens
 - [BPMN Kit Text — element reference — Events and exceptions — End events](.llms/chunks/guides.process-text-reference.events-and-exceptions-end-events.md) — 175 tokens
 - [BPMN Kit Text — element reference — Events and exceptions — Intermediate catch and throw](.llms/chunks/guides.process-text-reference.events-and-exceptions-intermediate-catch-and-throw.md) — 179 tokens
-- [BPMN Kit Text — element reference — Events and exceptions — Boundary events](.llms/chunks/guides.process-text-reference.events-and-exceptions-boundary-events.md) — 583 tokens
+- [BPMN Kit Text — element reference — Events and exceptions — Boundary events](.llms/chunks/guides.process-text-reference.events-and-exceptions-boundary-events.md) — 626 tokens
 - [BPMN Kit Text — element reference — Pools, lanes and messages](.llms/chunks/guides.process-text-reference.pools-lanes-and-messages.md) — 428 tokens
 - [BPMN Kit Text — element reference — Ad-hoc, AI agent, note and doc](.llms/chunks/guides.process-text-reference.ad-hoc-ai-agent-note-and-doc.md) — 249 tokens
 - [BPMN Kit Text — element reference — Not in Text: Fluent only](.llms/chunks/guides.process-text-reference.not-in-text-fluent-only.md) — 373 tokens
@@ -527,14 +527,14 @@ npx bpmnkit-docs ask "how do I deploy a process"
 - [@bpmnkit/editor — Internationalisation](.llms/chunks/packages.editor.internationalisation.md) — 837 tokens
 - [@bpmnkit/engine — Overview](.llms/chunks/packages.engine.overview.md) — 955 tokens
 - [@bpmnkit/engine — Overview (2)](.llms/chunks/packages.engine.overview-2.md) — 22 tokens
-- [@bpmnkit/engine — Installation](.llms/chunks/packages.engine.installation.md) — 446 tokens
+- [@bpmnkit/engine — Installation](.llms/chunks/packages.engine.installation.md) — 537 tokens
 - [@bpmnkit/engine — ProcessInstance](.llms/chunks/packages.engine.processinstance.md) — 331 tokens
 - [@bpmnkit/engine — Variable Scoping](.llms/chunks/packages.engine.variable-scoping.md) — 190 tokens
 - [@bpmnkit/engine — Timer Scheduling](.llms/chunks/packages.engine.timer-scheduling.md) — 89 tokens
 - [@bpmnkit/feel — Overview](.llms/chunks/packages.feel.overview.md) — 230 tokens
 - [@bpmnkit/feel — Installation](.llms/chunks/packages.feel.installation.md) — 264 tokens
 - [@bpmnkit/feel — Unary tests](.llms/chunks/packages.feel.unary-tests.md) — 434 tokens
-- [@bpmnkit/feel — Camunda parity](.llms/chunks/packages.feel.camunda-parity.md) — 737 tokens
+- [@bpmnkit/feel — Camunda parity](.llms/chunks/packages.feel.camunda-parity.md) — 798 tokens
 - [@bpmnkit/feel — Formatting and highlighting](.llms/chunks/packages.feel.formatting-and-highlighting.md) — 151 tokens
 - [@bpmnkit/feel — API Reference](.llms/chunks/packages.feel.api-reference.md) — 356 tokens
 - [@bpmnkit/feel — Stability](.llms/chunks/packages.feel.stability.md) — 39 tokens

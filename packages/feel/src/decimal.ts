@@ -393,8 +393,15 @@ export class FeelNumber {
 		return -this.exponent
 	}
 
-	/** Plain notation (Java's `toPlainString`), keeping the scale: `100 * 1.1` is `"110.0"`. */
+	/**
+	 * Plain notation (Java's `toPlainString`), keeping the scale: `100 * 1.1` is `"110.0"`.
+	 * An exponent past {@link FAR_APART}, which Decimal128 cannot hold, stays short (`1e20000`):
+	 * spelled out, a few characters of input make a text of any length.
+	 */
 	toString(): string {
+		if (Math.abs(this.exponent) > FAR_APART) {
+			return this.coefficient === 0n ? "0" : `${this.coefficient}e${this.exponent}`
+		}
 		if (this.coefficient === 0n) {
 			return this.exponent >= 0 ? "0" : `0.${"0".repeat(-this.exponent)}`
 		}

@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-23 — limits for call depth, loop instances and generated flows
+
+- engine: `EngineOptions.maxCallDepth` (1,000) and `maxLoopInstances` (100,000); past them the instance fails. FEEL: loop values without a combination count towards *bindings* × 1,000,000; exponents past ±13,000 print short. Process text: at most 10,000 flows led past boundary events.
+
 ## 2026-12-23 — core, FEEL and engine: long and unusual input
 
 - FEEL: own-entry lookup and writes for contexts and scopes (`getEntry`/`setEntry`), only real callables are functions; nested filters, the formatter, far-apart exponents, month loops, distinct values and long names no longer blow up.
