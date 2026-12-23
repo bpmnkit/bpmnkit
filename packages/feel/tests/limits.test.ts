@@ -26,22 +26,29 @@ function doubling(first: string, next: string): string {
 const nested = (open: string, close: string, n: number) => `${open.repeat(n)}1${close.repeat(n)}`
 
 describe("limits of one evaluation", () => {
-	it("loops inside loops share one budget", { timeout: 60_000 }, () => {
-		expect(
-			run(
-				"count(for a in 1..1000 return count(for b in 1..1000 return count(for c in 1..1000 return c)))",
-			),
-		).toBeNull()
-		// Within the budget, a loop in a loop is counted to the end.
-		expect(run("count(for a in 1..1000 return count(for b in 1..1000 return b))")).toBe(1000)
-	})
-
-	it("filters and function calls count too", { timeout: 60_000 }, () => {
-		expect(
-			run("count((for a in 1..5000 return a)[count((for b in 1..5000 return b)[item > 0]) > 0])"),
-		).toBeNull()
-		expect(run("{f: function(n) if n <= 1 then 1 else f(n - 1) + f(n - 2), r: f(80)}.r")).toBeNull()
-		expect(run("{f: function(n) if n <= 1 then 1 else f(n - 1) + f(n - 2), r: f(15)}.r")).toBe(987)
+	// One expression per test: each runs for seconds, and the worker has to answer in between.
+	const fib = (n: number) =>
+		`{f: function(n) if n <= 1 then 1 else f(n - 1) + f(n - 2), r: f(${n})}.r`
+	it.each([
+		[
+			"loops inside loops share one budget",
+			"count(for a in 1..1000 return count(for b in 1..1000 return count(for c in 1..1000 return c)))",
+			null,
+		],
+		[
+			"a loop in a loop within the budget is counted to the end",
+			"count(for a in 1..1000 return count(for b in 1..1000 return b))",
+			1000,
+		],
+		[
+			"filters count too",
+			"count((for a in 1..5000 return a)[count((for b in 1..5000 return b)[item > 0]) > 0])",
+			null,
+		],
+		["function calls count too", fib(80), null],
+		["function calls within the budget return", fib(15), 987],
+	])("%s", { timeout: 120_000 }, (_name, expression, expected) => {
+		expect(run(expression)).toBe(expected)
 	})
 
 	it("starts every evaluation with a full budget, also after one that ended early", () => {
