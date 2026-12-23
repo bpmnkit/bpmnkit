@@ -44,6 +44,17 @@ describe("resolveSecretString", () => {
 	})
 })
 
+describe("resolveSecretString with unclosed placeholders", () => {
+	it("handles a long run of them in linear time", async () => {
+		const value = "{{secrets.".repeat(100_000)
+		const resolver = { resolve: async () => "x" }
+		expect(await resolveSecretString(value, resolver)).toBe(value)
+		expect(await resolveSecretString("{{secrets.}} {{secrets.a}b {{secrets.c}}", resolver)).toBe(
+			"{{secrets.}} {{secrets.a}b x",
+		)
+	})
+})
+
 describe("EnvSecretResolver", () => {
 	it("resolves from process.env", async () => {
 		process.env.__TEST_SECRET__ = "hello"

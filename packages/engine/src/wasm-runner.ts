@@ -181,25 +181,35 @@ function deployDependencies(
  */
 function extractFlowConditions(bpmnXml: string): Map<string, string> {
 	const result = new Map<string, string>()
-	// Strategy: find each conditionExpression element, then look backward to the
-	// nearest enclosing <sequenceFlow id="..."> opening tag.  Using a greedy
-	// prefix ([\s\S]*) forces the match to the LAST occurrence before the
-	// conditionExpression, which is always the immediately enclosing flow.
-	// This avoids the self-closing `/>` confusion that plagues forward-matching regexes.
+	// Each condition belongs to the last <sequenceFlow id="..."> tag before it. Both are
+	// collected once, in document order: a backward search per condition rescans the file.
+	// Looking for the tag before also avoids the self-closing `/>` confusion of forward matching.
+	const flows: { end: number; id: string }[] = []
+	for (const tag of bpmnXml.matchAll(/<(?:[a-zA-Z]+:)?sequenceFlow\b([^>]*)/g)) {
+		let id: string | undefined
+		for (const attr of (tag[1] ?? "").matchAll(/\bid="([^"]+)"/g)) id = attr[1]
+		if (id !== undefined) flows.push({ end: tag.index + tag[0].length, id })
+	}
+
 	const condPattern =
 		/<(?:[a-zA-Z]+:)?conditionExpression[^>]*>([\s\S]*?)<\/(?:[a-zA-Z]+:)?conditionExpression>/g
+	let next = 0
+	let flowId: string | undefined
 	for (const condMatch of bpmnXml.matchAll(condPattern)) {
 		const rawExpr = condMatch[1]?.trim() ?? ""
 		const condition =
 			rawExpr.startsWith("<![CDATA[") && rawExpr.endsWith("]]>") ? rawExpr.slice(9, -3) : rawExpr
-		// Slice everything before this conditionExpression and find the last sequenceFlow id
-		const before = bpmnXml.slice(0, condMatch.index)
-		const flowMatch = before.match(/[\s\S]*<(?:[a-zA-Z]+:)?sequenceFlow\b[^>]*\bid="([^"]+)"/)
-		if (flowMatch?.[1]) {
-			result.set(flowMatch[1], condition)
+		for (let flow = flows[next]; flow && flow.end <= condMatch.index; flow = flows[++next]) {
+			flowId = flow.id
 		}
+		if (flowId !== undefined) result.set(flowId, condition)
 	}
 	return result
+}
+
+/** Ids and variable names come from the document; they must match as text inside a pattern. */
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
 /**
@@ -224,7 +234,7 @@ function ensureBrtResultVariableOutputs(xml: string): string {
 		const resultVar = rvMatch[1]
 
 		// Already has an output entry for this variable? Nothing to do
-		if (new RegExp(`<(?:[a-zA-Z]+:)?output\\b[^>]*target="${resultVar}"`).test(body))
+		if (new RegExp(`<(?:[a-zA-Z]+:)?output\\b[^>]*target="${escapeRegExp(resultVar)}"`).test(body))
 			return open + body + close
 
 		const outputEntry = `<zeebe:output source="=${resultVar}" target="${resultVar}"/>`
@@ -234,18 +244,18 @@ function ensureBrtResultVariableOutputs(xml: string): string {
 		if (!hasIoMapping) {
 			// No ioMapping at all — inject one before the closing extensionElements tag
 			patched = body.replace(
-				/(<\/(?:[a-zA-Z]+:)?extensionElements>)/,
-				`<zeebe:ioMapping>${outputEntry}</zeebe:ioMapping>$1`,
+				/<\/(?:[a-zA-Z]+:)?extensionElements>/,
+				(end) => `<zeebe:ioMapping>${outputEntry}</zeebe:ioMapping>${end}`,
 			)
 		} else if (/<(?:[a-zA-Z]+:)?ioMapping\s*\/>/.test(body)) {
 			// Self-closing <zeebe:ioMapping/> — expand and inject
 			patched = body.replace(
 				/<(?:[a-zA-Z]+:)?ioMapping\s*\/>/,
-				`<zeebe:ioMapping>${outputEntry}</zeebe:ioMapping>`,
+				() => `<zeebe:ioMapping>${outputEntry}</zeebe:ioMapping>`,
 			)
 		} else {
 			// Open/close <zeebe:ioMapping>…</zeebe:ioMapping> — inject before closing tag
-			patched = body.replace(/(<\/(?:[a-zA-Z]+:)?ioMapping>)/, `${outputEntry}$1`)
+			patched = body.replace(/<\/(?:[a-zA-Z]+:)?ioMapping>/, (end) => `${outputEntry}${end}`)
 		}
 
 		return open + patched + close
@@ -293,7 +303,7 @@ interface DmnDecisionTable {
 
 function parseDmnDecisionTable(dmnXml: string, decisionId: string): DmnDecisionTable | null {
 	const decisionMatch = new RegExp(
-		`<(?:[a-zA-Z]+:)?decision\\b[^>]*\\bid="${decisionId}"[^>]*>[\\s\\S]*?<\\/(?:[a-zA-Z]+:)?decision>`,
+		`<(?:[a-zA-Z]+:)?decision\\b[^>]*\\bid="${escapeRegExp(decisionId)}"[^>]*>[\\s\\S]*?<\\/(?:[a-zA-Z]+:)?decision>`,
 	).exec(dmnXml)
 	if (!decisionMatch) return null
 	const decisionBody = decisionMatch[0]

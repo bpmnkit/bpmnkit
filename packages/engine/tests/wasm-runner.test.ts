@@ -262,3 +262,35 @@ describe("runScenarioWasm — error end events", () => {
 		expect(result.passed).toBe(false)
 	})
 })
+
+describe("runScenarioWasm — text scanning", () => {
+	const scenario = { id: "s3", name: "Text scanning" }
+	const withComment = (text: string) =>
+		SERVICE_TASK_XML.replace("<bpmn:process ", `<!--${text}--><bpmn:process `)
+
+	it("reads conditions after a long preamble in linear time", async () => {
+		const text = `${"y".repeat(1_000_000)}<bpmn:conditionExpression>x</bpmn:conditionExpression>`
+		const result = await runScenarioWasm(withComment(text), scenario)
+		expect(result.errors).toEqual([])
+	})
+
+	it("matches variable names and decision ids as plain text", async () => {
+		const name = "(a|a)*z"
+		const tail = `${"a".repeat(60)}!`
+		// The id is that of a task the run visits, so the decision is looked up too.
+		const text = `<bpmn:businessRuleTask id="t"><zeebe:output target="${tail}"/><zeebe:calledDecision decisionId="${name}" resultVariable="${name}"/></bpmn:businessRuleTask>`
+		const result = await runScenarioWasm(
+			withComment(text),
+			scenario,
+			() => `<decision id="${tail}">`,
+		)
+		expect(result.visitedElements).toContain("t")
+	})
+
+	it("inserts a variable name containing dollar signs as written", async () => {
+		const name = "$'".repeat(20_000)
+		const text = `<bpmn:businessRuleTask id="b"><zeebe:calledDecision resultVariable="${name}"/></bpmn:extensionElements>${"z".repeat(40_000)}</bpmn:businessRuleTask>`
+		const result = await runScenarioWasm(withComment(text), scenario)
+		expect(result.errors).toEqual([])
+	})
+})
