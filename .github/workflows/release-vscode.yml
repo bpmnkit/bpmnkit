@@ -20,6 +20,8 @@ on:
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
+permissions: {}
+
 jobs:
   release:
     name: Package and publish
@@ -27,12 +29,14 @@ jobs:
     permissions:
       contents: write
     env:
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
-      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+      # Only whether they exist: each token goes to the one step that publishes with it.
+      HAS_VSCE_PAT: ${{ secrets.VSCE_PAT != '' }}
+      HAS_OVSX_PAT: ${{ secrets.OVSX_PAT != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Read version
@@ -57,7 +61,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: lts/*
-          cache: pnpm
 
       - name: Install dependencies
         if: steps.version.outputs.released == 'false'
@@ -68,12 +71,6 @@ jobs:
       - name: Add wasm32 target
         if: steps.version.outputs.released == 'false'
         run: rustup target add wasm32-unknown-unknown
-
-      - name: Cache Rust build
-        if: steps.version.outputs.released == 'false'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: apps/reebe -> target
 
       - name: Install wasm-pack
         if: steps.version.outputs.released == 'false'
@@ -106,12 +103,14 @@ jobs:
           pnpm exec vsce package --no-dependencies --out "bpmnkit-${{ steps.version.outputs.version }}.vsix"
 
       - name: Publish to the Visual Studio Marketplace
-        if: steps.version.outputs.released == 'false' && env.VSCE_PAT != ''
+        if: steps.version.outputs.released == 'false' && env.HAS_VSCE_PAT == 'true'
         working-directory: apps/vscode
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: pnpm exec vsce publish --no-dependencies --packagePath "bpmnkit-${{ steps.version.outputs.version }}.vsix" --pat "$VSCE_PAT"
 
       - name: Publish to Open VSX
-        if: steps.version.outputs.released == 'false' && env.OVSX_PAT != ''
+        if: steps.version.outputs.released == 'false' && env.HAS_OVSX_PAT == 'true'
         uses: HaaLeo/publish-vscode-extension@1b8df468b849f76a143b8c18bf0ffa2075398d12 # v2
         with:
           pat: ${{ secrets.OVSX_PAT }}
@@ -134,6 +133,6 @@ jobs:
         run: |
           {
             echo "Released ${{ steps.version.outputs.tag }}."
-            if [ -z "$VSCE_PAT" ]; then echo "- Marketplace: skipped (no VSCE_PAT secret)"; else echo "- Marketplace: published"; fi
-            if [ -z "$OVSX_PAT" ]; then echo "- Open VSX: skipped (no OVSX_PAT secret)"; else echo "- Open VSX: published"; fi
+            if [ "$HAS_VSCE_PAT" != "true" ]; then echo "- Marketplace: skipped (no VSCE_PAT secret)"; else echo "- Marketplace: published"; fi
+            if [ "$HAS_OVSX_PAT" != "true" ]; then echo "- Open VSX: skipped (no OVSX_PAT secret)"; else echo "- Open VSX: published"; fi
           } >> "$GITHUB_STEP_SUMMARY"
