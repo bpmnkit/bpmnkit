@@ -1,5 +1,13 @@
 # @bpmnkit/feel
 
+## 2.1.2
+
+### Patch Changes
+
+- 5f1d59a: Long and unusual documents read, validate, lay out and diff in near-linear time. FEEL: context entries and names are own entries only (`toString` works as a key), and nested filters, far-apart exponents and distinct values of long lists are fast. SVG export takes only plain colours from the diagram. Markdown docs and generated types escape names fully. Engine: decision ids and variable names match as text. Profiles: any name is safe to store, and the invalid-store error no longer quotes the file.
+- 5f1d59a: Limits far above real processes. Engine: `maxCallDepth` (default 1,000) and `maxLoopInstances` (default 100,000) in `EngineOptions`; an instance past them fails with an error that names the limit. FEEL: `for`/`some`/`every` values that lead to no combination count towards the iteration limit, and numbers with an exponent beyond ±13,000 print in short form. Process text: at most 10,000 flows are drawn in place of flows into boundary events.
+- 5f1d59a: Second hardening pass. FEEL: one evaluation does at most 10,000,000 steps across its loops, filters and function calls, and is `null` past that (TypeScript and Rust); the TypeScript evaluator also bounds value size, nesting and string length, and its regex functions use a linear-time matcher for costly patterns. Engine: an exception while an element runs fails the instance. Proxy: custom headers are not forwarded to another origin on a redirect, request bodies stop at 16 MiB, file watchers stop with their trigger. reebe: OIDC tokens need the configured audience, unknown `[auth]` keys stop the start, cancelling an instance ends the instances it called. Connector runtime: a redirect to another origin fails a request that carries credentials.
+
 ## 2.1.1
 
 ### Patch Changes

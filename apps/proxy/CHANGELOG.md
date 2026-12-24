@@ -1,5 +1,31 @@
 # @bpmnkit/ai-server
 
+## 0.9.0
+
+### Minor Changes
+
+- 5f1d59a: Hardening. API client: one token refresh per request on 401, then `CamundaAuthError`; credentials stay out of the debug log. CLI: credential headers are hidden in error details, control characters in values are replaced on the terminal, and `build` refuses form ids that are not plain file names. Connector generator: names from the spec stay in their FEEL position, and the base URL is added once in URLs with path parameters. Reports escape every value. Proxy: the CLI worker passes `{{var}}` values as environment variables instead of shell text, `BPMNKIT_CLI_ALLOWED` applies to every command, `{{secrets.*}}` resolves only in task headers, the JS worker runs in `isolated-vm`, and a failed request no longer ends the process. Copilot runs disable the MCP servers in the user's `mcp-config.json`, and Gemini runs allow none.
+- 5f1d59a: Behaviour change: the built-in `io.bpmnkit:*` workers and the file-watch trigger serve only a cluster with a loopback base URL. Set `BPMNKIT_WORKERS_REMOTE=true` to serve a cluster on another machine.
+- 5f1d59a: Behaviour change: `/secrets/*`, which Studio uses to resolve `{{secrets.NAME}}`, serves only the environment variables named in `BPMNKIT_SECRETS` (comma-separated).
+
+### Patch Changes
+
+- 5f1d59a: Second hardening pass. FEEL: one evaluation does at most 10,000,000 steps across its loops, filters and function calls, and is `null` past that (TypeScript and Rust); the TypeScript evaluator also bounds value size, nesting and string length, and its regex functions use a linear-time matcher for costly patterns. Engine: an exception while an element runs fails the instance. Proxy: custom headers are not forwarded to another origin on a redirect, request bodies stop at 16 MiB, file watchers stop with their trigger. reebe: OIDC tokens need the configured audience, unknown `[auth]` keys stop the start, cancelling an instance ends the instances it called. Connector runtime: a redirect to another origin fails a request that carries credentials.
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [054686f]
+- Updated dependencies [5f1d59a]
+  - @bpmnkit/core@1.19.0
+  - @bpmnkit/engine@1.7.0
+  - @bpmnkit/profiles@0.2.1
+  - @bpmnkit/api@1.1.1
+  - @bpmnkit/connector-gen@1.1.5
+
 ## 0.8.2
 
 ### Patch Changes

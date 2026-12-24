@@ -1,5 +1,27 @@
 # @bpmnkit/drop
 
+## 0.4.26
+
+### Patch Changes
+
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [054686f]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+  - @bpmnkit/core@1.19.0
+  - @bpmnkit/engine@1.7.0
+  - @bpmnkit/feel@2.1.2
+  - @bpmnkit/plugins@1.5.0
+  - @bpmnkit/connector-gen@1.1.5
+  - @bpmnkit/editor@1.7.1
+  - @bpmnkit/canvas@1.1.1
+
 ## 0.4.25
 
 ### Patch Changes

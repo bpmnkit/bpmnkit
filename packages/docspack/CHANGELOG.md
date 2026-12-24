@@ -1,5 +1,13 @@
 # @bpmnkit/docspack
 
+## 1.3.4
+
+### Patch Changes
+
+- 5f1d59a: Engine: `maxProcessInstances` (10,000) and `maxElementActivations` (500,000) in `EngineOptions` bound the instances and element activations that follow from one started instance; past them the instance fails. reebe: call activities nest at most 1,000 deep, then an incident. Compiled process `serve`: state-changing requests from another browser origin get 403. Studio: a run in the browser simulates requests that use secrets.
+- 5f1d59a: Second hardening pass. FEEL: one evaluation does at most 10,000,000 steps across its loops, filters and function calls, and is `null` past that (TypeScript and Rust); the TypeScript evaluator also bounds value size, nesting and string length, and its regex functions use a linear-time matcher for costly patterns. Engine: an exception while an element runs fails the instance. Proxy: custom headers are not forwarded to another origin on a redirect, request bodies stop at 16 MiB, file watchers stop with their trigger. reebe: OIDC tokens need the configured audience, unknown `[auth]` keys stop the start, cancelling an instance ends the instances it called. Connector runtime: a redirect to another origin fails a request that carries credentials.
+- 5f1d59a: Stricter handling of document content in output. Form HTML components and template descriptions keep formatting only (no scripts, frames, form controls or positioning), and documentation links must be http(s). `bpmnkit-md` output paths written in a document must be relative `.svg` paths inside the working directory, the Markdown file's directory or `--out-dir`. DI colours must be plain colours. ASCII output drops terminal control characters. Large or unfinished Markdown and HTML input is scanned in linear time.
+
 ## 1.3.3
 
 ### Patch Changes

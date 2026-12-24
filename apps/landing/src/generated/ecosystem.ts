@@ -47,7 +47,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/api",
 		name: "@bpmnkit/api",
-		version: "1.1.0",
+		version: "1.1.1",
 		description: "TypeScript client for the Camunda 8 REST API — 180 typed operations, OAuth2, retries, and caching",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/api",
@@ -57,7 +57,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/ascii",
 		name: "@bpmnkit/ascii",
-		version: "1.0.2",
+		version: "1.0.3",
 		description: "Render BPMN diagrams as Unicode box-drawing ASCII art — perfect for terminals and docs",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/ascii",
@@ -67,7 +67,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/astro-shared",
 		name: "@bpmnkit/astro-shared",
-		version: "0.1.3",
+		version: "0.1.4",
 		description: "Shared CSS design tokens, page ground, and site metadata for BPMN Kit Astro apps",
 		tier: "tools",
 		npm: "https://www.npmjs.com/package/@bpmnkit/astro-shared",
@@ -87,7 +87,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/canvas",
 		name: "@bpmnkit/canvas",
-		version: "1.1.0",
+		version: "1.1.1",
 		description: "Zero-dependency SVG BPMN viewer with pan/zoom, theming, and a plugin API",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/canvas",
@@ -97,7 +97,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "plugins-cli/casen-report",
 		name: "@bpmnkit/casen-report",
-		version: "0.1.14",
+		version: "0.1.15",
 		description: "Render HTML reports from Camunda 8 incident and SLA data",
 		tier: "tools",
 		npm: "https://www.npmjs.com/package/@bpmnkit/casen-report",
@@ -157,7 +157,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "apps/cli",
 		name: "@bpmnkit/cli-legacy",
-		version: "1.10.1",
+		version: "1.10.2",
 		description: "Legacy Node CLI for Camunda 8, the fallback behind the native bpmnkit binary for commands not ported yet",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/cli-legacy",
@@ -207,7 +207,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/connector-gen",
 		name: "@bpmnkit/connector-gen",
-		version: "1.1.4",
+		version: "1.1.5",
 		description: "Generate Camunda REST connector element templates from OpenAPI/Swagger specs",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/connector-gen",
@@ -227,7 +227,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/core",
 		name: "@bpmnkit/core",
-		version: "1.18.4",
+		version: "1.19.0",
 		description: "TypeScript-first BPMN 2.0 SDK — parse, build, layout, and optimize diagrams",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/core",
@@ -257,7 +257,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/docspack",
 		name: "@bpmnkit/docspack",
-		version: "1.3.3",
+		version: "1.3.4",
 		description: "BPMN Kit documentation as an offline, version-locked docspack package with a built-in search CLI for AI agents",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/docspack",
@@ -267,7 +267,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/editor",
 		name: "@bpmnkit/editor",
-		version: "1.7.0",
+		version: "1.7.1",
 		description: "Full-featured interactive BPMN editor with undo/redo, HUD, and side-dock UI",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/editor",
@@ -277,7 +277,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/engine",
 		name: "@bpmnkit/engine",
-		version: "1.6.0",
+		version: "1.7.0",
 		description: "Lightweight BPMN 2.0 process simulator for tests and demos in browsers and Node.js — zero dependencies",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/engine",
@@ -287,7 +287,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/feel",
 		name: "@bpmnkit/feel",
-		version: "2.1.1",
+		version: "2.1.2",
 		description: "FEEL (Friendly Enough Expression Language) parser, evaluator, formatter and highlighter — 94% DMN TCK conformance",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/feel",
@@ -307,7 +307,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/markdown",
 		name: "@bpmnkit/markdown",
-		version: "0.2.0",
+		version: "0.2.1",
 		description: "Real BPMN diagrams in Markdown — render bpmn and bpmn-compact code blocks to inline, themeable, accessible SVG",
 		tier: "tools",
 		npm: "https://www.npmjs.com/package/@bpmnkit/markdown",
@@ -337,7 +337,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/plugins",
 		name: "@bpmnkit/plugins",
-		version: "1.4.2",
+		version: "1.5.0",
 		description: "34 composable canvas plugins for BPMN editors and viewers — minimap, AI chat, process simulation, storage, and more",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/plugins",
@@ -347,7 +347,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/profiles",
 		name: "@bpmnkit/profiles",
-		version: "0.2.0",
+		version: "0.2.1",
 		description: "Shared auth, profile storage, and client factories for the BPMN Kit CLI and proxy server",
 		tier: "tools",
 		npm: "https://www.npmjs.com/package/@bpmnkit/profiles",
@@ -357,7 +357,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "apps/proxy",
 		name: "@bpmnkit/proxy",
-		version: "0.8.2",
+		version: "0.9.0",
 		description: "Local proxy server for BPMN Kit — AI bridge (SSE/MCP) and Camunda API proxy using stored CLI profiles",
 		tier: "tools",
 		npm: "https://www.npmjs.com/package/@bpmnkit/proxy",
@@ -397,7 +397,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/viewer-lite",
 		name: "@bpmnkit/viewer-lite",
-		version: "0.1.1",
+		version: "0.1.2",
 		description: "Dependency-free BPMN viewer for one self-contained HTML file — an 8.5 KB script that turns embedded BPMN XML into a pannable, zoomable SVG",
 		tier: "tools",
 		npm: "https://www.npmjs.com/package/@bpmnkit/viewer-lite",
@@ -432,7 +432,7 @@ export const APP_FACTS: readonly AppFact[] = [
 	{
 		dir: "apps/vscode",
 		name: "BPMN Kit for VS Code",
-		version: "0.5.25",
+		version: "0.5.26",
 		description: "View, edit, lint, diff and simulate BPMN, DMN and Forms in VS Code",
 		tier: "tools",
 		github: "https://github.com/bpmnkit/bpmnkit/tree/main/apps/vscode",
@@ -441,7 +441,7 @@ export const APP_FACTS: readonly AppFact[] = [
 	{
 		dir: "apps/drop",
 		name: "Drop",
-		version: "0.4.25",
+		version: "0.4.26",
 		description: "Share a BPMN, DMN or Form file as a link at bpmnkit.com/drop",
 		tier: "tools",
 		github: "https://github.com/bpmnkit/bpmnkit/tree/main/apps/drop",
@@ -450,7 +450,7 @@ export const APP_FACTS: readonly AppFact[] = [
 	{
 		dir: "apps/reebe",
 		name: "Reebe",
-		version: "0.1.5",
+		version: "0.2.0",
 		description: "Single-node dev/test engine for the Zeebe API, in Rust. Not for production",
 		tier: "experimental",
 		github: "https://github.com/bpmnkit/bpmnkit/tree/main/apps/reebe",
@@ -459,7 +459,7 @@ export const APP_FACTS: readonly AppFact[] = [
 	{
 		dir: "apps/studio",
 		name: "Studio",
-		version: "0.2.22",
+		version: "0.2.23",
 		description: "Browser workspace for models, a local WASM engine and cluster monitoring",
 		tier: "experimental",
 		github: "https://github.com/bpmnkit/bpmnkit/tree/main/apps/studio",
@@ -468,7 +468,7 @@ export const APP_FACTS: readonly AppFact[] = [
 	{
 		dir: "apps/desktop",
 		name: "Desktop app",
-		version: "0.1.68",
+		version: "0.1.69",
 		description: "Tauri build of the editor for Windows, macOS and Linux",
 		tier: "experimental",
 		github: "https://github.com/bpmnkit/bpmnkit/tree/main/apps/desktop",

@@ -1,5 +1,22 @@
 # @bpmnkit/examples
 
+## 0.0.70
+
+### Patch Changes
+
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [054686f]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+  - @bpmnkit/core@1.19.0
+  - @bpmnkit/engine@1.7.0
+  - @bpmnkit/docspack@1.3.4
+
 ## 0.0.69
 
 ### Patch Changes

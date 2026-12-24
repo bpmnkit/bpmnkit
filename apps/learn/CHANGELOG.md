@@ -1,5 +1,26 @@
 # @bpmnkit/learn
 
+## 0.1.28
+
+### Patch Changes
+
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [054686f]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+  - @bpmnkit/core@1.19.0
+  - @bpmnkit/astro-shared@0.1.4
+  - @bpmnkit/engine@1.7.0
+  - @bpmnkit/plugins@1.5.0
+  - @bpmnkit/editor@1.7.1
+  - @bpmnkit/canvas@1.1.1
+
 ## 0.1.27
 
 ### Patch Changes

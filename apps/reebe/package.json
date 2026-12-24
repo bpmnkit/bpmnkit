@@ -1,6 +1,6 @@
 {
 	"name": "@bpmnkit/reebe",
-	"version": "0.1.5",
+	"version": "0.2.0",
 	"private": true,
 	"scripts": {
 		"build": "cargo build --release -p reebe-server",

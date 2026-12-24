@@ -1,5 +1,11 @@
 # @bpmnkit/astro-shared
 
+## 0.1.4
+
+### Patch Changes
+
+- 5f1d59a: Document input is bounded and checked: nesting depth, value sizes and scan times have limits, long documents are processed in near-linear time, and values written to generated code, SVG and HTML are validated.
+
 ## 0.1.3
 
 ### Patch Changes
