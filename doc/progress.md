@@ -1,5 +1,9 @@
 # Progress
 
+## 2026-12-24 — tests: at most three packages at once
+
+- `pnpm test` runs three packages at a time instead of ten. Each starts several Vitest workers, so on a four-core runner timing tests failed and a 6 s test ran for 46 s or into its 60 s limit. The whole run got faster too.
+
 ## 2026-12-23 — reebe-wasm size budget 760 KB
 
 - The input limits take the gzipped module to 752.4 KB; `scripts/check-wasm-size.mjs` allows 760 KB (was 752).
