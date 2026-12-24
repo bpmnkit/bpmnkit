@@ -1,5 +1,21 @@
 # @bpmnkit/editor
 
+## 1.7.1
+
+### Patch Changes
+
+- 054686f: Engine runs sequential paths of 5 000+ elements (no stack overflow past ~700). Editor `V`/`H` tool keys work; the dead `Ctrl+E` help row is gone. API client never replays a sent POST/PATCH on 5xx or timeout, reads `Retry-After` from the header, and errors read `<status> <title>: <detail> (<METHOD> <path>)`. Lint plugin: the chip opens a problems list with `onSelect`, F8 / Shift+F8 step through problems. CLI: `deploy <file>` works, lazier command loading. Profiles: the no-profile hint names `bpmnkit reebe`.
+- 5f1d59a: Stricter handling of document content in output. Form HTML components and template descriptions keep formatting only (no scripts, frames, form controls or positioning), and documentation links must be http(s). `bpmnkit-md` output paths written in a document must be relative `.svg` paths inside the working directory, the Markdown file's directory or `--out-dir`. DI colours must be plain colours. ASCII output drops terminal control characters. Large or unfinished Markdown and HTML input is scanned in linear time.
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+  - @bpmnkit/core@1.19.0
+  - @bpmnkit/canvas@1.1.1
+
 ## 1.7.0
 
 ### Minor Changes

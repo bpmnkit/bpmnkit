@@ -1,5 +1,28 @@
 # @bpmnkit/studio
 
+## 0.2.23
+
+### Patch Changes
+
+- 5f1d59a: Engine: `maxProcessInstances` (10,000) and `maxElementActivations` (500,000) in `EngineOptions` bound the instances and element activations that follow from one started instance; past them the instance fails. reebe: call activities nest at most 1,000 deep, then an incident. Compiled process `serve`: state-changing requests from another browser origin get 403. Studio: a run in the browser simulates requests that use secrets.
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [054686f]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+  - @bpmnkit/core@1.19.0
+  - @bpmnkit/engine@1.7.0
+  - @bpmnkit/profiles@0.2.1
+  - @bpmnkit/plugins@1.5.0
+  - @bpmnkit/api@1.1.1
+  - @bpmnkit/editor@1.7.1
+  - @bpmnkit/canvas@1.1.1
+
 ## 0.2.22
 
 ### Patch Changes

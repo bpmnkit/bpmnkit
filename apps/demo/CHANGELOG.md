@@ -1,5 +1,19 @@
 # @bpmnkit/demo
 
+## 0.1.27
+
+### Patch Changes
+
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+  - @bpmnkit/core@1.19.0
+  - @bpmnkit/canvas@1.1.1
+
 ## 0.1.26
 
 ### Patch Changes

@@ -1,5 +1,33 @@
 # @bpmnkit/cli
 
+## 1.10.2
+
+### Patch Changes
+
+- 5f1d59a: Second hardening pass. FEEL: one evaluation does at most 10,000,000 steps across its loops, filters and function calls, and is `null` past that (TypeScript and Rust); the TypeScript evaluator also bounds value size, nesting and string length, and its regex functions use a linear-time matcher for costly patterns. Engine: an exception while an element runs fails the instance. Proxy: custom headers are not forwarded to another origin on a redirect, request bodies stop at 16 MiB, file watchers stop with their trigger. reebe: OIDC tokens need the configured audience, unknown `[auth]` keys stop the start, cancelling an instance ends the instances it called. Connector runtime: a redirect to another origin fails a request that carries credentials.
+- 5f1d59a: Hardening. API client: one token refresh per request on 401, then `CamundaAuthError`; credentials stay out of the debug log. CLI: credential headers are hidden in error details, control characters in values are replaced on the terminal, and `build` refuses form ids that are not plain file names. Connector generator: names from the spec stay in their FEEL position, and the base URL is added once in URLs with path parameters. Reports escape every value. Proxy: the CLI worker passes `{{var}}` values as environment variables instead of shell text, `BPMNKIT_CLI_ALLOWED` applies to every command, `{{secrets.*}}` resolves only in task headers, the JS worker runs in `isolated-vm`, and a failed request no longer ends the process. Copilot runs disable the MCP servers in the user's `mcp-config.json`, and Gemini runs allow none.
+- 054686f: Engine runs sequential paths of 5 000+ elements (no stack overflow past ~700). Editor `V`/`H` tool keys work; the dead `Ctrl+E` help row is gone. API client never replays a sent POST/PATCH on 5xx or timeout, reads `Retry-After` from the header, and errors read `<status> <title>: <detail> (<METHOD> <path>)`. Lint plugin: the chip opens a problems list with `onSelect`, F8 / Shift+F8 step through problems. CLI: `deploy <file>` works, lazier command loading. Profiles: the no-profile hint names `bpmnkit reebe`.
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [054686f]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+  - @bpmnkit/core@1.19.0
+  - @bpmnkit/engine@1.7.0
+  - @bpmnkit/profiles@0.2.1
+  - @bpmnkit/proxy@0.9.0
+  - @bpmnkit/api@1.1.1
+  - @bpmnkit/connector-gen@1.1.5
+  - @bpmnkit/ascii@1.0.3
+  - @bpmnkit/viewer-lite@0.1.2
+
 ## 1.10.1
 
 ### Patch Changes

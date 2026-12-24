@@ -1,5 +1,14 @@
 # @bpmnkit/casen-report
 
+## 0.1.15
+
+### Patch Changes
+
+- 5f1d59a: Hardening. API client: one token refresh per request on 401, then `CamundaAuthError`; credentials stay out of the debug log. CLI: credential headers are hidden in error details, control characters in values are replaced on the terminal, and `build` refuses form ids that are not plain file names. Connector generator: names from the spec stay in their FEEL position, and the base URL is added once in URLs with path parameters. Reports escape every value. Proxy: the CLI worker passes `{{var}}` values as environment variables instead of shell text, `BPMNKIT_CLI_ALLOWED` applies to every command, `{{secrets.*}}` resolves only in task headers, the JS worker runs in `isolated-vm`, and a failed request no longer ends the process. Copilot runs disable the MCP servers in the user's `mcp-config.json`, and Gemini runs allow none.
+- Updated dependencies [5f1d59a]
+- Updated dependencies [054686f]
+  - @bpmnkit/api@1.1.1
+
 ## 0.1.14
 
 ### Patch Changes

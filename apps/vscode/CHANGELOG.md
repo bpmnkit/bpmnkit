@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.26
+
+### Patch Changes
+
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [054686f]
+- Updated dependencies [5f1d59a]
+- Updated dependencies [5f1d59a]
+  - @bpmnkit/core@1.19.0
+  - @bpmnkit/engine@1.7.0
+  - @bpmnkit/profiles@0.2.1
+  - @bpmnkit/plugins@1.5.0
+  - @bpmnkit/editor@1.7.1
+  - @bpmnkit/canvas@1.1.1
+  - @bpmnkit/ascii@1.0.3
+
 ## 0.5.25
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @bpmnkit/profiles
 
+## 0.2.1
+
+### Patch Changes
+
+- 5f1d59a: Long and unusual documents read, validate, lay out and diff in near-linear time. FEEL: context entries and names are own entries only (`toString` works as a key), and nested filters, far-apart exponents and distinct values of long lists are fast. SVG export takes only plain colours from the diagram. Markdown docs and generated types escape names fully. Engine: decision ids and variable names match as text. Profiles: any name is safe to store, and the invalid-store error no longer quotes the file.
+- 054686f: Engine runs sequential paths of 5 000+ elements (no stack overflow past ~700). Editor `V`/`H` tool keys work; the dead `Ctrl+E` help row is gone. API client never replays a sent POST/PATCH on 5xx or timeout, reads `Retry-After` from the header, and errors read `<status> <title>: <detail> (<METHOD> <path>)`. Lint plugin: the chip opens a problems list with `onSelect`, F8 / Shift+F8 step through problems. CLI: `deploy <file>` works, lazier command loading. Profiles: the no-profile hint names `bpmnkit reebe`.
+- Updated dependencies [5f1d59a]
+- Updated dependencies [054686f]
+  - @bpmnkit/api@1.1.1
+
 ## 0.2.0
 
 ### Minor Changes
