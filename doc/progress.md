@@ -3,7 +3,7 @@
 ## 2026-12-24 — CI: keelstack advice for workflows
 
 - Checkouts keep no git token unless the job pushes; `download-artifact` is pinned to a commit; `release`, `release-vscode` and `publish-mcp` start without permissions; the extension's publish tokens reach only their publish step.
-- Deploy and release jobs restore no pnpm or Rust cache, so each builds from scratch (a few minutes longer).
+- Jobs that deploy or publish restore no pnpm or Rust cache, so each builds from scratch (a few minutes longer).
 
 ## 2026-12-23 — reebe-wasm size budget 760 KB
 
