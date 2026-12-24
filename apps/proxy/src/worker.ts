@@ -6,6 +6,7 @@
  * on another machine only with BPMNKIT_WORKERS_REMOTE=true.
  */
 import { clusterApiUrl, getAuthHeader } from "@bpmnkit/profiles"
+import { clusterFetch } from "./cluster-fetch.js"
 import { onJobComplete, onJobFail, onJobStart } from "./routes/run-history.js"
 import { getServedCluster } from "./worker-cluster.js"
 import * as cliWorker from "./workers/cli.js"
@@ -120,7 +121,7 @@ async function activateJobs(
 	authHeader: string,
 	type: string,
 ): Promise<WorkerJob[]> {
-	const res = await fetch(clusterApiUrl(baseUrl, "/jobs/activation"), {
+	const res = await clusterFetch(clusterApiUrl(baseUrl, "/jobs/activation"), {
 		method: "POST",
 		headers: { authorization: authHeader, "content-type": "application/json" },
 		body: JSON.stringify({
@@ -148,7 +149,7 @@ async function completeJob(
 	jobKey: string,
 	variables: Record<string, unknown>,
 ): Promise<void> {
-	await fetch(clusterApiUrl(baseUrl, `/jobs/${jobKey}/completion`), {
+	await clusterFetch(clusterApiUrl(baseUrl, `/jobs/${jobKey}/completion`), {
 		method: "POST",
 		headers: { authorization: authHeader, "content-type": "application/json" },
 		body: JSON.stringify({ variables }),
@@ -162,7 +163,7 @@ async function failJob(
 	message: string,
 	retries: number,
 ): Promise<void> {
-	await fetch(clusterApiUrl(baseUrl, `/jobs/${jobKey}/failure`), {
+	await clusterFetch(clusterApiUrl(baseUrl, `/jobs/${jobKey}/failure`), {
 		method: "POST",
 		headers: { authorization: authHeader, "content-type": "application/json" },
 		body: JSON.stringify({ retries, errorMessage: message }),

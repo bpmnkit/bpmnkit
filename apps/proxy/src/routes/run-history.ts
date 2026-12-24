@@ -16,6 +16,7 @@ import { clusterApiUrl, getActiveProfile, getAuthHeader } from "@bpmnkit/profile
  *   DELETE /run-history        — clear all history
  */
 import Database from "better-sqlite3"
+import { clusterFetch } from "../cluster-fetch.js"
 import { BodyTooLargeError, readBody } from "../read-body.js"
 import type { WorkerJob } from "../worker.js"
 
@@ -361,7 +362,7 @@ export async function handleRerunHistory(
 		variables = { ...variables, ...variableOverrides }
 
 		const processId = run.processId ?? ""
-		const startRes = await fetch(clusterApiUrl(baseUrl, "/process-instances"), {
+		const startRes = await clusterFetch(clusterApiUrl(baseUrl, "/process-instances"), {
 			method: "POST",
 			headers: { authorization: authHeader, "content-type": "application/json" },
 			body: JSON.stringify({ processDefinitionId: processId, variables }),

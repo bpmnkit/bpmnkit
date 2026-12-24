@@ -48,6 +48,7 @@ import {
 import * as claude from "./adapters/claude.js"
 import * as copilot from "./adapters/copilot.js"
 import * as gemini from "./adapters/gemini.js"
+import { clusterFetch } from "./cluster-fetch.js"
 import {
 	type FinalEvent,
 	type FinalGate,
@@ -72,7 +73,7 @@ import {
 	withDiagramContext,
 } from "./prompt.js"
 import { BodyTooLargeError, readBody } from "./read-body.js"
-import { relayFetch } from "./relay-fetch.js"
+import { RELAY_TIMEOUT_MS, relayFetch } from "./relay-fetch.js"
 import { handleElementTemplates } from "./routes/element-templates.js"
 import {
 	handleDeleteRunHistory,
@@ -972,7 +973,7 @@ async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse)
 		}
 		let incident: RawIncident | null = null
 		try {
-			const r = await fetch(`${baseUrl}/incidents/${incidentKey}`, { headers: apiHeaders })
+			const r = await clusterFetch(`${baseUrl}/incidents/${incidentKey}`, { headers: apiHeaders })
 			if (r.ok) incident = (await r.json()) as RawIncident
 		} catch {
 			/* ignore */
@@ -991,7 +992,7 @@ async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse)
 		let processXml: string | null = null
 		if (incident.processDefinitionKey) {
 			try {
-				const r = await fetch(
+				const r = await clusterFetch(
 					`${baseUrl}/process-definitions/${incident.processDefinitionKey}/xml`,
 					{ headers: { ...apiHeaders, accept: "text/xml" } },
 				)
@@ -1006,7 +1007,7 @@ async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse)
 		let variables: RawVar[] = []
 		if (incident.processInstanceKey) {
 			try {
-				const r = await fetch(`${baseUrl}/variables/search`, {
+				const r = await clusterFetch(`${baseUrl}/variables/search`, {
 					method: "POST",
 					headers: apiHeaders,
 					body: JSON.stringify({ filter: { processInstanceKey: incident.processInstanceKey } }),
@@ -1200,7 +1201,7 @@ async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse)
 		let total = 0
 		try {
 			if (finalSpec.endpoint === "variables") {
-				const r = await fetch(`${baseUrl}/variables/search`, {
+				const r = await clusterFetch(`${baseUrl}/variables/search`, {
 					method: "POST",
 					headers: apiHeaders,
 					body: JSON.stringify({ filter: finalSpec.filter, page: { limit: 100 } }),
@@ -1223,7 +1224,7 @@ async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse)
 					]
 					if (keys.length > 0) {
 						try {
-							const ir = await fetch(`${baseUrl}/process-instances/search`, {
+							const ir = await clusterFetch(`${baseUrl}/process-instances/search`, {
 								method: "POST",
 								headers: apiHeaders,
 								body: JSON.stringify({
@@ -1266,7 +1267,7 @@ async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse)
 					}
 				}
 			} else {
-				const r = await fetch(`${baseUrl}/process-instances/search`, {
+				const r = await clusterFetch(`${baseUrl}/process-instances/search`, {
 					method: "POST",
 					headers: apiHeaders,
 					body: JSON.stringify({
@@ -1806,6 +1807,7 @@ async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse)
 				method: req.method,
 				headers: upstreamHeaders,
 				body,
+				signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
 			})
 		} catch (err) {
 			console.error(`[proxy] upstream error: ${String(err)}`)

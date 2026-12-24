@@ -14,6 +14,7 @@
  */
 
 const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+const VERIFY_TIMEOUT_MS = 10_000
 
 /** What `siteverify` answers. Only `success` is acted on; the rest is for logs. */
 interface VerifyResponse {
@@ -40,7 +41,11 @@ export async function verifyTurnstile(
 	if (remoteIp) body.append("remoteip", remoteIp)
 
 	try {
-		const res = await fetch(VERIFY_URL, { method: "POST", body })
+		const res = await fetch(VERIFY_URL, {
+			method: "POST",
+			body,
+			signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+		})
 		if (!res.ok) return false
 		const result = (await res.json()) as VerifyResponse
 		return result.success === true

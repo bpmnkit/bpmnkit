@@ -1,5 +1,12 @@
 # Progress
 
+## 2026-12-24 — keelstack advice: headers, time limits, release settings
+
+- landing, learn, demo and studio send HSTS, `nosniff`, a referrer policy and a CSP (`_headers`); studio and demo allow scripts from their own origin only. Hashed assets are cached for a year.
+- proxy: its own cluster calls end after 30 s, relayed ones after 5 min; a cluster that never answered stopped the job worker for good. CLI deploy, plugin search, Turnstile and the runner's and build agent's transfers have limits too.
+- CLI: `worker start` runs npm without a shell.
+- reebe and proxy-rs release builds use thin LTO and one codegen unit: reebe-server 32.0 to 23.3 MB, ai-server 5.6 to 4.8 MB, bpmn-mcp 3.7 to 3.5 MB.
+
 ## 2026-12-23 — reebe-wasm size budget 760 KB
 
 - The input limits take the gzipped module to 752.4 KB; `scripts/check-wasm-size.mjs` allows 760 KB (was 752).

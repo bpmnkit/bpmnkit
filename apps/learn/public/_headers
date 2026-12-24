@@ -1,0 +1,10 @@
+# Cloudflare Pages response headers.
+/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: object-src 'none'; base-uri 'self'; frame-ancestors 'self'
+
+# File names carry a content hash.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable

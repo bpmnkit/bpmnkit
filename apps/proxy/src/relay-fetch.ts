@@ -1,5 +1,8 @@
 const MAX_REDIRECTS = 5
 
+/** Relayed calls run as long as the client asks (long polling), but not without end. */
+export const RELAY_TIMEOUT_MS = 300_000
+
 /** Request headers that never carry a credential. */
 const PLAIN_HEADERS: ReadonlySet<string> = new Set([
 	"accept",
@@ -21,8 +24,9 @@ export async function relayFetch(
 	let method = init.method
 	let body = init.body
 	const headers = new Headers(init.headers)
+	const signal = AbortSignal.timeout(RELAY_TIMEOUT_MS)
 	for (let hop = 0; ; hop++) {
-		const res = await fetch(target, { method, headers, body, redirect: "manual" })
+		const res = await fetch(target, { method, headers, body, redirect: "manual", signal })
 		const location = res.headers.get("location")
 		if (location === null || ![301, 302, 303, 307, 308].includes(res.status)) return res
 		await res.body?.cancel()
