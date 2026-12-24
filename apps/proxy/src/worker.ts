@@ -185,7 +185,17 @@ export async function dispatchJob(
 	try {
 		const outputs = await handler(job)
 		const durationMs = Date.now() - startMs
-		await completeJob(baseUrl, authHeader, job.jobKey, outputs)
+		try {
+			await completeJob(baseUrl, authHeader, job.jobKey, outputs)
+		} catch (err) {
+			if (!(err instanceof DOMException && err.name === "TimeoutError")) throw err
+			// The work is done and the cluster may still record it: failing the job here could turn a
+			// finished one into an incident. If it did not, the job comes back when its lease ends.
+			const message = "The cluster did not confirm the completion in time"
+			console.error(`[worker] job ${job.jobKey}: ${message}`)
+			onJobFail(job, message, durationMs)
+			return
+		}
 		onJobComplete(job, outputs, durationMs)
 		console.log(`[worker] job ${job.jobKey} completed in ${durationMs}ms`)
 	} catch (err) {

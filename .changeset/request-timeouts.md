@@ -1,5 +1,6 @@
 ---
 "@bpmnkit/proxy": patch
+"@bpmnkit/profiles": patch
 "@bpmnkit/cli-legacy": patch
 "@bpmnkit/drop": patch
 "@bpmnkit/landing": patch

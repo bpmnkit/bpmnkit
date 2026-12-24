@@ -1,5 +1,7 @@
 import type { AuthConfig, CamundaClientInput } from "@bpmnkit/api"
 
+const TOKEN_TIMEOUT_MS = 30_000
+
 // In-memory token cache, keyed by everything that selects the token: one client id can
 // hold different tokens per identity provider, audience and scope
 const tokenCache = new Map<string, { token: string; expiresAt: number }>()
@@ -58,6 +60,7 @@ async function fetchOAuth2Token(
 		method: "POST",
 		body,
 		headers: { "Content-Type": "application/x-www-form-urlencoded" },
+		signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
 	})
 	if (!res.ok) {
 		throw new Error(`OAuth2 token request failed: ${res.status} ${res.statusText}`)

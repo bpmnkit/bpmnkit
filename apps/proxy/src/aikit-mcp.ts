@@ -28,7 +28,7 @@ import { Bpmn, DeployabilityError, assertDeployableXml, compactify, optimize } f
 import { ALL_PATTERNS, findPattern } from "@bpmnkit/patterns"
 import { clusterApiUrl, getActiveProfile, getAuthHeader } from "@bpmnkit/profiles"
 import { CAMUNDA_SPEC } from "./camunda-spec.js"
-import { clusterFetch } from "./cluster-fetch.js"
+import { DEPLOY_TIMEOUT_MS, clusterFetch } from "./cluster-fetch.js"
 import { refuseUndeployable } from "./final-diagram.js"
 import { writeModelXml } from "./model-write.js"
 import { runSandboxed } from "./sandbox.js"
@@ -551,10 +551,14 @@ async function toolBpmnDeploy(
 	formData.append("resources[]", blob, fileName)
 
 	if (target === "local") {
-		const res = await clusterFetch(`${ZEEBE_ADDRESS}/v2/deployments`, {
-			method: "POST",
-			body: formData,
-		})
+		const res = await clusterFetch(
+			`${ZEEBE_ADDRESS}/v2/deployments`,
+			{
+				method: "POST",
+				body: formData,
+			},
+			DEPLOY_TIMEOUT_MS,
+		)
 		if (!res.ok) throw new Error(`Local deploy failed: ${res.status} ${await res.text()}`)
 		const result = (await res.json()) as unknown
 		return JSON.stringify({ success: true, target: "local", result })
@@ -567,11 +571,15 @@ async function toolBpmnDeploy(
 	}
 	const authHeader = await getAuthHeader(profile.config)
 	const baseUrl = profile.config.baseUrl.replace(/\/$/, "")
-	const res = await clusterFetch(clusterApiUrl(baseUrl, "/deployments"), {
-		method: "POST",
-		headers: { authorization: authHeader },
-		body: formData,
-	})
+	const res = await clusterFetch(
+		clusterApiUrl(baseUrl, "/deployments"),
+		{
+			method: "POST",
+			headers: { authorization: authHeader },
+			body: formData,
+		},
+		DEPLOY_TIMEOUT_MS,
+	)
 	if (!res.ok) throw new Error(`Camunda 8 deploy failed: ${res.status} ${await res.text()}`)
 	const result = (await res.json()) as unknown
 	return JSON.stringify({ success: true, target: "camunda8", result })
