@@ -64,6 +64,11 @@ pub fn local_name(name: &str) -> &str {
     }
 }
 
+/// Deepest element nesting [`scan_xml`] follows. The trees and models built from its events are
+/// read, written and dropped by recursion, so the nesting of a document has to be bounded for
+/// them to fit a 2 MiB thread stack; real models stay far below this.
+pub const MAX_DEPTH: usize = 128;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XmlError(pub String);
 
@@ -164,6 +169,12 @@ pub fn scan_xml(xml: &str, sink: &mut impl XmlSink) -> Result<bool, XmlError> {
                         return Ok(true);
                     }
                 } else {
+                    if want_text.len() >= MAX_DEPTH {
+                        return Err(XmlError(format!(
+                            "Elements are nested more than {MAX_DEPTH} levels deep at position {}",
+                            reader.buffer_position()
+                        )));
+                    }
                     want_text.push(visit == Visit::All);
                 }
             }
@@ -259,34 +270,43 @@ pub fn decode_entities(s: &str) -> String {
     }
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
+    // The next `;`, as its distance from the end of `s`. Kept across `&`s, so a run of them
+    // before one `;` (or none) is not searched again from each.
+    let mut semicolon: Option<usize> = None;
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let decoded = rest.find(';').and_then(|end| {
-            let ent = &rest[1..end];
-            let ch = match ent {
-                "amp" => Some('&'),
-                "lt" => Some('<'),
-                "gt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" => Some('\''),
-                _ => {
-                    let code = if let Some(hex) = ent.strip_prefix("#x") {
-                        (!hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
-                            .then(|| u32::from_str_radix(hex, 16).ok())
-                            .flatten()
-                    } else if let Some(dec) = ent.strip_prefix('#') {
-                        (!dec.is_empty() && dec.bytes().all(|b| b.is_ascii_digit()))
-                            .then(|| dec.parse::<u32>().ok())
-                            .flatten()
-                    } else {
-                        None
-                    };
-                    code.map(|c| char::from_u32(c).unwrap_or('\u{FFFD}'))
-                }
-            };
-            ch.map(|c| (c, end))
-        });
+        if semicolon.is_none_or(|from_end| from_end > rest.len()) {
+            let Some(end) = rest.find(';') else { break };
+            semicolon = Some(rest.len() - end);
+        }
+        let decoded = semicolon
+            .map(|from_end| rest.len() - from_end)
+            .and_then(|end| {
+                let ent = &rest[1..end];
+                let ch = match ent {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    _ => {
+                        let code = if let Some(hex) = ent.strip_prefix("#x") {
+                            (!hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                                .then(|| u32::from_str_radix(hex, 16).ok())
+                                .flatten()
+                        } else if let Some(dec) = ent.strip_prefix('#') {
+                            (!dec.is_empty() && dec.bytes().all(|b| b.is_ascii_digit()))
+                                .then(|| dec.parse::<u32>().ok())
+                                .flatten()
+                        } else {
+                            None
+                        };
+                        code.map(|c| char::from_u32(c).unwrap_or('\u{FFFD}'))
+                    }
+                };
+                ch.map(|c| (c, end))
+            });
         match decoded {
             Some((c, end)) => {
                 out.push(c);
@@ -383,6 +403,31 @@ mod tests {
     fn decodes_known_entities_only() {
         assert_eq!(decode_entities("a &amp; b &lt;&#65;&#x42;"), "a & b <AB");
         assert_eq!(decode_entities("&nbsp; & &;"), "&nbsp; & &;");
+    }
+
+    #[test]
+    fn decodes_around_stray_ampersands() {
+        assert_eq!(decode_entities("&&amp;&;&lt;&"), "&&&;<&");
+        assert_eq!(decode_entities("&lt;é&é;&gt;&x"), "<é&é;>&x");
+    }
+
+    #[test]
+    fn many_ampersands_stay_linear() {
+        let started = std::time::Instant::now();
+        for s in ["&".repeat(2_000_000), "&".repeat(2_000_000) + ";"] {
+            assert_eq!(decode_entities(&s), s);
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error() {
+        let nested = |n: usize| format!("{}{}", "<a>".repeat(n), "</a>".repeat(n));
+        let el = parse_xml(&nested(MAX_DEPTH)).unwrap();
+        assert!(serialize_xml(&el).len() > MAX_DEPTH);
+        let e = parse_xml(&nested(MAX_DEPTH + 1)).unwrap_err();
+        assert!(e.0.contains("nested more than 128 levels"), "{e}");
+        assert!(parse_xml(&nested(200_000)).is_err());
     }
 
     #[test]

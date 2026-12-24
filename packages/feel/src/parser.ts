@@ -61,28 +61,31 @@ const BUILTIN_NAMES = new Set([
 	"from json",
 ])
 
-// All strict prefixes of multi-word built-in names
-const BUILTIN_PREFIXES = ((): Set<string> => {
-	const s = new Set<string>()
-	for (const name of BUILTIN_NAMES) {
-		const parts = name.split(" ")
-		for (let i = 1; i < parts.length; i++) {
-			s.add(parts.slice(0, i).join(" "))
-		}
-	}
-	return s
-})()
-
-/** Every strict prefix of the given multi-word names. */
-function prefixesOf(names: Iterable<string>): Set<string> {
-	const prefixes = new Set<string>()
-	for (const name of names) {
-		if (!name.includes(" ")) continue
-		const parts = name.split(" ")
-		for (let i = 1; i < parts.length; i++) prefixes.add(parts.slice(0, i).join(" "))
-	}
-	return prefixes
+/** The words that can follow in a multi-word name, and whether a name may end here. */
+interface NameTree {
+	next: Map<string, NameTree>
+	isName: boolean
 }
+
+/** Multi-word names by word: a set of every prefix grows with the square of a name's length. */
+function nameTree(names: Iterable<string>): NameTree {
+	const root: NameTree = { next: new Map(), isName: false }
+	for (const name of names) {
+		let node = root
+		for (const word of name.split(" ")) {
+			let child = node.next.get(word)
+			if (!child) {
+				child = { next: new Map(), isName: false }
+				node.next.set(word, child)
+			}
+			node = child
+		}
+		node.isName = true
+	}
+	return root
+}
+
+const BUILTIN_NAME_TREE = nameTree(BUILTIN_NAMES)
 
 export interface ParseOptions {
 	/**
@@ -105,26 +108,26 @@ const NAME_SYMBOLS = new Set([".", "/", "-", "'", "+", "*"])
 // Multi-word type names, longest first: a prefix must not win over the whole name.
 const MULTIWORD_TYPES = ["years and months duration", "days and time duration", "date and time"]
 
+// Syntax trees are evaluated, printed and analysed by recursion, so what the parser returns has
+// to fit a call stack. Both limits are those of the Rust `bpmnkit-feel`.
+/** Deepest nesting the parser follows: brackets, `if`s, prefix operators, type names. */
+const MAX_NESTING = 256
+/** Tallest tree it returns, which long operator chains reach without nesting. */
+const MAX_HEIGHT = 1000
+
 class Parser {
 	private tokens: FeelToken[]
 	private pos = 0
-	private readonly names: ReadonlySet<string>
-	private readonly namePrefixes: ReadonlySet<string>
+	private nesting = 0
+	/** Height of the tallest subtree parsed since the enclosing construct began. */
+	private tallest = 0
+	private readonly scopeNames: NameTree | null
 	readonly errors: ParseError[] = []
 
 	constructor(input: string, options: ParseOptions = {}) {
 		this.tokens = tokenize(input).filter((t) => t.kind !== "whitespace" && t.kind !== "comment")
 		const scopeNames = options.names ? [...options.names].filter((n) => n.includes(" ")) : []
-		this.names = new Set(scopeNames)
-		this.namePrefixes = prefixesOf(scopeNames)
-	}
-
-	private isKnownName(name: string): boolean {
-		return BUILTIN_NAMES.has(name) || this.names.has(name)
-	}
-
-	private isKnownPrefix(name: string): boolean {
-		return BUILTIN_PREFIXES.has(name) || this.namePrefixes.has(name)
+		this.scopeNames = scopeNames.length > 0 ? nameTree(scopeNames) : null
 	}
 
 	private peek(offset = 0): FeelToken | undefined {
@@ -169,14 +172,17 @@ class Parser {
 		let name = first
 		let longest = first
 		let longestPos = this.pos
-		while (this.isKnownPrefix(name)) {
+		let builtin = BUILTIN_NAME_TREE.next.get(first)
+		let scoped = this.scopeNames?.next.get(first)
+		while (builtin || scoped) {
 			const next = this.peek()
 			if (!next || (next.kind !== "name" && next.kind !== "keyword")) break
-			const extended = `${name} ${next.value}`
-			if (!this.isKnownName(extended) && !this.isKnownPrefix(extended)) break
+			builtin = builtin?.next.get(next.value)
+			scoped = scoped?.next.get(next.value)
+			if (!builtin && !scoped) break
 			this.advance()
-			name = extended
-			if (this.isKnownName(name)) {
+			name += ` ${next.value}`
+			if (builtin?.isName || scoped?.isName) {
 				longest = name
 				longestPos = this.pos
 			}
@@ -189,17 +195,60 @@ class Parser {
 	// Expression parsing (Pratt)
 	// -------------------------------------------------------------------------
 
+	/** Runs `parse` one nesting level down; past the limit it gives up on the input. */
+	private nested<T>(parse: () => T | null): T | null {
+		if (this.nesting >= MAX_NESTING) {
+			this.tooDeep(MAX_NESTING)
+			return null
+		}
+		this.nesting++
+		const result = parse()
+		this.nesting--
+		return result
+	}
+
+	/** Reports the limit and skips the rest of the input, so that no caller parses on. */
+	private tooDeep(limit: number): void {
+		const tok = this.peek() ?? this.tokens[this.tokens.length - 1]
+		if (tok) {
+			this.errors.push({
+				message: `Expression is nested more than ${limit} levels deep`,
+				start: tok.start,
+				end: tok.end,
+			})
+		}
+		this.pos = this.tokens.length
+	}
+
 	parseExpression(minPrec = 0): FeelNode | null {
+		const siblings = this.tallest
+		this.tallest = 0
+		const result = this.nested(() => this.parseOperators(minPrec))
+		this.tallest = Math.max(this.tallest, siblings)
+		return result
+	}
+
+	/** Leaves the height of the expression in `tallest`. */
+	private parseOperators(minPrec: number): FeelNode | null {
 		const tok = this.peek()
 		if (!tok) return null
 
 		let left = this.parsePrefix()
 		if (!left) return null
+		this.tallest++
 
 		while (true) {
 			const prec = this.infixPrec()
 			if (prec <= minPrec) break
+			const height = this.tallest
+			this.tallest = 0
 			const next = this.parseInfix(left, prec)
+			// The evaluator loops over binary operators but recurses into the postfix forms.
+			this.tallest = Math.max(this.tallest, height) + (next?.kind === "binary" ? 1 : 2)
+			if (this.tallest > MAX_HEIGHT) {
+				this.tooDeep(MAX_HEIGHT)
+				return null
+			}
 			if (!next) break
 			left = next
 		}
@@ -902,6 +951,10 @@ class Parser {
 	 * ignored: this package checks the outer type only.
 	 */
 	private parseTypeName(): string | null {
+		return this.nested(() => this.parseOneTypeName())
+	}
+
+	private parseOneTypeName(): string | null {
 		const tok = this.peek()
 		if (!tok || (tok.kind !== "name" && tok.kind !== "keyword")) return null
 
@@ -985,6 +1038,14 @@ class Parser {
 	}
 
 	private parseOneUnaryTest(): FeelNode | null {
+		const siblings = this.tallest
+		this.tallest = 0
+		const result = this.nested(() => this.parseTest())
+		this.tallest = Math.max(this.tallest + 1, siblings)
+		return result
+	}
+
+	private parseTest(): FeelNode | null {
 		const tok = this.peek()
 		if (!tok) return null
 

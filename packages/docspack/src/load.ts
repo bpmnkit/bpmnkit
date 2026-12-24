@@ -7,7 +7,7 @@
  */
 
 import { readFileSync, readdirSync, statSync } from "node:fs"
-import { dirname, join, relative, resolve, sep } from "node:path"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { type DocsIndex, type IndexInput, buildIndex } from "./search.js"
 import { estimateTokens } from "./text.js"
 import type { Manifest, ManifestChunk, Pack } from "./types.js"
@@ -62,7 +62,13 @@ export function chunkPath(packDir: string, chunk: ManifestChunk): string {
 	const base = resolve(packDir, ".llms")
 	const target = resolve(base, chunk.file ?? "")
 	const inside = relative(base, target)
-	if (inside === "" || inside.startsWith("..") || inside.startsWith(`..${sep}`)) {
+	// On Windows a path to another drive has no relative form and comes back absolute.
+	if (
+		inside === "" ||
+		inside.startsWith("..") ||
+		inside.startsWith(`..${sep}`) ||
+		isAbsolute(inside)
+	) {
 		throw new Error(`${chunk.id}: chunk file "${chunk.file}" escapes .llms/`)
 	}
 	return target

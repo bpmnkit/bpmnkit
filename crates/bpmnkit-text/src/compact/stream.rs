@@ -47,9 +47,27 @@ pub struct CompactStream {
     pub(crate) read: usize,
     /// Byte offsets of the `{`s still open, outermost first.
     pub(crate) open: Vec<usize>,
+    /// For each of them, which keys were seen, as [`key_bits`].
+    keys: Vec<u8>,
+    string_start: usize,
     pub(crate) in_string: bool,
     pub(crate) escaped: bool,
     pub(crate) changed: bool,
+}
+
+const HAS_ID: u8 = 1;
+const HAS_KIND: u8 = 2;
+const ALL_KEYS: u8 = HAS_ID | HAS_KIND;
+
+/// What a string straight inside a literal says about it: an element has an `id` and a
+/// `type`, a flow an `id` and a `from`. A string with an escape may spell any.
+fn key_bits(string: &str) -> u8 {
+    match string {
+        _ if string.contains('\\') => ALL_KEYS,
+        "id" => HAS_ID,
+        "type" | "from" => HAS_KIND,
+        _ => 0,
+    }
 }
 
 /// The fields `take` looks at before it commits to a type; the rest is typed afterwards,
@@ -87,6 +105,8 @@ impl CompactStream {
             text: String::new(),
             read: 0,
             open: Vec::new(),
+            keys: Vec::new(),
+            string_start: 0,
             in_string: false,
             escaped: false,
             changed: false,
@@ -204,6 +224,11 @@ impl CompactStream {
             }
             if ch == b'"' {
                 self.in_string = !self.in_string;
+                if self.in_string {
+                    self.string_start = at + 1;
+                } else if let Some(found) = self.keys.last_mut() {
+                    *found |= key_bits(&self.text[self.string_start..at]);
+                }
                 continue;
             }
             if self.in_string {
@@ -211,15 +236,20 @@ impl CompactStream {
             }
             if ch == b'{' {
                 self.open.push(at);
+                self.keys.push(0);
                 continue;
             }
             if ch != b'}' {
                 continue;
             }
             // A stray brace in prose has nothing open.
-            let Some(start) = self.open.pop() else {
+            let (Some(start), Some(found)) = (self.open.pop(), self.keys.pop()) else {
                 continue;
             };
+            // Copying and parsing every wrapper around what it holds adds up in deep nesting.
+            if found != ALL_KEYS {
+                continue;
+            }
             let literal = self.text[start..=at].to_owned();
             self.take(&literal);
         }

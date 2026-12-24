@@ -634,6 +634,7 @@ class XmlChecker {
 					: "The content of elements must consist of well-formed character data or markup.",
 			)
 		const attrs: { raw: string; value: string }[] = []
+		const seen = new Set<string>()
 		let selfClose = false
 		const eof = () => {
 			if (this.i >= this.s.length)
@@ -701,8 +702,9 @@ class XmlChecker {
 					ch === "\t" || ch === "\n" || ch === "\r" ? " " : this.s.slice(this.i, this.i + width)
 				this.i += width
 			}
-			if (attrs.some((a) => a.raw === name))
+			if (seen.has(name))
 				throw this.fatal(`Attribute "${name}" was already specified for element "${raw}".`)
+			seen.add(name)
 			attrs.push({ raw: name, value })
 		}
 		const endPos = this.i - 1

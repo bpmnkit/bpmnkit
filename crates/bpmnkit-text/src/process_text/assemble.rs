@@ -9,15 +9,19 @@
 //! - `assemble` copies `reader.nodes` and `reader.edges` (`edges_read`, from which a
 //!   boundary drawn into by its host is spliced out), so stream frames leave the reader as read.
 //! - JS `Map` order: `nodes.delete` is `shift_remove`; re-adding a deleted key appends.
-//! - TS compares edges by identity; here they are indices into the current `edges`, and
-//!   every removal happens after the indices it was computed with are used.
+//! - TS compares edges by identity; here they are [`FlowEdges`] handles, which stay valid
+//!   until the edge is removed.
+//! - `shift_remove` moves every later node, so loops that drop many nodes remember them and
+//!   remove them together afterwards.
 //! - Sorting: `problems.sort((a, b) => a.line - b.line)` and the asks by line are stable.
 
 use bpmnkit_bpmn::js::{is_js_space, js_trim};
 use bpmnkit_bpmn::slug::{slugify, unique_id};
 use bpmnkit_bpmn::BpmnElementType;
 use indexmap::{IndexMap, IndexSet};
+use std::collections::{HashMap, HashSet};
 
+use super::flow_edges::FlowEdges;
 use super::reader::Reader;
 use super::swimlanes::{fill_lanes, read_lanes, read_messages, read_pools};
 use super::tokens::{
@@ -57,7 +61,7 @@ pub(crate) struct Assembly {
     pub taken: IndexSet<String>,
     /// Tasks placed inside an ad-hoc sub-process (`inside=`), outside the flow.
     pub child_nodes: Vec<Node>,
-    pub edges: Vec<Edge>,
+    pub edges: FlowEdges,
 }
 
 /// TS's `SET.has(node.element.type)` for a node's type string.
@@ -136,33 +140,33 @@ impl Assembly {
         );
     }
 
-    /// TS's `outOf`: indices into `edges` of the flows leaving `id`, in order.
+    /// TS's `outOf`: handles of the flows leaving `id`, in order.
     pub fn out_of(&self, id: &str) -> Vec<usize> {
-        (0..self.edges.len())
-            .filter(|&i| self.edges[i].from == id)
-            .collect()
+        self.edges.out_of(id)
     }
 
-    /// TS's `into`: indices into `edges` of the flows entering `id`, in order.
+    /// TS's `into`: handles of the flows entering `id`, in order.
     pub fn in_to(&self, id: &str) -> Vec<usize> {
-        (0..self.edges.len())
-            .filter(|&i| self.edges[i].to == id)
-            .collect()
+        self.edges.in_to(id)
     }
 
-    /// `edges = edges.filter((edge) => !gone.includes(edge))`, by index.
+    /// `edges = edges.filter((edge) => !gone.includes(edge))`, by handle.
     pub(crate) fn remove_edges(&mut self, gone: &[usize]) {
-        let mut i = 0;
-        self.edges.retain(|_| {
-            let keep = !gone.contains(&i);
-            i += 1;
-            keep
-        });
+        for &e in gone {
+            self.edges.delete(e);
+        }
+    }
+
+    /// `nodes.delete(id)` for each of `gone`, keeping the order of the rest.
+    pub(crate) fn remove_nodes(&mut self, gone: &HashSet<String>) {
+        if !gone.is_empty() {
+            self.nodes.retain(|id, _| !gone.contains(id));
+        }
     }
 
     /// `edges.push({ from, to, line, name? })`.
     pub(crate) fn push_edge(&mut self, from: &str, to: &str, line: u32, name: Option<String>) {
-        self.edges.push(Edge {
+        self.edges.add(Edge {
             from: from.to_owned(),
             to: to.to_owned(),
             name,
@@ -184,7 +188,7 @@ impl Assembly {
         while !visited.contains(&id) {
             visited.insert(id.clone());
             if is_gateway(self.type_of(&id).unwrap_or(BpmnElementType::Task))
-                && self.out_of(&id).len() > 1
+                && self.edges.out_count(&id) > 1
             {
                 return Some(id);
             }
@@ -206,7 +210,9 @@ impl Assembly {
             };
             let incoming = self.in_to(&target);
             let line = node.line;
-            if incoming.len() < 2 || (node_is(node, is_gateway) && self.out_of(&target).len() < 2) {
+            if incoming.len() < 2
+                || (node_is(node, is_gateway) && self.edges.out_count(&target) < 2)
+            {
                 continue;
             }
             let splits: IndexSet<Option<String>> =
@@ -224,7 +230,7 @@ impl Assembly {
             let join = unique_id(&format!("{target}_join"), &mut self.taken);
             self.add(&join, join_type, line, None);
             for &e in &incoming {
-                self.edges[e].to.clone_from(&join);
+                self.edges.set_target(e, &join);
             }
             self.push_edge(&join, &target, line, None);
             let kind = match join_type {
@@ -413,7 +419,7 @@ impl Assembly {
     fn names(&mut self) {
         let mut named = 0;
         for id in self.node_ids() {
-            let out = self.out_of(&id).len();
+            let out = self.edges.out_count(&id);
             let Some(node) = self.nodes.get_mut(&id) else {
                 continue;
             };
@@ -510,6 +516,18 @@ impl Assembly {
     /// `inside=<adhoc>`: a task that lives in an ad-hoc sub-process takes no part in the
     /// flow, so it moves to `child_nodes`. One that cannot live there stays where written.
     fn take_children(&mut self, reader: &Reader) {
+        let ad_hocs: Vec<String> = self
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.element.type_ == "adHocSubProcess")
+            .map(|(id, _)| id.clone())
+            .collect();
+        let drawn: HashSet<&str> = reader
+            .edges
+            .iter()
+            .flat_map(|e| [e.from.as_str(), e.to.as_str()])
+            .collect();
+        let mut gone: HashSet<String> = HashSet::new();
         for id in self.node_ids() {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
@@ -519,16 +537,19 @@ impl Assembly {
             };
             let ty = node.element.type_.clone();
             let line = node.line;
-            let mut parent = self.nodes.get_index_of(&parent_id);
+            let mut parent = self
+                .nodes
+                .get_index_of(&parent_id)
+                .filter(|_| !gone.contains(&parent_id));
             if parent.is_none() && !self.final_ {
-                self.nodes.shift_remove(&id); // container still to come
+                gone.insert(id); // container still to come
                 continue;
             }
             // `inside=agnet`: with one ad-hoc sub-process there is no doubt which was meant
-            let only: Vec<usize> = (0..self.nodes.len())
-                .filter(|&i| self.nodes[i].element.type_ == "adHocSubProcess")
-                .collect();
-            let sole = if only.len() == 1 { Some(only[0]) } else { None };
+            let sole = match ad_hocs.as_slice() {
+                [only] if !gone.contains(only) => self.nodes.get_index_of(only),
+                _ => None,
+            };
             if let (None, Some(sole)) = (parent, sole) {
                 // `!sole.inside`: an empty `inside=` is falsy too
                 if self.nodes[sole].inside.as_deref().is_none_or(str::is_empty) {
@@ -584,8 +605,7 @@ impl Assembly {
             };
             if let Some(why) = why {
                 // A node nothing leads to is dropped later as unconnected; say so rather than "stays"
-                let drawn = reader.edges.iter().any(|e| e.from == id || e.to == id);
-                let fate = if drawn {
+                let fate = if drawn.contains(id.as_str()) {
                     "stays at the top level"
                 } else {
                     "has no flows, so it is left out"
@@ -599,15 +619,23 @@ impl Assembly {
                 }
                 continue;
             }
-            if let Some(node) = self.nodes.shift_remove(&id) {
-                self.child_nodes.push(node);
+            if let Some(node) = self.nodes.get(&id) {
+                self.child_nodes.push(node.clone());
+                gone.insert(id);
             }
         }
+        self.remove_nodes(&gone);
     }
 
     /// Boundary events keep a host that is an activity in this process; `send >
     /// wait[boundary:timer …]` without `on=` takes the one task drawn into it.
     fn attach_boundaries(&mut self, edges: &mut Vec<Edge>) {
+        let mut into: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, edge) in edges.iter().enumerate() {
+            into.entry(&edge.to).or_default().push(i);
+        }
+        let mut taken_in: HashSet<usize> = HashSet::new();
+        let mut gone: HashSet<String> = HashSet::new();
         for id in self.node_ids() {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
@@ -616,13 +644,15 @@ impl Assembly {
                 continue;
             }
             let line = node.line;
-            let drawn: Vec<usize> = if node.on.is_none() {
-                (0..edges.len()).filter(|&i| edges[i].to == id).collect()
-            } else {
-                vec![]
+            let drawn: &[usize] = match into.get(id.as_str()) {
+                Some(drawn) if node.on.is_none() => drawn,
+                _ => &[],
             };
-            if let [only] = drawn[..] {
-                let from = self.nodes.get(&edges[only].from);
+            if let &[only] = drawn {
+                let from = self
+                    .nodes
+                    .get(&edges[only].from)
+                    .filter(|_| !gone.contains(&edges[only].from));
                 if let Some(from) =
                     from.filter(|f| !node_is(f, is_event) && !node_is(f, is_gateway))
                 {
@@ -630,14 +660,17 @@ impl Assembly {
                     if let Some(node) = self.nodes.get_mut(&id) {
                         node.on = Some(host.clone());
                     }
-                    edges.remove(only);
+                    taken_in.insert(only);
                     self.fixes.push(format!(
                         "put boundary \"{id}\" on \"{host}\", the task drawn into it"
                     ));
                 }
             }
             let on = self.nodes[&id].on.clone();
-            let host = on.as_deref().and_then(|on| self.nodes.get(on));
+            let host = on
+                .as_deref()
+                .filter(|on| !gone.contains(*on))
+                .and_then(|on| self.nodes.get(on));
             if host.is_some_and(|h| !node_is(h, is_event) && !node_is(h, is_gateway)) {
                 if let Some(node) = self.nodes.get_mut(&id) {
                     node.element.attached_to = on;
@@ -646,7 +679,7 @@ impl Assembly {
             }
             let host_missing = host.is_none();
             if !self.final_ && on.is_some() && host_missing {
-                self.nodes.shift_remove(&id); // host still to come
+                gone.insert(id); // host still to come
                 continue;
             }
             let message = match &on {
@@ -659,8 +692,15 @@ impl Assembly {
                 }
             };
             self.problems.push(problem(line, message));
-            self.nodes.shift_remove(&id);
+            gone.insert(id);
         }
+        self.remove_nodes(&gone);
+        let mut i = 0;
+        edges.retain(|_| {
+            let keep = !taken_in.contains(&i);
+            i += 1;
+            keep
+        });
     }
 
     /// The flows as written, kept when both ends are declared, BPMN allows the direction
@@ -709,11 +749,11 @@ impl Assembly {
             if !seen.insert(format!("{}>{}", edge.from, edge.to)) {
                 continue;
             }
-            self.edges.push(edge);
+            self.edges.add(edge);
         }
 
         let mut defaulted: IndexSet<String> = IndexSet::new();
-        for i in 0..self.edges.len() {
+        for i in self.edges.ids() {
             if self.edges[i].is_default != Some(true) {
                 continue;
             }
@@ -741,6 +781,10 @@ impl Assembly {
     }
 }
 
+/// The most flows drawn in place of flows into boundary events. Each one into a boundary
+/// becomes one per flow out of it, so a short text can ask for millions.
+const MAX_LED_FLOWS: usize = 10_000;
+
 /// A branch drawn into a boundary event (`check >(No) failed[boundary:error … | on=pay] >
 /// notify`) means the path that boundary leads to: nothing can flow into a boundary.
 fn redirect_into_boundaries(
@@ -749,7 +793,13 @@ fn redirect_into_boundaries(
     outside: Vec<Edge>,
     final_: bool,
     fixes: &mut Vec<String>,
+    problems: &mut Vec<ProcessTextProblem>,
 ) -> Vec<Edge> {
+    let mut leaving: HashMap<&str, Vec<&Edge>> = HashMap::new();
+    for edge in edges_read {
+        leaving.entry(&edge.from).or_default().push(edge);
+    }
+    let mut led = 0;
     let mut written: Vec<Edge> = vec![];
     for edge in outside {
         let target = reader
@@ -764,11 +814,24 @@ fn redirect_into_boundaries(
         if target.on.as_deref() == Some(edge.from.as_str()) {
             continue;
         }
-        let next: Vec<&Edge> = edges_read.iter().filter(|o| o.from == edge.to).collect();
+        let next = leaving.get(edge.to.as_str()).map_or(&[][..], Vec::as_slice);
         if next.is_empty() {
             written.push(edge);
             continue;
         }
+        if led + next.len() > MAX_LED_FLOWS {
+            if final_ {
+                problems.push(problem(
+                    edge.line,
+                    format!(
+                        "more than {MAX_LED_FLOWS} flows are led past boundary events; flow {} > {} left out",
+                        edge.from, edge.to
+                    ),
+                ));
+            }
+            continue;
+        }
+        led += next.len();
         if final_ {
             fixes.push(format!(
                 "led {} > {} to what the boundary leads to, since nothing flows into a boundary event",
@@ -797,7 +860,7 @@ pub(crate) fn assemble(reader: &Reader, final_: bool) -> ProcessTextResult {
         nodes: reader.nodes.clone(),
         taken: reader.nodes.keys().cloned().collect(),
         child_nodes: vec![],
-        edges: vec![],
+        edges: FlowEdges::default(),
     };
 
     // An id used in a flow but never declared becomes a task named from its id once the
@@ -850,7 +913,14 @@ pub(crate) fn assemble(reader: &Reader, final_: bool) -> ProcessTextResult {
     }
 
     a.attach_boundaries(&mut edges_read);
-    let written = redirect_into_boundaries(reader, &edges_read, outside, final_, &mut a.fixes);
+    let written = redirect_into_boundaries(
+        reader,
+        &edges_read,
+        outside,
+        final_,
+        &mut a.fixes,
+        &mut a.problems,
+    );
     a.keep_edges(reader, written);
 
     if final_ {
@@ -957,7 +1027,7 @@ pub(crate) fn assemble(reader: &Reader, final_: bool) -> ProcessTextResult {
     let process_id = unique_id(&process_base, &mut a.taken);
     let mut flow_number = 0u32;
     let mut flows: Vec<CompactFlow> = vec![];
-    for edge in &a.edges {
+    for edge in a.edges.iter() {
         let id = loop {
             flow_number += 1;
             let id = format!("Flow_{flow_number}");
@@ -994,15 +1064,16 @@ pub(crate) fn assemble(reader: &Reader, final_: bool) -> ProcessTextResult {
             ));
         }
     }
-    let placed_child = |a: &Assembly, element_id: &str| {
-        placed
-            .iter()
-            .any(|&i| a.child_nodes[i].element.id == element_id)
-    };
+    // By id; the last child of an id wins.
+    let placed_ids: HashMap<String, usize> = placed
+        .iter()
+        .map(|&i| (a.child_nodes[i].element.id.clone(), i))
+        .collect();
 
     let mut notes: Vec<CompactNote> = vec![];
     for note in &reader.notes {
-        let present = a.nodes.contains_key(&note.element_id) || placed_child(&a, &note.element_id);
+        let present =
+            a.nodes.contains_key(&note.element_id) || placed_ids.contains_key(&note.element_id);
         if present && !note.text.is_empty() {
             notes.push(CompactNote {
                 element_id: note.element_id.clone(),
@@ -1024,10 +1095,7 @@ pub(crate) fn assemble(reader: &Reader, final_: bool) -> ProcessTextResult {
     // Documentation goes on the element itself, a tool inside an ad-hoc sub-process included
     for doc in &reader.docs {
         // A placed child wins over a node of the same id, as `everyElement.set` does.
-        let child = placed
-            .iter()
-            .copied()
-            .rfind(|&i| a.child_nodes[i].element.id == doc.element_id);
+        let child = placed_ids.get(&doc.element_id).copied();
         let element = match child {
             Some(i) => Some(&mut a.child_nodes[i].element),
             None => a.nodes.get_mut(&doc.element_id).map(|n| &mut n.element),
@@ -1053,7 +1121,7 @@ pub(crate) fn assemble(reader: &Reader, final_: bool) -> ProcessTextResult {
     let mut connectors: Vec<ConnectorRef> = vec![];
     for r in &reader.connectors {
         // A tool inside an ad-hoc sub-process is a node too, though it is not in `nodes`
-        if a.nodes.contains_key(&r.element_id) || placed_child(&a, &r.element_id) {
+        if a.nodes.contains_key(&r.element_id) || placed_ids.contains_key(&r.element_id) {
             connectors.push(r.clone());
         } else if final_ {
             a.problems.push(problem(

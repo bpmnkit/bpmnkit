@@ -3,11 +3,11 @@ import { connectorLineFor, selectConnectors } from "@bpmnkit/core/connectors"
 import type { Env } from "../env.js"
 import { checkAiChallenge } from "../lib/ai-pass.js"
 import {
-	addBudget,
 	checkAiPasscode,
-	getBudgetSpent,
 	getCachedGeneration,
 	putCachedGeneration,
+	reserveBudget,
+	settleBudget,
 	takeGenerateCall,
 } from "../lib/ai.js"
 import {
@@ -183,11 +183,17 @@ async function answer(
 
 	const day = new Date(now).toISOString().slice(0, 10)
 	const budget = Number.parseInt(env.AI_DAILY_BUDGET, 10) || 0
-	if ((await getBudgetSpent(env.DB, day)) >= budget) {
+	const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4)
+	const maxTokens = maxConnectTokens(selection.length, countAgents(selection))
+	const reserved = neuronsFor(model, { promptTokens, completionTokens: maxTokens })
+	if (!(await reserveBudget(env.DB, day, reserved, budget))) {
 		return fail(503, "AI connectors are busy today — try again tomorrow.")
 	}
 	const limited = await takeGenerateCall(request, env, now)
-	if (limited) return limited
+	if (limited) {
+		await settleBudget(env.DB, day, reserved, 0)
+		return limited
+	}
 
 	const ai = env.AI as unknown as AiStreamLike
 	const stream = new ModelStream(model, () =>
@@ -196,14 +202,13 @@ async function answer(
 			{
 				messages,
 				stream: true,
-				max_tokens: maxConnectTokens(selection.length, countAgents(selection)),
+				max_tokens: maxTokens,
 				...(MODEL_PROFILES[model]?.options ?? {}),
 			},
 			// One instance per model, so the fixed system prompt stays in its prefix cache.
 			{ extraHeaders: { "x-session-affinity": `drop-connect-${model}` } },
 		),
 	)
-	const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4)
 
 	return new Response(
 		new ReadableStream<Uint8Array>({
@@ -229,7 +234,7 @@ async function answer(
 						completionTokens: Math.ceil((stream.text.length + stream.reasoningChars) / 4),
 					},
 				)
-				await addBudget(env.DB, day, neurons)
+				await settleBudget(env.DB, day, reserved, neurons)
 				const failed = stream.failed
 				const result = failed ? undefined : finishConnect(defs, aliases, script, apis, selection)
 				console.log(

@@ -14,6 +14,7 @@
 //! - `typeFromId` and `nameFromId` are used by `assemble`; `nameFromId` lower-cases with
 //!   JS `toLowerCase` (Unicode) and upper-cases the first UTF-16 unit with `toUpperCase`.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use bpmnkit_bpmn::js::{is_js_space, js_trim};
@@ -392,22 +393,30 @@ fn paren_tail(s: &str) -> bool {
     }
 }
 
-/// The byte index where `DANGLING` matches (it ends at the end of the string).
+/// The byte index where `DANGLING` matches (it ends at the end of the string). Read from
+/// the end, as only the last arrow counts, a line may hold many, and a path carried over
+/// many lines is asked again at each.
 fn dangling_start(s: &str) -> Option<usize> {
-    // Matches start further right with the `>` they belong to, so the first `>` whose
-    // rest fits is the leftmost match.
-    let p = s
-        .char_indices()
-        .find(|&(i, c)| c == '>' && paren_tail(&s[i + 1..]))
-        .map(|(i, _)| i)?;
-    let before = &s[..p];
+    let mut rest = s.trim_end_matches(is_js_space);
+    if let Some(inner) = rest.strip_suffix(')') {
+        let open = inner.rfind(['(', ')'])?;
+        if inner.as_bytes()[open] != b'(' {
+            return None;
+        }
+        rest = inner[..open].trim_end_matches(is_js_space);
+    }
+    let before = rest.strip_suffix('>')?;
     let dashes = before
         .bytes()
         .rev()
         .take_while(|&b| b == b'-')
         .count()
         .min(2);
-    Some(before[..p - dashes].trim_end_matches(is_js_space).len())
+    Some(
+        before[..before.len() - dashes]
+            .trim_end_matches(is_js_space)
+            .len(),
+    )
 }
 
 /// `DANGLING.test(s)` (`/\s*-{0,2}>\s*(\([^()]*\))?\s*$/`): the line ends in an arrow.
@@ -423,28 +432,26 @@ pub(crate) fn strip_dangling(s: &str) -> String {
     }
 }
 
-/// TS's `matching`: the byte index of the `close` matching the `open` at `start`, skipping
-/// double-quoted text.
-pub(crate) fn matching(text: &str, start: usize, open: char, close: char) -> Option<usize> {
-    let mut depth = 0i32;
-    let mut quote = false;
-    for (off, ch) in text[start..].char_indices() {
+/// TS's `pairBrackets`: pairs every `open` in the text with the `close` that matches it,
+/// in one pass, skipping double-quoted text. Byte index of an `open` to that of its `close`.
+pub(crate) fn pair_brackets(text: &str, open: char, close: char) -> HashMap<usize, usize> {
+    let mut pairs = HashMap::new();
+    // Whether a character is quoted depends on the quotes since the bracket that is
+    // asked about, so those opened after an odd and an even number pair up apart.
+    let mut opened: [Vec<usize>; 2] = [vec![], vec![]];
+    let mut quotes = 0;
+    for (i, ch) in text.char_indices() {
         if ch == '"' {
-            quote = !quote;
-        }
-        if quote {
-            continue;
-        }
-        if ch == open {
-            depth += 1;
+            quotes ^= 1;
+        } else if ch == open {
+            opened[quotes].push(i);
         } else if ch == close {
-            depth -= 1;
-            if depth == 0 {
-                return Some(start + off);
+            if let Some(start) = opened[quotes].pop() {
+                pairs.insert(start, i);
             }
         }
     }
-    None
+    pairs
 }
 
 /// What [`split_feel`] returns.
@@ -552,28 +559,33 @@ fn next_attribute(s: &str) -> Option<usize> {
 /// TS's `splitMappings`.
 pub fn split_mappings(attrs: &str) -> SplitMappings {
     let mut mappings = vec![];
-    let mut plain = attrs.to_owned();
+    // TS rebuilds the text as `before + " " + after` and searches from its start. Nothing
+    // before a match can start to match once it is gone, so only `tail` is searched.
+    let mut plain = String::new();
+    let mut tail = attrs;
     loop {
         let mut head = None;
-        let found = find_after_separator(&plain, |r| {
+        let found = find_after_separator(tail, |r| {
             let (d, t, n) = mapping_head(r)?;
             head = Some((d, t.to_owned()));
             Some(n)
         });
         let (Some((index, start)), Some((direction, target))) = (found, head) else {
+            plain.push_str(tail);
             return SplitMappings { plain, mappings };
         };
-        let end = next_attribute(&plain[start..]).map_or(plain.len(), |n| start + n);
+        let end = next_attribute(&tail[start..]).map_or(tail.len(), |n| start + n);
         // FEEL never ends in `|` or `,`: that is the separator before the next attribute
-        let value = plain[start..end]
-            .trim_end_matches(|c: char| is_js_space(c) || c == ',' || c == '|')
-            .to_owned();
+        let value =
+            tail[start..end].trim_end_matches(|c: char| is_js_space(c) || c == ',' || c == '|');
         mappings.push(Mapping {
             direction,
             target,
-            value: js_trim(&value).to_owned(),
+            value: js_trim(value).to_owned(),
         });
-        plain = format!("{} {}", &plain[..index], &plain[end..]);
+        plain.push_str(&tail[..index]);
+        plain.push(' ');
+        tail = &tail[end..];
     }
 }
 
@@ -745,42 +757,57 @@ fn ws_arrow(s: &str) -> bool {
     arrow_len(s.trim_start_matches(is_js_space)).is_some()
 }
 
-/// `/^ +([^[\]()>|]+?)(?=\s*(?:-{0,2}>|$))/` on `s`: `(match length, group 1)`.
+/// TS's `bareName`, `/^ +([^[\]()>|]+?)(?=\s*(?:-{0,2}>|$))/` on `s`: `(match length,
+/// group 1)`. A run of spaces is skipped whole.
 fn bare_match(s: &str) -> Option<(usize, &str)> {
-    let spaces = s.bytes().take_while(|&b| b == b' ').count();
-    // ` +` is greedy and gives spaces back one at a time, which then start the group.
-    for start in (1..=spaces).rev() {
-        for (off, c) in s[start..].char_indices() {
-            if matches!(c, '[' | ']' | '(' | ')' | '>' | '|') {
-                break;
-            }
-            let end = start + off + c.len_utf8();
-            let after = s[end..].trim_start_matches(is_js_space);
-            if after.is_empty() || arrow_len(after).is_some() {
+    let start = s.bytes().take_while(|&b| b == b' ').count();
+    if start == 0 {
+        return None;
+    }
+    let ends = |i: usize| i == s.len() || arrow_len(&s[i..]).is_some();
+    let skip = |i: usize| s.len() - s[i..].trim_start_matches(is_js_space).len();
+    let mut i = start;
+    loop {
+        let next = skip(i);
+        if i > start && ends(next) {
+            return Some((i, &s[start..i]));
+        }
+        let c = s[i..].chars().next();
+        if next > i {
+            if i == start && ends(next) {
+                let end = i + c.map_or(0, char::len_utf8);
                 return Some((end, &s[start..end]));
             }
+            i = next;
+            continue;
+        }
+        match c {
+            None | Some('[' | ']' | '(' | ')' | '>' | '|') => break,
+            Some(c) => i += c.len_utf8(),
         }
     }
-    None
+    // Two spaces or more straight before the arrow: the last of them is the name
+    (start > 1 && ends(skip(start))).then(|| (start, &s[start - 1..start]))
 }
 
-/// `/^[^[\]]*?(?:\)(?=\s*-{0,2}>)|(?=\s+-{0,2}>)|$)/` on `s`: the match.
+/// TS's `unclosedText`, `/^[^[\]]*?(?:\)(?=\s*-{0,2}>)|(?=\s+-{0,2}>)|$)/` on `s`: the
+/// match. A run of whitespace is skipped whole.
 fn unclosed_name(s: &str) -> Option<&str> {
     let mut len = 0;
     loop {
         let rest = &s[len..];
-        if let Some(after) = rest.strip_prefix(')') {
-            if ws_arrow(after) {
-                return Some(&s[..len + 1]);
-            }
-        }
         let trimmed = rest.trim_start_matches(is_js_space);
-        if trimmed.len() < rest.len() && arrow_len(trimmed).is_some() {
-            return Some(&s[..len]);
+        if trimmed.len() < rest.len() {
+            if arrow_len(trimmed).is_some() {
+                return Some(&s[..len]);
+            }
+            len += rest.len() - trimmed.len();
+            continue;
         }
         match rest.chars().next() {
-            None => return Some(&s[..len]),
+            None => return Some(s),
             Some('[' | ']') => return None,
+            Some(')') if ws_arrow(&rest[1..]) => return Some(&s[..len + 1]),
             Some(c) => len += c.len_utf8(),
         }
     }
@@ -800,6 +827,9 @@ pub fn tokenize_path(text: &str) -> Result<PathTokens, String> {
     let mut bracketless: Vec<String> = vec![];
     let mut note: Option<String> = None;
     let mut i = 0usize;
+    let mut numbers: HashSet<String> = HashSet::new();
+    let brackets = pair_brackets(text, '[', ']');
+    let parens = pair_brackets(text, '(', ')');
     let at = |i: usize| text.as_bytes().get(i).copied();
     loop {
         let rest = &text[i..];
@@ -812,7 +842,7 @@ pub fn tokenize_path(text: &str) -> Result<PathTokens, String> {
             };
             let number = &rest[..n];
             id = format!("n{number}");
-            if !joined.iter().any(|j| j.id == id) {
+            if numbers.insert(id.clone()) {
                 joined.push(JoinedId {
                     written: number.to_owned(),
                     id: id.clone(),
@@ -856,7 +886,7 @@ pub fn tokenize_path(text: &str) -> Result<PathTokens, String> {
         if at(i) == Some(b'[') {
             let end;
             let after;
-            if let Some(e) = matching(text, i, '[', ']') {
+            if let Some(&e) = brackets.get(&i) {
                 end = e;
                 after = e + 1;
             } else {
@@ -900,7 +930,7 @@ pub fn tokenize_path(text: &str) -> Result<PathTokens, String> {
             i += spaced;
         }
         if at(i) == Some(b'(') {
-            let Some(end) = matching(text, i, '(', ')') else {
+            let Some(&end) = parens.get(&i) else {
                 return Err("edge label is not closed".to_owned());
             };
             label = Some(text[i + 1..end].to_owned());
@@ -1166,7 +1196,9 @@ mod tests {
             let start = case[1].as_u64().unwrap() as usize;
             let open = case[2].as_str().unwrap().chars().next().unwrap();
             let close = case[3].as_str().unwrap().chars().next().unwrap();
-            let got = matching(text, start, open, close).map_or(-1, |i| i as i64);
+            let got = pair_brackets(text, open, close)
+                .get(&start)
+                .map_or(-1, |&i| i as i64);
             assert_eq!(Some(got), case[4].as_i64(), "{text:?} at {start}");
         }
     }

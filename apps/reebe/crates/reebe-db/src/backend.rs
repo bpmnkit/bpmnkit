@@ -127,6 +127,9 @@ pub trait StateBackend: Send + Sync {
         end_date: Option<DateTime<Utc>>,
     ) -> Result<()>;
     async fn get_process_instance_by_key(&self, key: i64) -> Result<ProcessInstance>;
+    /// How many process instances are above this one: the one that called it, the one that
+    /// called that, and so on. Counts at most `limit`.
+    async fn count_calling_process_instances(&self, key: i64, limit: i64) -> Result<i64>;
     async fn count_active_process_instances(&self) -> Result<i64>;
 
     // ---- Element instances ----

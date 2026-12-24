@@ -16,6 +16,12 @@ export const supportsMcp = false
  */
 export const DENY_ALL_POLICY = '[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 999\n'
 
+/**
+ * With a list of allowed MCP servers, the CLI starts no other. An empty list
+ * means no restriction, so this names one that does not exist.
+ */
+const NO_MCP_SERVERS = "bpmnkit-allows-none"
+
 export async function available(): Promise<boolean> {
 	return new Promise((resolve) => {
 		const proc = spawn("gemini", ["--version"], { stdio: "ignore" })
@@ -29,13 +35,14 @@ export async function available(): Promise<boolean> {
  * outranks the developer's own policies, and again at the user tier, which
  * still applies on a machine whose system policy directory makes the CLI skip
  * policies given with `--admin-policy`. `--extensions none` keeps installed
- * extensions, and the tools they bring, out. `--skip-trust` trusts the empty
+ * extensions, and the tools they bring, out, and `--allowed-mcp-server-names`
+ * keeps the developer's MCP servers from starting. `--skip-trust` trusts the empty
  * run folder, without which a headless run refuses to start.
  */
 export function buildArgs(options: { prompt: string; policyFile: string }): string[] {
 	return [
-		"--prompt",
-		options.prompt,
+		// One argument: a prompt that starts with a dash would otherwise be read as an option.
+		`--prompt=${options.prompt}`,
 		"--approval-mode",
 		"default",
 		"--admin-policy",
@@ -44,6 +51,8 @@ export function buildArgs(options: { prompt: string; policyFile: string }): stri
 		options.policyFile,
 		"--extensions",
 		"none",
+		"--allowed-mcp-server-names",
+		NO_MCP_SERVERS,
 		"--skip-trust",
 	]
 }

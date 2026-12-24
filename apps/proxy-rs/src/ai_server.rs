@@ -19,7 +19,7 @@ use tokio_stream::StreamExt as _;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::access::{self, AccessPolicy};
-use crate::adapters::{Message, ALL_ADAPTERS};
+use crate::adapters::{Message, RunDir, ALL_ADAPTERS};
 use crate::bridge::CoreBridge;
 use crate::prompt::{self, FindingInfo};
 
@@ -169,23 +169,22 @@ async fn handle_chat(
     };
 
     // ── Set up MCP temp files ──────────────────────────────────────────────────
-    let mut tmp_dir: Option<PathBuf> = None;
+    let mut tmp_dir: Option<RunDir> = None;
     let mut mcp_config_file: Option<String> = None;
     let mut output_file: Option<String> = None;
 
     // Only use MCP if the bpmn-mcp binary actually exists (cargo run --bin ai-server
     // only links ai-server; bpmn-mcp must be built separately or via cargo build).
     if supports_mcp && state.mcp_bin.exists() {
-        let tmp = std::env::temp_dir().join(format!("bpmn-mcp-{}", uuid_simple()));
-        if fs::create_dir_all(&tmp).is_ok() {
-            let out_path = tmp.join("output.bpmn");
-            let mcp_path = tmp.join("mcp.json");
+        if let Ok(tmp) = RunDir::new() {
+            let out_path = tmp.path().join("output.bpmn");
+            let mcp_path = tmp.path().join("mcp.json");
 
             // Only write --input if a diagram context was provided (mirrors original TS behavior)
             let mut mcp_args: Vec<serde_json::Value> = Vec::new();
             if let Some(ref compact) = current_compact {
                 if let Ok(xml) = state.bridge.expand_and_export(compact.to_string()).await {
-                    let input_path = tmp.join("input.bpmn");
+                    let input_path = tmp.path().join("input.bpmn");
                     if fs::write(&input_path, xml).is_ok() {
                         mcp_args.push(json!("--input"));
                         mcp_args.push(json!(input_path.to_string_lossy().as_ref()));
@@ -233,8 +232,11 @@ async fn handle_chat(
     tokio::spawn(async move {
         let send = |v: Value| { let _ = sse_tx.send(v); };
 
+        // Owned by the task, so the files go away however the task ends.
+        let _tmp_dir = tmp_dir;
+
         // Each match arm gets its own clone of sse_tx + accumulated to avoid move issues
-        let stream_result = match adapter_name {
+        let run = async { match adapter_name {
             "claude" => {
                 let acc = accumulated.clone();
                 let tx = sse_tx.clone();
@@ -275,6 +277,14 @@ async fn handle_chat(
                     },
                 )
                 .await
+            }
+        } };
+        // Nobody reads the answer of a run whose client is gone: dropping it stops the CLI.
+        let stream_result = tokio::select! {
+            result = run => result,
+            () = sse_tx.closed() => {
+                eprintln!("[server] client disconnected, {adapter_name} run stopped");
+                return;
             }
         };
 
@@ -325,10 +335,6 @@ async fn handle_chat(
             }
         }
 
-        if let Some(ref dir) = tmp_dir {
-            let _ = fs::remove_dir_all(dir);
-        }
-
         send(json!({ "type": "done" }));
     });
 
@@ -355,14 +361,4 @@ fn extract_compact_diagram(text: &str) -> Option<String> {
     } else {
         None
     }
-}
-
-/// Simple unique ID using system time + PID (no uuid dep needed).
-fn uuid_simple() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let t = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    format!("{}-{}", t, std::process::id())
 }

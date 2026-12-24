@@ -6623,6 +6623,16 @@ mod tests {
             .await;
         let incident = h.incidents().remove(0);
         assert_eq!(incident.error_type, "EXTRACT_VALUE_ERROR");
+        // More items than one body may run is an incident as well.
+        set_variables(&h, serde_json::json!({ "items": vec![1; 100_001] })).await;
+        resolve_incident(&h, incident.key).await;
+        let incident = h.incidents().pop().unwrap();
+        assert_eq!(incident.error_type, "EXTRACT_VALUE_ERROR");
+        assert!(incident
+            .error_message
+            .as_deref()
+            .unwrap()
+            .contains("100001 items"));
         set_variables(&h, serde_json::json!({ "items": [1] })).await;
         resolve_incident(&h, incident.key).await;
         let bodies: Vec<_> = h

@@ -111,11 +111,20 @@ fn schema_or_param(doc: &Value, p: &Value) -> Value {
         .unwrap_or_else(|| p.clone())
 }
 
+/// Most `allOf` parts read for one schema. Parts that refer back to their schema multiply per
+/// level, and only [`MAX_FIELDS`] names are used in the end.
+const MAX_PARTS: usize = 1_000;
+
 /// Top-level properties of a schema, `allOf` parts merged; required names.
-fn properties(
+fn properties(doc: &Value, schema: Option<&Value>) -> (Vec<String>, BTreeSet<String>) {
+    composed_properties(doc, schema, 0, &mut { MAX_PARTS })
+}
+
+fn composed_properties(
     doc: &Value,
     schema: Option<&Value>,
     depth: usize,
+    parts_left: &mut usize,
 ) -> (Vec<String>, BTreeSet<String>) {
     let Some(s) = deref_opt(doc, schema).filter(|s| s.is_object() && truthy(s)) else {
         return Default::default();
@@ -133,7 +142,12 @@ fn properties(
     };
     if let Some(Value::Array(parts)) = get(&s, "allOf") {
         for part in parts {
-            let (inner, inner_required) = properties(doc, Some(part), depth + 1);
+            if *parts_left == 0 {
+                break;
+            }
+            *parts_left -= 1;
+            let (inner, inner_required) =
+                composed_properties(doc, Some(part), depth + 1, parts_left);
             names.extend(inner);
             required.extend(inner_required);
         }
@@ -442,7 +456,7 @@ fn extra_facts(
     };
     let schema = ok.iter().find_map(|r| json_schema_of(r, swagger));
     let (keys, list) = match &schema {
-        Some(sc) => (properties(doc, Some(sc), 0).0, is_array_schema(doc, sc)),
+        Some(sc) => (properties(doc, Some(sc)).0, is_array_schema(doc, sc)),
         None => (vec![], false),
     };
     let link = ok.iter().any(|r| {
@@ -554,7 +568,7 @@ fn operations_of(doc: &Value, service_auth: &Value) -> Vec<Value> {
             if swagger {
                 if let Some(in_body) = in_("body").next() {
                     has_body = true;
-                    let (names, required) = properties(doc, get(in_body, "schema"), 0);
+                    let (names, required) = properties(doc, get(in_body, "schema"));
                     body = fields(&names, &required);
                 }
                 let form_data: Vec<&Value> = in_("formData").collect();
@@ -582,7 +596,7 @@ fn operations_of(doc: &Value, service_auth: &Value) -> Vec<Value> {
                     .or_else(|| content.keys().next());
                 if let Some(ty) = ty {
                     form = ty == "application/x-www-form-urlencoded";
-                    let (names, required) = properties(doc, get(&content[ty], "schema"), 0);
+                    let (names, required) = properties(doc, get(&content[ty], "schema"));
                     body = fields(&names, &required);
                 }
             }

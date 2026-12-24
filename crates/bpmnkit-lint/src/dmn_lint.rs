@@ -6,7 +6,7 @@ use crate::js;
 use bpmnkit_feel::ParseOptions;
 use bpmnkit_spec::elements::dmn_attribute_values;
 use bpmnkit_xml::{parse_xml, XmlElement};
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 
 /// The type names Camunda's DMN engine resolves; anything else is silently treated as `Any`.
 const TYPE_REFS: &[&str] = &[
@@ -286,55 +286,50 @@ fn check_cycles(decisions: &[&XmlElement], findings: &mut Vec<CheckFinding>) {
             .collect();
         requires.insert(id, deps);
     }
-    struct Walk<'a, 'b> {
-        requires: &'b IndexMap<&'a str, Vec<&'a str>>,
-        state: IndexMap<&'a str, Visit>,
-        reported: Vec<&'a str>,
-        findings: &'b mut Vec<CheckFinding>,
-    }
-    fn visit<'a>(w: &mut Walk<'a, '_>, id: &'a str, path: Vec<&'a str>) {
-        match w.state.get(id) {
-            Some(Visit::Done) => return,
-            Some(Visit::Visiting) => {
-                // `path.slice(path.indexOf(id))`: a missing id slices from the last element.
-                let from = path
-                    .iter()
-                    .position(|p| *p == id)
-                    .unwrap_or(path.len().saturating_sub(1));
-                let mut cycle: Vec<&str> = path[from..].to_vec();
-                cycle.push(id);
-                if !w.reported.contains(&id) {
-                    w.reported.push(id);
-                    w.findings.push(error(
-                        "dmn/requirement-cycle",
-                        Some(id),
-                        format!("Decisions require each other in a cycle: {}.", cycle.join(" → ")),
-                        "Remove one of the <requiredDecision> references so the requirement graph is acyclic.",
-                    ));
+    // Depth-first with an explicit stack: how long a chain of requirements is, the file decides.
+    let mut state: IndexMap<&str, Visit> = IndexMap::new();
+    let mut reported: IndexSet<&str> = IndexSet::new();
+    for &root in requires.keys() {
+        if state.contains_key(root) {
+            continue;
+        }
+        state.insert(root, Visit::Visiting);
+        // The path from the root, and which requirement of each decision comes next.
+        let mut path = vec![(root, 0)];
+        while let Some((id, next)) = path.last_mut() {
+            let Some(&dep) = requires[*id].get(*next) else {
+                state.insert(*id, Visit::Done);
+                path.pop();
+                continue;
+            };
+            *next += 1;
+            if !requires.contains_key(dep) {
+                continue;
+            }
+            match state.get(dep) {
+                Some(Visit::Done) => {}
+                Some(Visit::Visiting) => {
+                    if reported.insert(dep) {
+                        let mut cycle: Vec<&str> = path
+                            .iter()
+                            .map(|(id, _)| *id)
+                            .skip_while(|id| *id != dep)
+                            .collect();
+                        cycle.push(dep);
+                        findings.push(error(
+                            "dmn/requirement-cycle",
+                            Some(dep),
+                            format!("Decisions require each other in a cycle: {}.", cycle.join(" → ")),
+                            "Remove one of the <requiredDecision> references so the requirement graph is acyclic.",
+                        ));
+                    }
                 }
-                return;
-            }
-            None => {}
-        }
-        w.state.insert(id, Visit::Visiting);
-        let deps = w.requires.get(id).cloned().unwrap_or_default();
-        for dep in deps {
-            if w.requires.contains_key(dep) {
-                let mut next = path.clone();
-                next.push(id);
-                visit(w, dep, next);
+                None => {
+                    state.insert(dep, Visit::Visiting);
+                    path.push((dep, 0));
+                }
             }
         }
-        w.state.insert(id, Visit::Done);
-    }
-    let mut w = Walk {
-        requires: &requires,
-        state: IndexMap::new(),
-        reported: vec![],
-        findings,
-    };
-    for id in requires.keys() {
-        visit(&mut w, id, vec![]);
     }
 }
 

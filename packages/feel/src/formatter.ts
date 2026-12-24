@@ -13,7 +13,28 @@ const DEFAULTS: Required<FormatOptions> = {
 
 export function formatFeel(node: FeelNode, opts?: FormatOptions): string {
 	const o: Required<FormatOptions> = { ...DEFAULTS, ...opts }
-	return fmt(node, o, 0).text
+	return fmt(node, { ...o, flat: null, flatTexts: new Map() }, 0).text
+}
+
+interface Mode extends Required<FormatOptions> {
+	/** Set while a node is written on one line: the length past which its text is cut off. */
+	flat: number | null
+	/** One-line texts by node, so nested lists and contexts are each tried only once. */
+	flatTexts: Map<FeelNode, Out>
+}
+
+/**
+ * A node on one line. Text longer than a line is cut one character past it, which still does not
+ * fit, and neither does anything around it.
+ */
+function flatOut(node: FeelNode, o: Mode): Out {
+	const known = o.flatTexts.get(node)
+	if (known) return known
+	const limit = o.flat ?? o.maxLineLength
+	const out = fmt(node, o.flat === null ? { ...o, flat: limit } : o, 0)
+	if (out.text.length > limit) out.text = out.text.slice(0, Math.max(0, limit) + 1)
+	o.flatTexts.set(node, out)
+	return out
 }
 
 // Binding strengths, as in parser.ts. The parser drops grouping parentheses,
@@ -69,6 +90,8 @@ const STRING_ESCAPES: Record<string, string> = {
 /** Re-escapes a string literal's value, which the parser stores decoded. */
 /** Plain notation, unless a far-off exponent would spell out hundreds of zeros: 1e400 stays short. */
 function formatNumber(n: FeelNumber): string {
+	// Told from the exponent alone, as the plain notation can be longer than any string.
+	if (n.exponent < -40 || (n.exponent > 40 && !n.isZero())) return `${n.coefficient}e${n.exponent}`
 	const plain = n.toString()
 	return plain.length <= 40 ? plain : `${n.coefficient}e${n.exponent}`
 }
@@ -77,13 +100,14 @@ function escapeString(value: string): string {
 	return value.replace(/[\\"\n\r\t]/g, (c) => STRING_ESCAPES[c] ?? c)
 }
 
-function fmt(node: FeelNode, o: Required<FormatOptions>, depth: number): Out {
+function fmt(node: FeelNode, o: Mode, depth: number): Out {
 	const ind = o.indent.repeat(depth)
 	const ind1 = o.indent.repeat(depth + 1)
-	const f = (n: FeelNode): Out => fmt(n, o, depth)
-	const t = (n: FeelNode, d = depth): string => fmt(n, o, d).text
+	const f = (n: FeelNode, d = depth): Out => (o.flat === null ? fmt(n, o, d) : flatOut(n, o))
+	const t = (n: FeelNode, d = depth): string => f(n, d).text
 	const join = (items: FeelNode[]): string => items.map((i) => t(i)).join(", ")
-	const fits = (text: string): boolean => text.length <= o.maxLineLength - depth * o.indent.length
+	const fits = (text: string): boolean =>
+		o.flat !== null || text.length <= o.maxLineLength - depth * o.indent.length
 
 	switch (node.kind) {
 		case "null":
@@ -135,7 +159,7 @@ function fmt(node: FeelNode, o: Required<FormatOptions>, depth: number): Out {
 
 		case "list": {
 			if (node.items.length === 0) return atom("[]")
-			const inline = `[${join(node.items)}]`
+			const inline = o.flat === null ? flatOut(node, o).text : `[${join(node.items)}]`
 			if (fits(inline)) return atom(inline)
 			const items = node.items.map((i) => `${ind1}${t(i, depth + 1)}`).join(",\n")
 			return atom(`[\n${items}\n${ind}]`)
@@ -143,7 +167,10 @@ function fmt(node: FeelNode, o: Required<FormatOptions>, depth: number): Out {
 
 		case "context": {
 			if (node.entries.length === 0) return atom("{}")
-			const inline = `{${node.entries.map((e) => `${e.key}: ${t(e.value)}`).join(", ")}}`
+			const inline =
+				o.flat === null
+					? flatOut(node, o).text
+					: `{${node.entries.map((e) => `${e.key}: ${t(e.value)}`).join(", ")}}`
 			if (fits(inline)) return atom(inline)
 			const entries = node.entries
 				.map((e) => `${ind1}${e.key}: ${t(e.value, depth + 1)}`)

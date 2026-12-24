@@ -33,6 +33,23 @@ function pow10(n: number): bigint {
 	return 10n ** BigInt(n)
 }
 
+/**
+ * An exponent difference that no number in Decimal128's range (-6176 to 6144) reaches. Past it,
+ * aligning two numbers digit by digit costs far more than the text they were written with.
+ */
+const FAR_APART = 13_000
+
+/** `10^n mod m`, by squaring. */
+function powMod10(n: number, m: bigint): bigint {
+	let result = 1n % m
+	let base = 10n % m
+	for (let k = BigInt(n); k > 0n; k >>= 1n) {
+		if (k & 1n) result = (result * base) % m
+		base = (base * base) % m
+	}
+	return result
+}
+
 function digitCount(c: bigint): number {
 	return (c < 0n ? -c : c).toString().length
 }
@@ -119,6 +136,7 @@ export class FeelNumber {
 
 	/** Coefficient rescaled to `exp`, which must not exceed this exponent. */
 	private coefAt(exp: number): bigint {
+		if (this.coefficient === 0n) return 0n
 		return this.coefficient * pow10(this.exponent - exp)
 	}
 
@@ -128,6 +146,16 @@ export class FeelNumber {
 
 	private static addPrec(a: FeelNumber, b: FeelNumber, precision: number): FeelNumber {
 		const e = Math.min(a.exponent, b.exponent)
+		// Closer than this, spelling out the zeros costs less than looking for a way around it.
+		if (Math.abs(a.exponent - b.exponent) > 4 * precision) {
+			const [high, low] = a.exponent > b.exponent ? [a, b] : [b, a]
+			// So far below the last kept digit, `low` only decides which way a tie rounds. Its sign,
+			// just under the kept digits, does that without spelling out every zero in between.
+			const near = high.exponent - precision - 3
+			if (high.coefficient !== 0n && digitCount(low.coefficient) + low.exponent <= near) {
+				return FeelNumber.rounded(high.coefAt(near) + BigInt(low.sign()), near, precision)
+			}
+		}
 		return FeelNumber.rounded(a.coefAt(e) + b.coefAt(e), e, precision)
 	}
 
@@ -206,6 +234,9 @@ export class FeelNumber {
 	}
 
 	isInteger(): boolean {
+		if (this.coefficient === 0n) return true
+		// More decimals than digits: a fraction, whatever the digits are.
+		if (this.exponent < -FAR_APART && -this.exponent >= digitCount(this.coefficient)) return false
 		return this.exponent >= 0 || this.coefficient % pow10(-this.exponent) === 0n
 	}
 
@@ -282,6 +313,17 @@ export class FeelNumber {
 	/** FEEL modulo, `a - b * floor(a / b)` (sign follows the divisor), exact; `null` for `b = 0`. */
 	mod(o: FeelNumber): FeelNumber | null {
 		if (o.coefficient === 0n) return null
+		if (this.exponent - o.exponent > FAR_APART) {
+			const b = o.coefficient < 0n ? -o.coefficient : o.coefficient
+			const r = (this.coefficient * powMod10(this.exponent - o.exponent, b)) % b
+			const sameSide = r === 0n || r < 0n === o.coefficient < 0n
+			return new FeelNumber(sameSide ? r : r + o.coefficient, o.exponent)
+		}
+		if (o.exponent - this.exponent > Math.max(FAR_APART, digitCount(this.coefficient))) {
+			// |this| < |o|, so the quotient is 0 or -1. The exact `this + o` would have as many digits
+			// as the exponents lie apart, so it is rounded like any other sum.
+			return this.sign() === 0 || this.sign() === o.sign() ? this : this.add(o)
+		}
 		const e = Math.min(this.exponent, o.exponent)
 		const a = this.coefAt(e)
 		const b = o.coefAt(e)
@@ -303,8 +345,15 @@ export class FeelNumber {
 	/** Java's `setScale(scale, mode)`; a negative scale rounds to tens, hundreds, … */
 	round(scale: number, mode: RoundingMode): FeelNumber {
 		const exp = -scale
-		if (exp <= this.exponent) return new FeelNumber(this.coefAt(exp), exp)
-		return new FeelNumber(divRound(this.coefficient, pow10(exp - this.exponent), mode), exp)
+		if (exp <= this.exponent) {
+			// Already a multiple of 10^exp; far beyond that, the zeros are not worth spelling out.
+			if (this.coefficient !== 0n && this.exponent - exp > FAR_APART) return this
+			return new FeelNumber(this.coefAt(exp), exp)
+		}
+		// Dividing by more than ten times the coefficient always leaves the same small fraction.
+		const drop = exp - this.exponent
+		const enough = drop > FAR_APART ? Math.min(drop, digitCount(this.coefficient) + 1) : drop
+		return new FeelNumber(divRound(this.coefficient, pow10(enough), mode), exp)
 	}
 
 	/** Correctly rounded to the nearest float64 (±Infinity when out of range). */
@@ -314,6 +363,7 @@ export class FeelNumber {
 
 	/** Truncated toward zero. */
 	toBigInt(): bigint {
+		if (this.coefficient === 0n) return 0n
 		return this.exponent >= 0
 			? this.coefficient * pow10(this.exponent)
 			: this.coefficient / pow10(-this.exponent)
@@ -326,13 +376,13 @@ export class FeelNumber {
 	/** The same value at its smallest scale (Java's `stripTrailingZeros`): `1.50` is `1.5`, `0.0` is `0`. */
 	stripTrailingZeros(): FeelNumber {
 		if (this.coefficient === 0n) return FeelNumber.ZERO
-		let c = this.coefficient
-		let e = this.exponent
-		while (c % 10n === 0n) {
-			c /= 10n
-			e += 1
-		}
-		return c === this.coefficient ? this : new FeelNumber(c, e)
+		if (this.coefficient % 10n !== 0n) return this
+		// Counted on the digits and dropped at once: dividing by ten per zero is quadratic.
+		const digits = this.coefficient.toString()
+		let end = digits.length
+		while (digits.charCodeAt(end - 1) === 0x30) end--
+		const zeros = digits.length - end
+		return new FeelNumber(this.coefficient / pow10(zeros), this.exponent + zeros)
 	}
 
 	/** Number of significant digits in the coefficient (1 for zero). */
@@ -344,8 +394,15 @@ export class FeelNumber {
 		return -this.exponent
 	}
 
-	/** Plain notation (Java's `toPlainString`), keeping the scale: `100 * 1.1` is `"110.0"`. */
+	/**
+	 * Plain notation (Java's `toPlainString`), keeping the scale: `100 * 1.1` is `"110.0"`.
+	 * An exponent past {@link FAR_APART}, which Decimal128 cannot hold, stays short (`1e20000`):
+	 * spelled out, a few characters of input make a text of any length.
+	 */
 	toString(): string {
+		if (Math.abs(this.exponent) > FAR_APART) {
+			return this.coefficient === 0n ? "0" : `${this.coefficient}e${this.exponent}`
+		}
 		if (this.coefficient === 0n) {
 			return this.exponent >= 0 ? "0" : `0.${"0".repeat(-this.exponent)}`
 		}

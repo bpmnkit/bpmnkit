@@ -2,15 +2,30 @@ use crate::ast::Expr;
 use crate::lexer::Token;
 use crate::types::FeelError;
 
+/// Deepest nesting of brackets, calls and keywords. Each level takes several stack frames,
+/// and a tokio worker's 2 MB hold about 100 levels in a debug build.
+const MAX_NESTING: usize = 50;
+
+/// Most operators, path steps and filters in one expression. A run of them (`a + b + c`)
+/// makes a tree as deep as it is long, which is walked and dropped recursively.
+const MAX_OPERATORS: usize = 2_000;
+
 /// Recursive descent parser for FEEL expressions.
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    nesting: usize,
+    operators: usize,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<Token>) -> Self {
-        Self { tokens, pos: 0 }
+        Self {
+            tokens,
+            pos: 0,
+            nesting: 0,
+            operators: 0,
+        }
     }
 
     fn peek(&self) -> &Token {
@@ -33,6 +48,34 @@ impl Parser {
                 expected, tok
             )))
         }
+    }
+
+    /// Consume an operator that puts what is parsed so far one level deeper.
+    fn operator(&mut self) -> Result<(), FeelError> {
+        self.operators += 1;
+        if self.operators > MAX_OPERATORS {
+            return Err(FeelError::ParseError(format!(
+                "More than {MAX_OPERATORS} operators"
+            )));
+        }
+        self.advance();
+        Ok(())
+    }
+
+    /// Parse one level deeper. Every way back into the grammar goes through here.
+    fn nested(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<Expr, FeelError>,
+    ) -> Result<Expr, FeelError> {
+        if self.nesting == MAX_NESTING {
+            return Err(FeelError::ParseError(format!(
+                "Nested more than {MAX_NESTING} levels deep"
+            )));
+        }
+        self.nesting += 1;
+        let expr = parse(self);
+        self.nesting -= 1;
+        expr
     }
 
     fn at_eof(&self) -> bool {
@@ -119,7 +162,7 @@ impl Parser {
     fn parse_or(&mut self) -> Result<Expr, FeelError> {
         let mut left = self.parse_and()?;
         while matches!(self.peek(), Token::Or) {
-            self.advance();
+            self.operator()?;
             let right = self.parse_and()?;
             left = Expr::Or(Box::new(left), Box::new(right));
         }
@@ -129,7 +172,7 @@ impl Parser {
     fn parse_and(&mut self) -> Result<Expr, FeelError> {
         let mut left = self.parse_in()?;
         while matches!(self.peek(), Token::And) {
-            self.advance();
+            self.operator()?;
             let right = self.parse_in()?;
             left = Expr::And(Box::new(left), Box::new(right));
         }
@@ -140,7 +183,7 @@ impl Parser {
         let left = self.parse_comparison()?;
         if matches!(self.peek(), Token::In) {
             self.advance();
-            let right = self.parse_range_or_list()?;
+            let right = self.nested(Self::parse_range_or_list)?;
             return Ok(Expr::In(Box::new(left), Box::new(right)));
         }
         if matches!(self.peek(), Token::InstanceOf) {
@@ -282,12 +325,12 @@ impl Parser {
         loop {
             match self.peek().clone() {
                 Token::Plus => {
-                    self.advance();
+                    self.operator()?;
                     let right = self.parse_multiplicative()?;
                     left = Expr::Add(Box::new(left), Box::new(right));
                 }
                 Token::Minus => {
-                    self.advance();
+                    self.operator()?;
                     let right = self.parse_multiplicative()?;
                     left = Expr::Sub(Box::new(left), Box::new(right));
                 }
@@ -302,12 +345,12 @@ impl Parser {
         loop {
             match self.peek().clone() {
                 Token::Star => {
-                    self.advance();
+                    self.operator()?;
                     let right = self.parse_unary()?;
                     left = Expr::Mul(Box::new(left), Box::new(right));
                 }
                 Token::Slash => {
-                    self.advance();
+                    self.operator()?;
                     let right = self.parse_unary()?;
                     left = Expr::Div(Box::new(left), Box::new(right));
                 }
@@ -338,7 +381,7 @@ impl Parser {
         loop {
             match self.peek().clone() {
                 Token::Dot => {
-                    self.advance();
+                    self.operator()?;
                     match self.advance().clone() {
                         Token::Ident(name) => {
                             expr = Expr::Path(Box::new(expr), name);
@@ -352,7 +395,7 @@ impl Parser {
                     }
                 }
                 Token::LBracket => {
-                    self.advance();
+                    self.operator()?;
                     let filter = self.parse_or()?;
                     self.expect(&Token::RBracket)?;
                     expr = Expr::Filter(Box::new(expr), Box::new(filter));
@@ -364,6 +407,10 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> Result<Expr, FeelError> {
+        self.nested(Self::parse_primary_at_level)
+    }
+
+    fn parse_primary_at_level(&mut self) -> Result<Expr, FeelError> {
         match self.peek().clone() {
             Token::Null => {
                 self.advance();

@@ -66,7 +66,7 @@ impl fmt::Debug for Redactor {
 pub const REDACTED: &str = "***";
 
 impl Redactor {
-    fn add(&mut self, value: &str) {
+    pub(crate) fn add(&mut self, value: &str) {
         if value.is_empty() {
             return;
         }

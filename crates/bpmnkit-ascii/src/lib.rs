@@ -128,10 +128,10 @@ fn titled(options: &AsciiOptions, model_name: Option<&str>, body: js::U16s) -> j
         Title::Text(t) => t.as_str(),
         Title::FromModel => model_name.unwrap_or(""),
     };
+    let title = js::u(title);
     if title.is_empty() {
         return body;
     }
-    let title = js::u(title);
     let rule = js::repeat("─", js::len(&title));
     [title, js::u("\n"), rule, js::u("\n\n"), body].concat()
 }
@@ -159,6 +159,22 @@ mod tests {
         assert!(render(AsciiOptions::default().title("Ab")).starts_with("Ab\n──\n\n"));
         assert!(!render(AsciiOptions::default().title("")).contains('P'));
         assert!(!render(AsciiOptions::default().no_title()).contains('P'));
+    }
+
+    #[test]
+    fn control_characters_are_left_out() {
+        let (esc, csi, bel) = ('\u{1b}', '\u{9b}', '\u{7}');
+        let xml = format!(
+            r#"{DEFS}<bpmn:process id="p" name="A{esc}[2J{csi}B"><bpmn:startEvent id="s" name="C{bel}D"/></bpmn:process></bpmn:definitions>"#
+        );
+        let out = bpmn_xml_to_ascii(&xml, &AsciiOptions::default()).unwrap();
+        assert!(out.starts_with("A[2JB\n─────\n"), "{out:?}");
+        assert!(out.contains("CD"), "{out:?}");
+        let out = bpmn_xml_to_ascii(&xml, &AsciiOptions::default().title("T\u{1b}]0;x")).unwrap();
+        assert!(!out.contains('\u{1b}'), "{out:?}");
+        let form = r#"{"type":"default","id":"f","components":[{"id":"c","type":"textfield","key":"k","label":"L\u001bM"}]}"#;
+        let out = form_json_to_ascii(form, &AsciiOptions::default()).unwrap();
+        assert!(out.contains("LM"), "{out:?}");
     }
 
     #[test]

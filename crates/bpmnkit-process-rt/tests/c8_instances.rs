@@ -11,6 +11,7 @@ use bpmnkit_process_rt::http::{router, router_with};
 use bpmnkit_process_rt::{Cx, Engine, Fault, Process, ScopeDef, Step, Tables, Wait};
 use c8_common::*;
 use serde_json::json;
+use tower::ServiceExt;
 
 nodes!(Node { Start, Review, End });
 
@@ -268,4 +269,56 @@ async fn deployments_verify_the_process_id() {
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
     assert_eq!(bad.content_type, "application/problem+json");
     assert!(bad.body["detail"].as_str().unwrap().contains("recompile"));
+}
+
+/// The status of a `text/plain` request, which a web page may send without asking first.
+async fn status_with(app: &axum::Router, method: &str, headers: &[(&str, &str)]) -> StatusCode {
+    let mut req = axum::http::Request::builder()
+        .method(method)
+        .uri("/v2/process-instances")
+        .header("content-type", "text/plain");
+    for (name, value) in headers {
+        req = req.header(*name, *value);
+    }
+    let body = json!({"processDefinitionId": "quick"}).to_string();
+    let req = req.body(axum::body::Body::from(body)).unwrap();
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn a_page_of_another_origin_cannot_start_an_instance() {
+    let app = router(Arc::new(Quick), None);
+    let host = ("host", "localhost:8080");
+    for headers in [
+        &[host, ("origin", "https://evil.example")][..],
+        &[host, ("origin", "http://localhost:3000")],
+        &[host, ("origin", "null")],
+        &[host, ("sec-fetch-site", "cross-site")],
+        &[("origin", "https://evil.example")],
+    ] {
+        let status = status_with(&app, "POST", headers).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{headers:?}");
+    }
+    let (_, found) = call(&app, "POST", "/v2/process-instances/search", json!({})).await;
+    assert_eq!(found["items"], json!([]));
+
+    // Programs send no `Origin`; a page served from this address sends its own.
+    for headers in [
+        &[host][..],
+        &[],
+        &[host, ("origin", "http://LOCALHOST:8080")],
+        &[
+            host,
+            ("origin", "http://localhost:8080"),
+            ("sec-fetch-site", "same-origin"),
+        ],
+    ] {
+        let status = status_with(&app, "POST", headers).await;
+        assert_eq!(status, StatusCode::OK, "{headers:?}");
+    }
+    // Reading is left to the browser, which keeps the answer from the page. This path only
+    // takes POST.
+    let headers = [host, ("origin", "https://evil.example")];
+    let status = status_with(&app, "GET", &headers).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 }

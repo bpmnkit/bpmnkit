@@ -283,3 +283,51 @@ describe("FeelNumber", () => {
 		})
 	})
 })
+
+describe("exponents far apart", () => {
+	const far = n("1e999999999")
+	const near0 = n("1e-999999999")
+	const parts = (v: FeelNumber | null) => v && [v.coefficient, v.exponent]
+
+	it("adds without spelling out the zeros in between", () => {
+		expect(far.add(n(1)).eq(far)).toBe(true)
+		expect(n(1).sub(near0).eq(n(1))).toBe(true)
+		// The far smaller term still breaks a tie at the 35th digit.
+		const tie = n(`1${"0".repeat(33)}5`)
+		expect(tie.add(near0).toString()).toBe(`1${"0".repeat(32)}10`)
+		expect(tie.sub(near0).toString()).toBe(`1${"0".repeat(34)}`)
+	})
+
+	it("matches the exact alignment used below the threshold", () => {
+		for (const [a, b] of [
+			["1", "-3"],
+			["-99999999999999999999999999999999995", "1"],
+			["10000000000000000000000000000000005", "-1"],
+		] as const) {
+			const close = n(`${a}e12999`).add(n(b))
+			const apart = n(`${a}e13001`).add(n(b))
+			expect(parts(apart)).toEqual([close.coefficient, close.exponent + 2])
+		}
+	})
+
+	it("rounds, takes a modulo and tests for an integer", () => {
+		expect(near0.floor().toString()).toBe("0")
+		expect(near0.ceil().toString()).toBe("1")
+		expect(near0.isInteger()).toBe(false)
+		expect(far.floor().eq(far)).toBe(true)
+		expect(far.mod(n(7))?.toString()).toBe("6")
+		expect(far.neg().mod(n(7))?.toString()).toBe("1")
+		expect(n(5).mod(far)?.toString()).toBe("5")
+	})
+
+	it("keeps an exponent that Decimal128 cannot hold short in text", () => {
+		expect(n("1e13000").toString()).toBe(`1${"0".repeat(13_000)}`)
+		expect(n("-12e999999999").toString()).toBe("-12e999999999")
+		expect(n("5e-999999999").toString()).toBe("5e-999999999")
+	})
+
+	it("strips a long run of trailing zeros at once", () => {
+		const v = n(`12${"0".repeat(1_000_000)}`).stripTrailingZeros()
+		expect(parts(v)).toEqual([12n, 1_000_000])
+	})
+})

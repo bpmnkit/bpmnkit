@@ -23,6 +23,7 @@ import type {
 	FormTextComponent,
 	FormTextFieldComponent,
 } from "@bpmnkit/core"
+import { sanitizeHtml } from "../shared/sanitize-html.js"
 import { injectFormViewerStyles } from "./css.js"
 
 export interface FormViewerOptions {
@@ -418,8 +419,8 @@ function renderDocumentPreview(labelText: string | undefined, parent: HTMLElemen
 function renderHtml(content: string | undefined, parent: HTMLElement): void {
 	const el = document.createElement("div")
 	el.className = "fv-html"
-	// Safe: we trust the form definition content (designer-authored, not user input)
-	el.innerHTML = content ?? ""
+	// A form can come from an imported file or a remote engine, so it is not trusted.
+	el.appendChild(sanitizeHtml(content ?? ""))
 	parent.appendChild(el)
 }
 

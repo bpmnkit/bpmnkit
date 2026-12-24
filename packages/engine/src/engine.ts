@@ -6,8 +6,14 @@ import type {
 	FormDefinition,
 } from "@bpmnkit/core"
 import { checkAdHocFromAiCalls } from "./ad-hoc.js"
-import { ProcessInstance } from "./instance.js"
-import type { EventRefs, InstanceHost, ParentLink } from "./instance.js"
+import {
+	DEFAULT_MAX_CALL_DEPTH,
+	DEFAULT_MAX_ELEMENT_ACTIVATIONS,
+	DEFAULT_MAX_LOOP_INSTANCES,
+	DEFAULT_MAX_PROCESS_INSTANCES,
+	ProcessInstance,
+} from "./instance.js"
+import type { Budget, EventRefs, InstanceHost, ParentLink } from "./instance.js"
 import type { SecretResolver } from "./secrets.js"
 import type { JobHandler } from "./types.js"
 
@@ -29,6 +35,28 @@ export interface EngineOptions {
 	 * failing the instance, as Camunda 8 does. For runs with made-up variables, such as `dryRun`.
 	 */
 	lenientConditions?: boolean
+	/**
+	 * How deep call activities may nest before the calling instance fails, so that a process
+	 * that calls itself ends. Default 1 000.
+	 */
+	maxCallDepth?: number
+	/**
+	 * How many instances one multi-instance activity may run; more fail the instance.
+	 * Default 100 000.
+	 */
+	maxLoopInstances?: number
+	/**
+	 * How many process instances may follow from one started instance, itself included: those its
+	 * call activities run and those its signals start, at any depth. The instance that would start
+	 * one more fails. Default 10 000.
+	 */
+	maxProcessInstances?: number
+	/**
+	 * How many times one started instance, together with the instances that follow from it, may
+	 * enter an element; each multi-instance iteration counts. More fail the instance that enters
+	 * it. Default 500 000.
+	 */
+	maxElementActivations?: number
 }
 
 export class Engine {
@@ -46,20 +74,27 @@ export class Engine {
 	} satisfies EventRefs
 	/** Instances started by this engine that may still be running — signal broadcast targets. */
 	private readonly running = new Set<ProcessInstance>()
-	private readonly host: InstanceHost = {
-		processes: this.processes,
-		refs: this.refs,
-		lenientConditions: false,
-		broadcastSignal: (name, variables) => {
-			this.broadcastSignal(name, variables)
-		},
-		startChild: (process, variables, beforeComplete, parent) =>
-			this.launch(process, variables, { beforeComplete, parent }),
-	}
+	/** Size of `running` at which the next launch drops the finished instances. */
+	private sweepAt = 16
+	private readonly host: InstanceHost
+	private readonly maxProcessInstances: number
 
 	constructor(options?: EngineOptions) {
 		this.secretResolver = options?.secretResolver
-		this.host.lenientConditions = options?.lenientConditions === true
+		this.maxProcessInstances = options?.maxProcessInstances ?? DEFAULT_MAX_PROCESS_INSTANCES
+		this.host = {
+			processes: this.processes,
+			refs: this.refs,
+			lenientConditions: options?.lenientConditions === true,
+			maxCallDepth: options?.maxCallDepth ?? DEFAULT_MAX_CALL_DEPTH,
+			maxLoopInstances: options?.maxLoopInstances ?? DEFAULT_MAX_LOOP_INSTANCES,
+			maxElementActivations: options?.maxElementActivations ?? DEFAULT_MAX_ELEMENT_ACTIVATIONS,
+			broadcastSignal: (name, variables, budget) => {
+				this.broadcast(name, variables, budget)
+			},
+			startChild: (process, variables, beforeComplete, parent, budget) =>
+				this.launch(process, variables, { beforeComplete, parent, budget }),
+		}
 	}
 
 	/**
@@ -139,6 +174,15 @@ export class Engine {
 	 * Returns the instances the signal started.
 	 */
 	broadcastSignal(signalName: string, variables?: Record<string, unknown>): ProcessInstance[] {
+		return this.broadcast(signalName, variables, undefined)
+	}
+
+	/** `budget` is the one of the instance that throws the signal; without one, each started instance gets its own. */
+	private broadcast(
+		signalName: string,
+		variables: Record<string, unknown> | undefined,
+		budget: Budget | undefined,
+	): ProcessInstance[] {
 		for (const instance of [...this.running]) {
 			if (instance.state !== "active") {
 				this.running.delete(instance)
@@ -155,7 +199,7 @@ export class Engine {
 				if (def?.type !== "signal") continue
 				const ref = def.signalRef ?? el.id
 				if (ref !== signalName && this.refs.signals.get(ref) !== signalName) continue
-				started.push(this.launch(process, { ...variables }, { startEventId: el.id }))
+				started.push(this.launch(process, { ...variables }, { startEventId: el.id, budget }))
 			}
 		}
 		return started
@@ -184,12 +228,25 @@ export class Engine {
 			beforeComplete?: (elementId: string) => Promise<void>
 			parent?: ParentLink
 			startEventId?: string
+			budget?: Budget
 		},
 	): ProcessInstance {
+		const budget = options.budget ?? { processInstances: 0, elementActivations: 0 }
+		if (budget.processInstances >= this.maxProcessInstances) {
+			throw new Error(
+				`Process "${process.id}" would be process instance ${budget.processInstances + 1} that follows from one started instance, more than maxProcessInstances (${this.maxProcessInstances})`,
+			)
+		}
+		budget.processInstances++
 		// Finished instances are dropped here rather than through an onChange
 		// listener: any listener makes every instance build FEEL evaluation events.
-		for (const instance of this.running) {
-			if (instance.state !== "active") this.running.delete(instance)
+		// Only once the set has doubled, so that many running instances do not make
+		// each launch walk all of them.
+		if (this.running.size >= this.sweepAt) {
+			for (const instance of this.running) {
+				if (instance.state !== "active") this.running.delete(instance)
+			}
+			this.sweepAt = Math.max(16, this.running.size * 2)
 		}
 		const instance = new ProcessInstance(
 			process,
@@ -200,6 +257,7 @@ export class Engine {
 			this.secretResolver,
 			this.host,
 			options.parent,
+			budget,
 		)
 		if (options.beforeComplete !== undefined) {
 			instance.beforeComplete = options.beforeComplete

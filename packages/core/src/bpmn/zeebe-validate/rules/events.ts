@@ -274,7 +274,7 @@ function staticType(text: string): "NULL" | "BOOLEAN" | "NUMBER" | "STRING" {
 	if (text === "null") return "NULL"
 	if (text === "true" || text === "false") return "BOOLEAN"
 	// java.math.BigDecimal's grammar.
-	if (/^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$/.test(text)) return "NUMBER"
+	if (/^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/.test(text)) return "NUMBER"
 	return "STRING"
 }
 

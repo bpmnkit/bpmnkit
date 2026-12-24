@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { readFile, readdir, stat } from "node:fs/promises"
-import { createServer } from "node:http"
+import { type Server, createServer } from "node:http"
 import { basename, extname, join } from "node:path"
 import { renderDmnAscii, renderFormAscii } from "@bpmnkit/ascii"
 import { Bpmn, exportSvg } from "@bpmnkit/core"
@@ -252,6 +252,20 @@ function buildHtml(panels: Panel[], theme: "light" | "dark"): string {
 
 // ── Server ────────────────────────────────────────────────────────────────────
 
+/** Serves `html` to requests that name this machine: a web page can reach the port under its own name. */
+export function createViewServer(html: string): Server {
+	return createServer((req, res) => {
+		const host = (req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase()
+		if (host !== "localhost" && host !== "127.0.0.1") {
+			res.writeHead(403, { "Content-Type": "text/plain" })
+			res.end("bpmnkit view only answers requests addressed to a loopback host.")
+			return
+		}
+		res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
+		res.end(html)
+	})
+}
+
 async function serve(
 	panels: Panel[],
 	port: number,
@@ -259,11 +273,7 @@ async function serve(
 	noOpen: boolean,
 	ctx: Parameters<Command["run"]>[0],
 ): Promise<void> {
-	const html = buildHtml(panels, theme)
-	const server = createServer((_req, res) => {
-		res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
-		res.end(html)
-	})
+	const server = createViewServer(buildHtml(panels, theme))
 	await new Promise<void>((resolve, reject) => {
 		server.listen(port, "127.0.0.1", () => resolve())
 		server.on("error", reject)

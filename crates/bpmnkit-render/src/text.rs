@@ -32,18 +32,20 @@ pub fn wrap_text(text: &str, max_px: f64, char_w: f64) -> Vec<String> {
     }
     let mut lines = vec![];
     let mut line = String::new();
+    // Kept alongside `line`: counting it again for every word is quadratic in a wide label.
+    let mut line_len = 0;
     for word in split_ws(text) {
-        let candidate = if line.is_empty() {
-            word.to_owned()
+        let word_len = utf16_len(word);
+        if line.is_empty() {
+            line.push_str(word);
+            line_len = word_len;
+        } else if (line_len + 1 + word_len) as f64 * char_w <= max_px {
+            line.push(' ');
+            line.push_str(word);
+            line_len += 1 + word_len;
         } else {
-            format!("{line} {word}")
-        };
-        if utf16_len(&candidate) as f64 * char_w <= max_px {
-            line = candidate;
-        } else if !line.is_empty() {
             lines.push(std::mem::replace(&mut line, word.to_owned()));
-        } else {
-            line = word.to_owned();
+            line_len = word_len;
         }
     }
     if !line.is_empty() {

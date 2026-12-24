@@ -57,6 +57,14 @@ describe("renderForPaste", () => {
 		expect(lines[lines.length - 2]).not.toMatch(/^\s*$/)
 	})
 
+	it("uses a fence that backticks in a label cannot close", () => {
+		const xml = XML.replace('name="Ordered"', 'name="&#10;```&#10;x"')
+		expect(renderForPaste(xml, "plain").split("\n")).toContain("```")
+		const lines = renderForPaste(xml).split("\n")
+		expect(lines[0]).toBe("````text")
+		expect(lines.filter((line) => line === "````")).toHaveLength(1)
+	})
+
 	it("propagates a parse failure rather than rendering an empty box", () => {
 		expect(() => renderForPaste("<bpmn:definitions")).toThrow()
 	})

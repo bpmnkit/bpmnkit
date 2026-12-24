@@ -1,5 +1,75 @@
 # Progress
 
+## 2026-12-23 — reebe-wasm size budget 760 KB
+
+- The input limits take the gzipped module to 752.4 KB; `scripts/check-wasm-size.mjs` allows 760 KB (was 752).
+
+## 2026-12-23 — hardening: budgets, call depth, cross-site requests
+
+- engine: `EngineOptions.maxProcessInstances` (10,000) and `maxElementActivations` (500,000) bound what follows from one started instance through call activities and thrown signals; past them the instance fails. Chains of starts yield to the event loop, parallel multi-instance starts iterations in batches of 1,000.
+- reebe: call activities nest at most 1,000 deep, then a `CALLED_ELEMENT_ERROR` incident (resolving retries).
+- process-rt `serve`: a request that changes state is refused (403) when a browser sent it from another origin.
+- studio: a run in the browser simulates requests that use `{{secrets.…}}` instead of sending them (behaviour change).
+
+## 2026-12-23 — hardening: second pass
+
+- FEEL (TS and Rust): one evaluation does at most 10,000,000 steps (loops, filters, calls together), past it the result is null; TS also bounds value size, nesting (parser 256, evaluation 640) and string length as Rust does. Regex functions fall back to a linear-time matcher (`linear-regex.ts`) for costly patterns. A context with a `type` entry is a temporal value only with its parts.
+- engine: an exception while an element runs fails the instance instead of ending the host process.
+- core: ids stay inside their code span in generated Markdown; linear scans for attributes, nested compact streams, durations and JUEL nesting.
+- plugins: sanitised HTML keeps no `class` and no computed offsets. markdown CLI: output written through a link must stay inside and end in `.svg`, for `.bpmn` input too. vscode: pasted ASCII uses a fence the content cannot close.
+- proxy: `/http-request` keeps custom headers with the origin they were sent to across redirects and logs the origin only; request bodies stop at 16 MiB (413); file watchers stop with their trigger or profile; model-file links must lead to model files; run history is private (0600); `ask` with Copilot and Gemini prompts follow the chat lockdown. CLI `view` checks `Host`.
+- reebe: served definition XML cannot run scripts; OIDC tokens need the configured audience and honour `nbf` (behaviour change); unknown keys in `[auth]` stop the start (behaviour change); cancelling an instance ends the instances it called; Swagger UI pinned with integrity hashes; Compose files name the allowed host.
+- connector runtime (Rust): a redirect to another origin fails the job when the request carries credentials (behaviour change). proxy-rs: rquickjs 0.15.
+
+## 2026-12-23 — reebe: environment variable names in Compose files and README
+
+- Compose files, `.env.example` and the README set `REEBE_DATABASE_URL` and `REEBE_PORT`, the names the server reads.
+
+## 2026-12-23 — reebe: local by default
+
+- reebe-server listens on `127.0.0.1` instead of `0.0.0.0` and serves browser pages from first-party and loopback origins only (behaviour change). `--host`/`REEBE_HOST`, `--allowed-origins`/`REEBE_ALLOWED_ORIGINS` and `--allowed-hosts`/`REEBE_ALLOWED_HOSTS`, or the `[server]` keys, open it up; it warns when it listens beyond the machine without authentication. The Docker image and the Fly example set `REEBE_HOST=0.0.0.0`; the Compose files publish ports on `127.0.0.1`.
+
+## 2026-12-23 — hardening: Rust crates, reebe, proxy-rs, desktop
+
+- crates: XML nests at most 128 levels, FEEL 256 (1,000 chained operators, 64 MiB strings, `for`/`some`/`every` steps counted as in TS), DMN requirement chains 256; unterminated FEEL literals no longer panic; process text, layout, lint and distinct values take near-linear time; sub-processes with a repeated id are laid out.
+- crates: DI colours follow `isPlainColor`; ascii drops terminal control characters as TS does; generated Rust and Java keep document text in comments and strings; inlined calls bounded; connector runtime limits chunked responses, timeouts and what a redirect carries; build agent checks the token before the body.
+- reebe: gRPC asks for the same credentials as REST; a config file that does not parse stops the start (behaviour change); extreme durations, deep variables and long call chains no longer end the engine, and a panic in one record is contained; multi-instance bodies run at most 100,000 instances (incident above).
+- proxy-rs: Copilot sees only the diagram tools and none of the user's MCP servers, Gemini starts none; script runs have time and memory limits; CLIs end when the client leaves; private run directories.
+- desktop: content security policy; the AI server stops with the app. Patch releases in the proxy-rs, desktop and wasm lockfiles.
+- core: a `lane` or `msg` line written before its nodes finds them again; semantic layout finds unconnected components in linear time.
+
+## 2026-12-23 — limits for call depth, loop instances and generated flows
+
+- engine: `EngineOptions.maxCallDepth` (1,000) and `maxLoopInstances` (100,000); past them the instance fails. FEEL: loop values without a combination count towards *bindings* × 1,000,000; exponents past ±13,000 print short. Process text: at most 10,000 flows led past boundary events.
+
+## 2026-12-23 — core, FEEL and engine: long and unusual input
+
+- FEEL: own-entry lookup and writes for contexts and scopes (`getEntry`/`setEntry`), only real callables are functions; nested filters, the formatter, far-apart exponents, month loops, distinct values and long names no longer blow up.
+- core: process text (edges indexed in `flow-edges.ts`, line regexes replaced by scans), compact stream, XML/JSON patch (`xml/align.ts`), validation lookups indexed in `ZeebeContext`, semantic hash text built bottom-up, band ordering, repeated ids in auto-layout; DI colours in SVG limited to plain colours.
+- engine: ids and variable names escaped in patterns, linear secret and condition scans. profiles: own-key lookups, store errors without file content.
+
+## 2026-12-23 — core: faster condition-list and title matching
+
+- `optimize()` and `parseProcessText()` take linear time on long condition and title text. A condition list without commas between items is no longer reported as a literal condition.
+
+## 2026-12-23 — rendering and output hardening
+
+- plugins: form HTML components and template hints go through an allowlist (`src/shared/sanitize-html.ts`); documentation links only for http(s); FEEL results and input chips are set as text; element ids are escaped in selectors.
+- markdown: output paths written in a document must be relative `.svg` paths; `bpmnkit-md` keeps them inside the working directory, the file's directory or `--out-dir`. Linear scanning of fences and code blocks here and in viewer-lite.
+- canvas/editor accept only plain DI colours; ascii removes terminal control characters and stores only drawn cells; viewer-lite, docspack and astro-shared escape/path edge cases.
+- studio "Try it" simulates requests that use secrets; vscode notifications show external text as plain text; demo server answers this machine only; example 03 sends the SSN in a body; landing pins the asciinema player with SRI.
+
+## 2026-12-23 — hardening: proxy, CLI, drop, API client, workflows
+
+- `apps/proxy`: CLI worker passes placeholder values as environment variables and checks every command against `BPMNKIT_CLI_ALLOWED`; secrets resolve only in task headers and are redacted from logs and job errors; JS worker runs in `isolated-vm`; async sandbox runs are bounded after an `await`; MCP tools call only operations in the spec and write only plain file names; request errors answer 400/500; metadata and `configFolder` stay in the workspace root.
+- `apps/proxy`: built-in workers and the file-watch trigger serve only clusters with a loopback base URL; `BPMNKIT_WORKERS_REMOTE=true` allows others (behaviour change).
+- `apps/proxy`: `/secrets/*` serves only the environment variables named in `BPMNKIT_SECRETS` (behaviour change); Studio's Settings page says so.
+- `apps/proxy`: Copilot runs disable the MCP servers of the user's `mcp-config.json` by name, Gemini runs allow none; SECURITY.md states what Copilot keeps.
+- Workflows: actions pinned by SHA (bosun-owned files and `actions/download-artifact` in `release-cli.yml` excepted); `mcp-publisher` and `cargo-dist` install from pinned, checksum-checked modules. Dev tools: vite 8.4.5, shell-quote 1.12, cross-spawn 7.1.
+- `apps/drop`: pinned drops stay pinned; delete and expiry empty the live room; expiry works in chunks; AI limits and budget are atomic, with 3 uncached reviews per hour; restore takes the human check.
+- CLI, `@bpmnkit/api`, `@bpmnkit/connector-gen`, `casen-report`: credentials hidden in error output and logs; one token refresh per request; control characters replaced in terminal output; names from specs stay in their FEEL position and the base URL is added once; report values escaped. `yaml` ^2.8.3.
+- Workflows: the consumable check runs in its own read-only job before release; checksum-verified wasm-pack everywhere; explicit read-only permissions.
+
 ## 2026-12-23 — mainfix #386: stale Cargo.lock after version packages
 
 - #376 bumped the landkit crates to 0.10.0 in their `Cargo.toml` but left `Cargo.lock` at 0.9.1, so `cargo clippy --locked` (bosun `lint` gate) failed on main. `Cargo.lock` regenerated (`cargo update -w`, 4 workspace entries only). Closes #386.
@@ -332,7 +402,6 @@ Routes lazy-load (entry chunk 957 KB → 162 KB gzip; dead `manualChunks` rule d
 
 Autosave flushes on unmount/`pagehide`/hidden tab and `beforeunload` prompts while pending (`lib/model-io.ts`). Welcome "Start from scratch" creates `Untitled N` and opens it; New Model modal focuses the name, prefilled. Import parses first, toasts `file: msg` per bad file, rejects unknown extensions. `editor.load` is guarded (ErrorState + Download raw). Minimap mounted, `M` toggles.
 
-
 ## 2026-12-09 — Fly appliance: health check during warm-up, build context
 
 First live `deploy.sh` failed: the builder ran `--warm` (minutes on a cold volume) before binding,
@@ -664,7 +733,6 @@ Engine evaluates exactly inside FEEL (`amount * 1.1 <= 110` takes the conditiona
 ## 2026-11-25 — @bpmnkit/feel: Decimal128 numbers (#320)
 
 FEEL numbers are now `FeelNumber` (DMN Decimal128: 34 significant digits, HALF_EVEN, Java `BigDecimal` semantics as in Camunda's feel-scala) instead of float64. `0.1 + 0.2 = 0.3`, `amount * 1.1 <= 110` (amount 100) and `floor(0.29 * 100) = 29` now agree with Camunda 8.10.10; `1 / 3` has 34 digits and `9007199254740993 + 1` is exact. Literals, arithmetic, comparisons, integer `**`, ranges, aggregates (`sum`, `mean`, `median`, `mode`, `product`), `modulo` and the rounding functions are exact; `sqrt`, `exp`, `log`, `stddev`'s root and fractional `**` stay float64. `string()` keeps the scale (`110.0`, `decimal(1, 2)` is `1.00`). `evaluate` still takes plain JS numbers in `vars` (converted at the edge); `toJs`/`fromJs` convert results. Breaking: results and the number AST node hold `FeelNumber`, not `number`. Conformance: 9 FEEL cases re-recorded (arithmetic 8/15/23/26/27, fuzz 2/7/8/24). DMN TCK unchanged at 1,941 / 2,053; it now matches exactly apart from the float64 functions.
-
 
 ## 2026-11-25 — bpmnkit-feel: Decimal128 numbers (#320, Rust side)
 

@@ -19,6 +19,7 @@
 //! and the reader has nodes. TS lets an `expand` error escape `push`; so does `Err` here.
 
 mod assemble;
+mod flow_edges;
 mod reader;
 mod repair;
 mod swimlanes;
@@ -162,11 +163,15 @@ impl ProcessTextStream {
     pub fn push(&mut self, chunk: &str) -> Result<Option<BpmnDefinitions>, TextError> {
         self.pending.push_str(chunk);
         let mut changed = false;
-        while let Some(nl) = self.pending.find('\n') {
+        let mut read = 0;
+        while let Some(nl) = self.pending[read..].find('\n') {
             self.line_number += 1;
-            changed = self.reader.line(&self.pending[..nl], self.line_number) || changed;
-            self.pending.drain(..=nl);
+            let line = &self.pending[read..read + nl];
+            changed = self.reader.line(line, self.line_number) || changed;
+            read += nl + 1;
         }
+        // Once for all of them: each removal moves the rest of the chunk.
+        self.pending.drain(..read);
         if !changed || self.reader.nodes.is_empty() {
             return Ok(None);
         }

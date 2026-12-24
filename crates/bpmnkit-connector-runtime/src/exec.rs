@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bpmnkit_worker::{ActivatedJob, Complete, Handler, JobError};
-use reqwest::redirect::Policy;
+use reqwest::redirect::{Attempt, Policy};
 use serde_json::{json, Map, Value};
 
 use crate::expr::{self, ErrorOutcome};
@@ -38,7 +38,13 @@ impl Response {
     }
 }
 
-type ClientKey = (Option<Duration>, Option<Duration>, bool);
+/// Most HTTP clients kept. There is one per timeout and redirect setting, which come from job
+/// variables; each holds its own connection pool and TLS configuration.
+const MAX_CLIENTS: usize = 32;
+
+type ClientKey = (Option<Duration>, Option<Duration>, bool, bool);
+
+const MAX_REDIRECTS: usize = 10;
 
 /// The local REST connector: a [`Handler`] for `io.camunda:http-json:1` (and any type bound to it).
 #[derive(Clone, Debug)]
@@ -62,17 +68,36 @@ impl HttpJsonConnector {
         self
     }
 
-    fn client(&self, r: &HttpRequest) -> Result<reqwest::Client, String> {
-        let key = (r.connect_timeout, r.read_timeout, r.follow_redirects);
+    /// With `same_origin`, a redirect to another origin is an error instead of followed:
+    /// reqwest then drops `Authorization` and `Cookie`, but no other header and no body.
+    fn client(&self, r: &HttpRequest, same_origin: bool) -> Result<reqwest::Client, String> {
+        let key = (
+            r.connect_timeout,
+            r.read_timeout,
+            r.follow_redirects,
+            same_origin,
+        );
         let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = clients.get(&key) {
             return Ok(c.clone());
         }
-        let mut b = reqwest::Client::builder().redirect(if r.follow_redirects {
-            Policy::limited(10)
-        } else {
-            Policy::none()
-        });
+        // No `Referer` on redirects: it would carry the query, API key included, to another host.
+        let mut b = reqwest::Client::builder().referer(false).redirect(
+            match (r.follow_redirects, same_origin) {
+                (false, _) => Policy::none(),
+                (true, false) => Policy::limited(MAX_REDIRECTS),
+                (true, true) => Policy::custom(|attempt: Attempt<'_>| {
+                    let from = attempt.previous().last().map(reqwest::Url::origin);
+                    if from != Some(attempt.url().origin()) {
+                        attempt.error("another host would receive the credentials")
+                    } else if attempt.previous().len() > MAX_REDIRECTS {
+                        attempt.error("too many redirects")
+                    } else {
+                        attempt.follow()
+                    }
+                }),
+            },
+        );
         if let Some(d) = r.connect_timeout {
             b = b.connect_timeout(d);
         }
@@ -80,6 +105,9 @@ impl HttpJsonConnector {
             b = b.read_timeout(d);
         }
         let c = b.build().map_err(|e| format!("HTTP client: {e}"))?;
+        if clients.len() >= MAX_CLIENTS {
+            clients.clear();
+        }
         clients.insert(key, c.clone());
         Ok(c)
     }
@@ -101,7 +129,10 @@ impl HttpJsonConnector {
             unreachable!("resolve keeps the shape")
         };
         let request = HttpRequest::from_variables(&vars).map_err(JobError::fail)?;
-        let response = self.send(&request).await.map_err(JobError::fail)?;
+        let response = self
+            .send(&request, redactor)
+            .await
+            .map_err(JobError::fail)?;
         tracing::debug!(job = %job.job_key, status = response.status, "http-json response");
 
         let header = |k: &str| job.header(k).filter(|s| !s.trim().is_empty());
@@ -150,8 +181,8 @@ impl HttpJsonConnector {
         Ok(Complete::from(out))
     }
 
-    async fn send(&self, r: &HttpRequest) -> Result<Response, String> {
-        let client = self.client(r)?;
+    async fn send(&self, r: &HttpRequest, redactor: &mut Redactor) -> Result<Response, String> {
+        let client = self.client(r, carries_secret(r, redactor))?;
         let method = reqwest::Method::from_bytes(r.method.as_bytes()).map_err(|e| e.to_string())?;
         let mut query = r.query.clone();
         let mut b = client.request(method, &r.url);
@@ -170,7 +201,9 @@ impl HttpJsonConnector {
             Auth::Basic { username, password } => b = b.basic_auth(username, Some(password)),
             Auth::Bearer(t) => b = b.bearer_auth(t),
             Auth::OAuthClientCredentials { .. } => {
-                b = b.bearer_auth(self.oauth_token(&client, &r.auth).await?)
+                let token = self.oauth_token(&self.client(r, true)?, &r.auth).await?;
+                redactor.add(&token);
+                b = b.bearer_auth(token)
             }
         }
         for (k, v) in &r.headers {
@@ -203,11 +236,11 @@ impl HttpJsonConnector {
                 (v, _) => b.body(v.to_string()),
             };
         }
-        let resp = b
+        let mut resp = b
             .send()
             .await
             // Without the URL: it can carry a literal API key or userinfo the redactor never saw.
-            .map_err(|e| format!("HTTP request failed: {}", e.without_url()))?;
+            .map_err(|e| format!("HTTP request failed: {}", transport_error(e)))?;
         let status = resp.status().as_u16();
         let mut headers = Map::new();
         for (k, v) in resp.headers() {
@@ -230,16 +263,16 @@ impl HttpJsonConnector {
                 ));
             }
         }
-        let bytes = resp
-            .bytes()
+        // A chunked response declares no length, so the limit is checked while reading too.
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
             .await
-            .map_err(|e| format!("reading the response failed: {}", e.without_url()))?;
-        if let Some(max) = self.options.max_response_bytes {
-            if bytes.len() > max {
-                return Err(format!(
-                    "response of {} bytes exceeds max_response_bytes ({max})",
-                    bytes.len()
-                ));
+            .map_err(|e| format!("reading the response failed: {}", e.without_url()))?
+        {
+            bytes.extend_from_slice(&chunk);
+            if let Some(max) = self.options.max_response_bytes.filter(|m| bytes.len() > *m) {
+                return Err(format!("response exceeds max_response_bytes ({max})"));
             }
         }
         if bytes.len() > WARN_RESPONSE_BYTES {
@@ -287,7 +320,7 @@ impl HttpJsonConnector {
             .body(form_encode(&form))
             .send()
             .await
-            .map_err(|e| format!("OAuth token request failed: {}", e.without_url()))?;
+            .map_err(|e| format!("OAuth token request failed: {}", transport_error(e)))?;
         let status = resp.status().as_u16();
         let body = resp.bytes().await.map_err(|e| e.to_string())?;
         if status >= 400 {
@@ -336,6 +369,34 @@ fn outcome_to_result(o: ErrorOutcome) -> Result<Complete, JobError> {
         }),
         ErrorOutcome::Ignore(vars) => Ok(Complete::from(vars.unwrap_or_default())),
     }
+}
+
+/// Whether `r` holds a credential that a redirect to another origin would hand over: an API
+/// key header, or a secret in a header or the body.
+fn carries_secret(r: &HttpRequest, secrets: &Redactor) -> bool {
+    let key_header = matches!(
+        &r.auth,
+        Auth::ApiKey {
+            location: ApiKeyLocation::Headers,
+            ..
+        }
+    );
+    key_header
+        || r.headers.iter().any(|(k, v)| {
+            !k.eq_ignore_ascii_case("authorization")
+                && !k.eq_ignore_ascii_case("cookie")
+                && secrets.redact(v) != *v
+        })
+        || (r.body.as_ref()).is_some_and(|b| redact_value(b.clone(), secrets) != *b)
+}
+
+/// The text of `e`, with the reason why a redirect was not followed.
+fn transport_error(e: reqwest::Error) -> String {
+    let reason = std::error::Error::source(&e)
+        .filter(|_| e.is_redirect())
+        .map(|s| format!(": {s}"))
+        .unwrap_or_default();
+    format!("{}{reason}", e.without_url())
 }
 
 fn redact_error(e: JobError, r: &Redactor) -> JobError {
@@ -487,6 +548,20 @@ mod tests {
         assert!(!Value::Object(variables.unwrap())
             .to_string()
             .contains("tok3n"));
+    }
+
+    #[test]
+    fn cached_clients_are_bounded() {
+        let c = HttpJsonConnector::new(Secrets::from_lookup("", |_| None));
+        for i in 1..=MAX_CLIENTS + 5 {
+            let vars = json!({"url": "http://127.0.0.1/", "readTimeoutInSeconds": i});
+            let Value::Object(vars) = vars else {
+                unreachable!()
+            };
+            c.client(&HttpRequest::from_variables(&vars).unwrap(), false)
+                .unwrap();
+        }
+        assert!(c.clients.lock().unwrap().len() <= MAX_CLIENTS);
     }
 
     // Regression: reqwest's error text includes the full URL, which can hold a literal

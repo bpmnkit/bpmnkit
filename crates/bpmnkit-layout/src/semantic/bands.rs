@@ -176,7 +176,7 @@ fn ranked_edges<'a>(graph: &SemanticGraph<'a>) -> Vec<RankedEdge<'a>> {
 /// `inversions`: two edges cross when their rank spans overlap and their
 /// endpoints swap order vertically on the way across. Counting those inversions
 /// estimates the crossings a band assignment will produce, without routing anything.
-fn inversions(ranked: &[RankedEdge], bands: &IndexMap<&str, i64>) -> i64 {
+fn inversions(ranked: &[&RankedEdge], bands: &IndexMap<&str, i64>) -> i64 {
     struct E {
         x1: i64,
         y1: i64,
@@ -231,50 +231,60 @@ fn reduce_crossings<'a>(graph: &SemanticGraph<'a>, bands: &mut IndexMap<&'a str,
     }
 
     let ranked = ranked_edges(graph);
-    let mut best = inversions(&ranked, bands);
+    // What each level holds, by position in `levels`: its nodes, and the edges ending there.
+    let level_of: IndexMap<i64, usize> = levels.iter().enumerate().map(|(i, b)| (*b, i)).collect();
+    let mut nodes: Vec<Vec<&'a str>> = vec![Vec::new(); levels.len()];
+    for (&id, band) in bands.iter() {
+        if let Some(&level) = level_of.get(band) {
+            nodes[level].push(id);
+        }
+    }
+    let mut edges: Vec<Vec<usize>> = vec![Vec::new(); levels.len()];
+    for (index, edge) in ranked.iter().enumerate() {
+        for end in [edge.host, edge.target] {
+            if let Some(&level) = bands.get(end).and_then(|band| level_of.get(band)) {
+                edges[level].push(index);
+            }
+        }
+    }
+
     for _sweep in 0..levels.len() {
         let mut improved = false;
-        let mut i = 0;
-        while i + 1 < levels.len() {
-            let lower = levels[i];
-            let upper = levels[i + 1];
-            i += 1;
+        for i in 0..levels.len() - 1 {
+            let (lower, upper) = (levels[i], levels[i + 1]);
             // Only bands on the same side of the spine may trade places.
             if lower.signum() != upper.signum() {
                 continue;
             }
 
-            let mut moved: IndexMap<&'a str, i64> = IndexMap::default();
-            for (&id, band) in bands.iter() {
-                if *band == lower {
-                    moved.insert(id, upper);
-                } else if *band == upper {
-                    moved.insert(id, lower);
-                }
-            }
-            if moved.is_empty() {
+            // No band lies between the two, so trading them only reorders the ends of edges
+            // that touch both: the other pairs, most of a large scope, need no counting.
+            let touched: IndexSet<usize> = edges[i].iter().chain(&edges[i + 1]).copied().collect();
+            let touched: Vec<&RankedEdge> = touched.iter().map(|&e| &ranked[e]).collect();
+            let before = inversions(&touched, bands);
+            if before == 0 {
                 continue;
             }
-
-            let mut previous: IndexMap<&'a str, i64> = IndexMap::default();
-            for (&id, band) in &moved {
-                previous.insert(id, bands.get(id).copied().unwrap_or(0));
-                bands.insert(id, *band);
-            }
-
-            let candidate = inversions(&ranked, bands);
-            if candidate < best {
-                best = candidate;
+            set_band(bands, &nodes[i], upper);
+            set_band(bands, &nodes[i + 1], lower);
+            if inversions(&touched, bands) < before {
+                nodes.swap(i, i + 1);
+                edges.swap(i, i + 1);
                 improved = true;
             } else {
-                for (id, band) in previous {
-                    bands.insert(id, band);
-                }
+                set_band(bands, &nodes[i], lower);
+                set_band(bands, &nodes[i + 1], upper);
             }
         }
         if !improved {
             break;
         }
+    }
+}
+
+fn set_band<'a>(bands: &mut IndexMap<&'a str, i64>, ids: &[&'a str], band: i64) {
+    for &id in ids {
+        bands.insert(id, band);
     }
 }
 

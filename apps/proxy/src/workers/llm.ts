@@ -28,10 +28,12 @@ interface Adapter {
  *   resultVariable (optional) — variable to store response; default "response"
  */
 export async function handle(job: WorkerJob): Promise<Record<string, unknown>> {
-	const rawPrompt = (job.variables.prompt as string | undefined) ?? job.customHeaders.prompt
+	const promptVariable = job.variables.prompt as string | undefined
+	const rawPrompt = promptVariable ?? job.customHeaders.prompt
 	if (!rawPrompt) throw new Error('llm worker requires a "prompt" variable or task header')
 
-	const prompt = interpolate(rawPrompt, job.variables)
+	// Process data may name other variables, but only the model's headers may name secrets.
+	const prompt = interpolate(rawPrompt, job.variables, { secrets: promptVariable == null })
 	// The adapters send the prompt fenced as data and tell the model to act only
 	// within the task the system prompt sets, so there always is one.
 	const system = job.customHeaders.system

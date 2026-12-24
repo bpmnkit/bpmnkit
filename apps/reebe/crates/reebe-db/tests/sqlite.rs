@@ -260,3 +260,29 @@ async fn unit_of_work_contract(backend: &dyn reebe_db::StateBackend) {
         "a committed unit refuses further writes"
     );
 }
+
+#[tokio::test]
+async fn calling_process_instances_are_counted_up_to_a_limit() {
+    let backend = reebe_db::SqlxBackend::new(pool().await);
+    for key in 1..=5 {
+        let instance = reebe_db::state::process_instances::ProcessInstance {
+            key,
+            partition_id: 1,
+            process_definition_key: 1,
+            bpmn_process_id: "p".to_string(),
+            version: 1,
+            state: "ACTIVE".to_string(),
+            start_date: Utc::now(),
+            end_date: None,
+            parent_process_instance_key: (key > 1).then_some(key - 1),
+            parent_element_instance_key: None,
+            root_process_instance_key: key,
+            tenant_id: "<default>".to_string(),
+        };
+        backend.insert_process_instance(&instance).await.unwrap();
+    }
+    for (key, limit, expected) in [(1, 10, 0), (2, 10, 1), (5, 10, 4), (5, 3, 3), (9, 10, 0)] {
+        let count = backend.count_calling_process_instances(key, limit).await;
+        assert_eq!(count.unwrap(), expected, "{key} {limit}");
+    }
+}

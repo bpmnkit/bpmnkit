@@ -122,6 +122,10 @@ function listKeys(left: JsonValue[], right: JsonValue[]): [string[], string[]] |
 const isXmlElement = (v: JsonValue): boolean =>
 	isRecord(v) && typeof v.name === "string" && (isRecord(v.attributes) || Array.isArray(v.children))
 
+// Keys are attribute names from the document, so `constructor` must not read a prototype member.
+const own = (record: Record<string, JsonValue>, key: string): JsonValue | undefined =>
+	Object.hasOwn(record, key) ? record[key] : undefined
+
 function jsonChanges(
 	before: JsonValue | undefined,
 	after: JsonValue | undefined,
@@ -136,14 +140,14 @@ function jsonChanges(
 		const xml = isXmlElement(before) || isXmlElement(after)
 		const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort(compare)
 		for (const key of keys) {
-			const l = before[key]
-			const r = after[key]
+			const l = own(before, key)
+			const r = own(after, key)
 			if (xml && key === "attributes") {
 				// An attribute reads as `@name`, the way XPath writes it.
 				const lo = (l ?? {}) as Record<string, JsonValue>
 				const ro = (r ?? {}) as Record<string, JsonValue>
 				for (const n of [...new Set([...Object.keys(lo), ...Object.keys(ro)])].sort(compare)) {
-					jsonChanges(lo[n], ro[n], join(path, `@${n}`), out)
+					jsonChanges(own(lo, n), own(ro, n), join(path, `@${n}`), out)
 				}
 			} else {
 				// `children` is the XML tree's own nesting, not a name worth a path segment.

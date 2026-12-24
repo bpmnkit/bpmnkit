@@ -279,6 +279,18 @@ describe("POST /drop/api/generate", () => {
 		expect(ai.calls).toHaveLength(0)
 	})
 
+	it("reserves the daily budget before the call, so parallel requests cannot overrun it", async () => {
+		const ai = fakeAi(ANSWER)
+		const env = makeEnv(ai)
+		await env.DB.prepare("INSERT INTO ai_budget (day, spent) VALUES (?, 7999)").bind(DAY).run()
+		const all = await Promise.all(
+			Array.from({ length: 10 }, (_, i) => handleGenerate(post(`${DESCRIPTION} #${i}`), env, NOW)),
+		)
+		expect(all.map((r) => r.status).sort()).toEqual([200, ...Array(9).fill(503)])
+		await Promise.all(all.map((r) => r.text()))
+		expect(ai.calls).toHaveLength(1)
+	})
+
 	it("reports an answer with no process in it, charges it, and does not cache it", async () => {
 		const ai = fakeAi(["I'm sorry, I can only help with processes."])
 		const env = makeEnv(ai)
@@ -337,6 +349,10 @@ describe("POST /drop/api/generate", () => {
 		const over = await handleGenerate(from("198.51.100.7", `${DESCRIPTION} more`), env, NOW)
 		expect(over.status).toBe(429)
 		expect(ai.calls).toHaveLength(MAX_GENERATIONS_PER_HOUR)
+		// The refused request gives back what it reserved.
+		const spent = await getBudgetSpent(env.DB, DAY)
+		await handleGenerate(from("198.51.100.7", `${DESCRIPTION} more`), env, NOW)
+		expect(await getBudgetSpent(env.DB, DAY)).toBe(spent)
 		// A cached answer is still served, another caller is not affected, and the next hour resets.
 		expect((await handleGenerate(from("198.51.100.7", `${DESCRIPTION} #0`), env, NOW)).status).toBe(
 			200,

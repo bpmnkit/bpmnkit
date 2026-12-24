@@ -80,29 +80,42 @@ function objType(v: object): string | undefined {
 	return typeof t === "string" ? t : undefined
 }
 
+// A context may well hold an entry called `type`; without the parts of a temporal value it is
+// still a context, and the functions for dates and times must not get it.
+function areNumbers(...parts: unknown[]): boolean {
+	return parts.every((part) => typeof part === "number")
+}
+
 export function isFeelDate(v: FeelValue): v is FeelDate {
 	if (typeof v !== "object" || v === null || Array.isArray(v)) return false
-	return objType(v) === "date"
+	const d = v as FeelDate
+	return objType(v) === "date" && areNumbers(d.year, d.month, d.day)
 }
 
 export function isFeelTime(v: FeelValue): v is FeelTime {
 	if (typeof v !== "object" || v === null || Array.isArray(v)) return false
-	return objType(v) === "time"
+	const t = v as FeelTime
+	return (
+		objType(v) === "time" &&
+		areNumbers(t.hour, t.minute, t.second, t.offsetSeconds ?? 0) &&
+		typeof (t.timezone ?? "") === "string"
+	)
 }
 
 export function isFeelDateTime(v: FeelValue): v is FeelDateTime {
 	if (typeof v !== "object" || v === null || Array.isArray(v)) return false
-	return objType(v) === "date-time"
+	const dt = v as FeelDateTime
+	return objType(v) === "date-time" && isFeelDate(dt.date) && isFeelTime(dt.time)
 }
 
 export function isFeelDayTimeDuration(v: FeelValue): v is FeelDayTimeDuration {
 	if (typeof v !== "object" || v === null || Array.isArray(v)) return false
-	return objType(v) === "days-time-duration"
+	return objType(v) === "days-time-duration" && areNumbers((v as FeelDayTimeDuration).seconds)
 }
 
 export function isFeelYearsMonthsDuration(v: FeelValue): v is FeelYearsMonthsDuration {
 	if (typeof v !== "object" || v === null || Array.isArray(v)) return false
-	return objType(v) === "years-months-duration"
+	return objType(v) === "years-months-duration" && areNumbers((v as FeelYearsMonthsDuration).months)
 }
 
 export function isFeelRange(v: FeelValue): v is FeelRange {
@@ -112,7 +125,30 @@ export function isFeelRange(v: FeelValue): v is FeelRange {
 
 export function isFeelFunction(v: FeelValue): v is FeelFunction {
 	if (typeof v !== "object" || v === null || Array.isArray(v)) return false
-	return objType(v) === "function"
+	// A context may well hold an entry called `type`; only a real callable is a function.
+	return objType(v) === "function" && isCallable(v)
+}
+
+/** Whether a value carries something that can actually be called. */
+export function isCallable(v: FeelValue): v is FeelFunction {
+	return typeof v === "object" && v !== null && typeof (v as { call?: unknown }).call === "function"
+}
+
+/**
+ * Reads an entry of a context or scope. What every JS object inherits (`constructor`,
+ * `__proto__`, `toString`) is not an entry, and neither is a raw JS function: FEEL functions
+ * are `FeelFunction` objects.
+ */
+export function getEntry(ctx: Record<string, FeelValue>, key: string): FeelValue | undefined {
+	if (key in Object.prototype && !Object.hasOwn(ctx, key)) return undefined
+	const value = ctx[key]
+	return typeof value === "function" ? undefined : value
+}
+
+/** Writes an entry; assigning to "__proto__" would replace the object's prototype instead. */
+export function setEntry(ctx: Record<string, FeelValue>, key: string, value: FeelValue): void {
+	if (key === "__proto__") defineEntry(ctx, key, value)
+	else ctx[key] = value
 }
 
 export function isFeelDuration(v: FeelValue): v is FeelDayTimeDuration | FeelYearsMonthsDuration {
@@ -125,16 +161,7 @@ export function isFeelList(v: FeelValue): v is FeelValue[] {
 
 export function isFeelContext(v: FeelValue): v is FeelContext {
 	if (typeof v !== "object" || v === null || Array.isArray(v) || isFeelNumber(v)) return false
-	const t = objType(v)
-	return (
-		t !== "date" &&
-		t !== "time" &&
-		t !== "date-time" &&
-		t !== "days-time-duration" &&
-		t !== "years-months-duration" &&
-		t !== "range" &&
-		t !== "function"
-	)
+	return objType(v) === undefined || !(isTemporal(v) || isFeelRange(v) || isFeelFunction(v))
 }
 
 /** Gets a named property from a FeelValue for path expressions. Returns null if not found. */
@@ -193,8 +220,7 @@ export function getProperty(v: FeelValue, key: string): FeelValue {
 		return null
 	}
 	// FeelContext
-	const val = (v as FeelContext)[key]
-	return val !== undefined ? val : null
+	return getEntry(v as FeelContext, key) ?? null
 }
 
 /** A time offset is a duration, not a number of hours. */
@@ -209,7 +235,8 @@ function weekdayOf(d: FeelDate): number {
 	let days = 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400)
 	const monthLengths = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 	const leap = (d.year % 4 === 0 && d.year % 100 !== 0) || d.year % 400 === 0
-	for (let m = 1; m < d.month; m++) days += (m === 2 && leap ? 29 : monthLengths[m]) ?? 30
+	for (let m = 1; m < d.month && m <= 12; m++)
+		days += (m === 2 && leap ? 29 : monthLengths[m]) ?? 30
 	days += d.day
 	// 0001-01-01 was a Monday in the proleptic Gregorian calendar.
 	return ((days - 1) % 7) + 1
@@ -220,13 +247,16 @@ export function num(n: number): FeelNumber | null {
 	return Number.isFinite(n) ? FeelNumber.from(n) : null
 }
 
-const TEMPORAL_TAGS = new Set([
-	"date",
-	"time",
-	"date-time",
-	"days-time-duration",
-	"years-months-duration",
-])
+/** True for the values that name a point in time or a length of it. */
+export function isTemporal(v: FeelValue): boolean {
+	return (
+		isFeelDate(v) ||
+		isFeelTime(v) ||
+		isFeelDateTime(v) ||
+		isFeelDayTimeDuration(v) ||
+		isFeelYearsMonthsDuration(v)
+	)
+}
 
 function isPlainObject(v: object): boolean {
 	const proto = Object.getPrototypeOf(v)
@@ -266,7 +296,7 @@ export function fromJs(v: unknown): FeelValue {
 		return out ?? (o as FeelValue[])
 	}
 	const tag = (o as { type?: unknown }).type
-	if (typeof tag === "string" && TEMPORAL_TAGS.has(tag)) return o as FeelValue
+	if (isTemporal(o as FeelValue)) return o as FeelValue
 	if (tag === "function" && typeof (o as { call?: unknown }).call === "function") {
 		return o as FeelFunction
 	}

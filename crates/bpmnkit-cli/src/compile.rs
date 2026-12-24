@@ -293,6 +293,21 @@ fn watch(a: &CompileArgs) -> i32 {
     }
 }
 
+/// `./<process id>`. The id comes from the document, so it must be one plain directory name: one
+/// with separators or `..` would write the crate over files elsewhere.
+fn default_out(id: &str) -> Result<PathBuf, String> {
+    let mut parts = Path::new(id).components();
+    let plain = matches!(parts.next(), Some(std::path::Component::Normal(n)) if n == id)
+        && parts.next().is_none()
+        && !id.contains('\\');
+    if !plain {
+        return Err(format!(
+            "process id {id:?} is not a directory name; pass --out <dir>"
+        ));
+    }
+    Ok(PathBuf::from(format!("./{id}")))
+}
+
 fn compile(a: &CompileArgs) -> Result<Generated, String> {
     let xml = read(&a.bpmn)?;
     let defs = bpmnkit_bpmn::parse_bpmn(&xml).map_err(|e| format!("{}: {e}", a.bpmn.display()))?;
@@ -346,10 +361,10 @@ fn compile(a: &CompileArgs) -> Result<Generated, String> {
             return Ok(Generated::Rejected);
         }
     };
-    let out = a
-        .out
-        .clone()
-        .unwrap_or_else(|| PathBuf::from(format!("./{}", id.unwrap_or_else(|| "app".to_owned()))));
+    let out = match &a.out {
+        Some(out) => out.clone(),
+        None => default_out(&id.unwrap_or_else(|| "app".to_owned()))?,
+    };
     if a.check {
         let drift = check(&out, &files);
         for d in &drift {

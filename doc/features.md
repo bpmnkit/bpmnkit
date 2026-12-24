@@ -2205,7 +2205,7 @@ proxy's built-in worker daemon picks up jobs automatically.
 
 | Job type | Purpose |
 |---|---|
-| `io.bpmnkit:cli:1` | Run any shell command; `{{var}}` interpolation; outputs stdout/stderr/exitCode |
+| `io.bpmnkit:cli:1` | Run any shell command; `{{var}}` values are passed as environment variables, never as shell text; outputs stdout/stderr/exitCode |
 | `io.bpmnkit:llm:1` | Call Claude/Copilot/Gemini with a prompt; auto-detects available adapter |
 | `io.bpmnkit:fs:read:1` | Read a file into a process variable |
 | `io.bpmnkit:fs:write:1` | Write a process variable to a file |
@@ -2216,13 +2216,14 @@ proxy's built-in worker daemon picks up jobs automatically.
 - `GET /worker-templates` — serves element template JSON for all built-in workers
 - `GET /status` — now includes `workers` object with active state, job types, poll count
 - Set `BPMNKIT_WORKERS=false` to disable the daemon
+- The workers and the file-watch trigger serve the active profile's cluster only when it is on this machine (a loopback base URL). Set `BPMNKIT_WORKERS_REMOTE=true` to serve a cluster on another machine: everyone who can deploy there can then run commands and read files on yours
 
 ## Connector Secrets (2026-04-02) — `packages/engine`, `apps/proxy`, `apps/studio`
 
 Use `{{secrets.NAME}}` in REST connector fields (URL, auth token, headers) to keep credentials out of BPMN diagrams — matching Camunda's native secrets syntax.
 
 - **`SecretResolver` interface** (`@bpmnkit/engine`) — pluggable resolution strategy; `EnvSecretResolver` for standalone/Node.js
-- **Proxy endpoint** (`POST /secrets/:name`) — proxy encrypts env var values with a client-supplied AES-256-GCM key before sending; the key is ephemeral (generated fresh on each Studio boot) and never stored
+- **Proxy endpoint** (`POST /secrets/:name`) — proxy encrypts env var values with a client-supplied AES-256-GCM key before sending; the key is ephemeral (generated fresh on each Studio boot) and never stored. Only names listed in `BPMNKIT_SECRETS` (comma-separated) are served
 - **Session key store** (`useSecretsStore`) — generates key on boot, caches resolved secrets for the session, exposes `proxySecretResolver` for use in job workers
 - **WASM adapter** — resolves secrets in URL, headers, and auth token before making HTTP calls
 - **TS engine** — resolves secrets in IO mapping inputs and task headers at job execution time

@@ -13,6 +13,7 @@ import {
 	useProfile,
 } from "@bpmnkit/profiles"
 import { redactFlagsForAudit } from "./args.js"
+import { printable } from "./color.js"
 import { type AskResult, runAskQuery } from "./commands/ask.js"
 import { type NpmSearchObject, pluginGroup, searchNpmRegistry } from "./commands/plugin.js"
 import { profileGroup } from "./commands/profile.js"
@@ -55,8 +56,18 @@ function padEnd(s: string, n: number): string {
 	const v = vlen(s)
 	return v < n ? s + " ".repeat(n - v) : s
 }
-function fit(s: string, n: number): string {
+function fitStyled(s: string, n: number): string {
 	return s.length > n ? `${s.slice(0, n - 1)}…` : s
+}
+/** Fits a plain value; use `fitStyled` for a line that already has colours. */
+export function fit(s: string, n: number): string {
+	return fitStyled(printable(s), n)
+}
+/** A whole frame: the colour codes stay, every other control character is replaced. */
+export function printableFrame(s: string): string {
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: needed to find colour codes
+	const parts = s.split(/(\x1b\[[0-9;]*m)/)
+	return parts.map((part, i) => (i % 2 === 1 ? part : printable(part))).join("")
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -248,7 +259,7 @@ function makeCapturingWriter(): { writer: OutputWriter; get: () => CapturedOutpu
 		print(data) {
 			if (captured.type === "messages") {
 				const str = typeof data === "string" ? data : JSON.stringify(data, null, 2)
-				for (const line of str.split("\n")) {
+				for (const line of str.split(/\r?\n/)) {
 					captured.lines.push(line)
 				}
 			}
@@ -490,10 +501,10 @@ function getCellStr(item: Record<string, unknown>, col: ColumnDef): string {
 	for (const part of col.key.split(".")) {
 		val = (val as Record<string, unknown>)?.[part]
 	}
-	if (col.transform) return col.transform(val)
+	if (col.transform) return printable(col.transform(val))
 	if (val === null || val === undefined) return "—"
-	if (typeof val === "object") return JSON.stringify(val)
-	return String(val)
+	if (typeof val === "object") return printable(JSON.stringify(val))
+	return printable(String(val))
 }
 
 function calcColWidths(
@@ -578,7 +589,7 @@ function renderHeader(crumbs: string[], cols: number, profile?: string): string 
 
 function renderText(value: string, cursorPos: number, width: number, isEditing: boolean): string {
 	if (!isEditing) return value ? fit(value, width) : dim("─")
-	const v = value
+	const v = printable(value)
 	const c = cursorPos
 	const start = c >= width ? c - width + 1 : 0
 	const segment = v.slice(start, start + width + 1)
@@ -856,7 +867,7 @@ function renderRawView(screen: Extract<Screen, { kind: "results" }>, cols: numbe
 		const parsed = JSON.parse(raw.body)
 		bodyLines = JSON.stringify(parsed, null, 2).split("\n")
 	} catch {
-		bodyLines = raw.body.split("\n")
+		bodyLines = raw.body.split(/\r?\n/)
 	}
 	for (const l of bodyLines) {
 		lines.push(`  ${fit(l, cols - 4)}`)
@@ -868,16 +879,16 @@ function renderRawView(screen: Extract<Screen, { kind: "results" }>, cols: numbe
 
 const CURL_TOKEN_VAR = "CAMUNDA_TOKEN"
 
-function buildCurlCmd(raw: RawResponseEvent): { cmd: string; token: string | null } {
+export function buildCurlCmd(raw: RawResponseEvent): { cmd: string; token: string | null } {
 	const parts: string[] = [`curl -X ${raw.method}`]
 	let token: string | null = null
 	for (const [k, v] of Object.entries(raw.requestHeaders)) {
 		let val = v
 		if (k.toLowerCase() === "authorization") {
-			const m = /^Bearer (.+)$/.exec(v)
+			const m = /^(Bearer|Basic) (.+)$/.exec(v)
 			if (m) {
-				token = m[1] ?? null
-				val = `Bearer $${CURL_TOKEN_VAR}`
+				token = m[2] ?? null
+				val = `${m[1]} $${CURL_TOKEN_VAR}`
 			}
 		}
 		parts.push(`  -H '${k}: ${val}'`)
@@ -1038,9 +1049,9 @@ function renderResults(state: TuiState, screen: Extract<Screen, { kind: "results
 			const [k, v] = entry
 			const isCursor = i === screen.cursor
 			const isArr = v instanceof ArrayValue
-			const valueStr = v === null || v === undefined ? dim("—") : String(v)
+			const valueStr = v === null || v === undefined ? dim("—") : printable(String(v))
 			const hint = isArr && isCursor ? `  ${dim("[space] expand")}` : ""
-			const line = `  ${padEnd(cyan(k), kw + 2)}  ${valueStr}${hint}`
+			const line = `  ${padEnd(cyan(printable(k)), kw + 2)}  ${valueStr}${hint}`
 			lines.push(isCursor ? inv(line.padEnd(cols - 1)) : line)
 		}
 		const spaceHint = entries.some(([, v]) => v instanceof ArrayValue)
@@ -1063,7 +1074,7 @@ function renderResults(state: TuiState, screen: Extract<Screen, { kind: "results
 			const hOff = screen.altView ? 0 : screen.cursor
 			const visible = displayLines.slice(screen.scroll, screen.scroll + viewH)
 			for (const line of visible) {
-				lines.push(`  ${fit(line.slice(hOff), cols - 4)}`)
+				lines.push(`  ${fitStyled(line.slice(hOff), cols - 4)}`)
 			}
 			if (displayLines.length > viewH || hOff > 0) {
 				const hi = Math.min(screen.scroll + viewH, displayLines.length)
@@ -1093,9 +1104,9 @@ function renderDetail(state: TuiState, screen: Extract<Screen, { kind: "detail" 
 		const [k, v] = entry
 		const isCursor = screen.scroll + vi === screen.cursor
 		const isArr = v instanceof ArrayValue
-		const valueStr = v === null || v === undefined ? dim("—") : String(v)
+		const valueStr = v === null || v === undefined ? dim("—") : printable(String(v))
 		const hint = isArr && isCursor ? `  ${dim("[space] expand")}` : ""
-		const line = `  ${padEnd(cyan(k), kw + 2)}  ${valueStr}${hint}`
+		const line = `  ${padEnd(cyan(printable(k)), kw + 2)}  ${valueStr}${hint}`
 		lines.push(isCursor ? inv(line.padEnd(cols - 1)) : line)
 	}
 	lines.push("")
@@ -1358,7 +1369,7 @@ function renderWorker(state: TuiState, screen: Extract<Screen, { kind: "worker" 
 			return `  ${ts}  ${msg}`
 		})
 		const visible = logLines.slice(screen.scroll, screen.scroll + viewH)
-		for (const l of visible) lines.push(fit(l, cols - 2))
+		for (const l of visible) lines.push(fitStyled(l, cols - 2))
 		if (screen.log.length > viewH) {
 			const hi = Math.min(screen.scroll + viewH, screen.log.length)
 			lines.push(`  ${dim(`${screen.scroll + 1}–${hi} of ${screen.log.length}`)}`)
@@ -1931,7 +1942,7 @@ function render(state: TuiState): void {
 			lines = renderPlugins(state, screen)
 			break
 	}
-	process.stdout.write(`${CLEAR}${lines.join("\n")}\n`)
+	process.stdout.write(`${CLEAR}${printableFrame(lines.join("\n"))}\n`)
 }
 
 // ─── Key handlers ─────────────────────────────────────────────────────────────

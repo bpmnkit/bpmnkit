@@ -406,8 +406,11 @@ const outputMappings: ZeebeCheck = (ctx) => {
 
 /** `SecretReference.REFERENCE_PATTERN` (Java's `\p{Alnum}` is ASCII). */
 const SECRET_REFERENCE = /camunda\.secrets\.[A-Za-z0-9_-]+/g
-/** One whole double-quoted FEEL string literal, escapes included. */
-const STRING_LITERAL = /"[^"\\]*(?:\\.[^"\\]*)*"/g
+/**
+ * One double-quoted FEEL string literal, escapes included; group 1 is its closing quote. The
+ * quote is optional so that an unclosed one is consumed once, not rescanned from each `\"` in it.
+ */
+const STRING_LITERAL = /"[^"\\]*(?:\\.[^"\\]*)*("?)/g
 
 /** Zeebe parses the source; an invalid expression is reported by the expression rules instead. */
 function parses(source: string): boolean {
@@ -417,7 +420,10 @@ function parses(source: string): boolean {
 /** `SecretReferenceLiteralValidator`: the references written as literal text, in order, once each. */
 function literalSecretReferences(source: string): string[] {
 	const text = isExpression(source)
-		? (source.slice(1).match(STRING_LITERAL) ?? []).join("\n")
+		? Array.from(source.slice(1).matchAll(STRING_LITERAL))
+				.filter((m) => m[1] === '"')
+				.map((m) => m[0])
+				.join("\n")
 		: source
 	const out: string[] = []
 	for (const m of text.match(SECRET_REFERENCE) ?? []) if (!out.includes(m)) out.push(m)

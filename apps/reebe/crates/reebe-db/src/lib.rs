@@ -3,6 +3,7 @@ pub mod backend;
 pub mod compat;
 #[cfg(any(feature = "postgres", feature = "sqlite"))]
 pub mod conn;
+pub mod deadline;
 pub mod error;
 #[cfg(any(feature = "postgres", feature = "sqlite"))]
 pub mod pool;
@@ -18,6 +19,7 @@ pub mod memory_backend;
 pub use backend::{StateBackend, TxControl, UnitOfWork};
 #[cfg(any(feature = "postgres", feature = "sqlite"))]
 pub use compat::DbRow;
+pub use deadline::deadline_after;
 pub use error::DbError;
 #[cfg(feature = "memory")]
 pub use memory_backend::InMemoryBackend;

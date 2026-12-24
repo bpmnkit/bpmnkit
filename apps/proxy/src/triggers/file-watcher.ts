@@ -12,11 +12,14 @@ import { existsSync, readFileSync, readdirSync, statSync, watch } from "node:fs"
 import type { FSWatcher } from "node:fs"
 import { homedir } from "node:os"
 import { basename, join, relative } from "node:path"
-import { clusterApiUrl, getActiveProfile, getAuthHeader } from "@bpmnkit/profiles"
+import { clusterApiUrl, getAuthHeader } from "@bpmnkit/profiles"
+import { getServedCluster } from "../worker-cluster.js"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface WatchDef {
+	/** The cluster the trigger is deployed to, the only one that gets its files */
+	baseUrl: string
 	processId: string
 	watchPath: string
 	/** Glob suffix to filter filenames (e.g. "*.md") — only basename is checked */
@@ -48,11 +51,14 @@ function matchesGlob(filename: string, glob: string): boolean {
 
 // ── Start a process instance ──────────────────────────────────────────────────
 
-async function fireProcess(processId: string, variables: Record<string, unknown>): Promise<void> {
-	const profile = getActiveProfile()
-	if (!profile?.config.baseUrl) return
-	const baseUrl = profile.config.baseUrl.replace(/\/$/, "")
-	if (!baseUrl.startsWith("http")) return
+async function fireProcess(
+	{ processId, baseUrl: deployedTo }: WatchDef,
+	variables: Record<string, unknown>,
+): Promise<void> {
+	const cluster = getServedCluster()
+	// The active profile can change between two scans.
+	if (cluster?.baseUrl !== deployedTo) return
+	const { profile, baseUrl } = cluster
 
 	let authHeader = ""
 	try {
@@ -138,7 +144,7 @@ function startWatcher(def: WatchDef): void {
 			// ignore read errors
 		}
 
-		void fireProcess(def.processId, {
+		void fireProcess(def, {
 			filePath,
 			fileName: file,
 			fileContent: content,
@@ -168,7 +174,8 @@ export async function fetchDeployedProcesses(
 		headers: { authorization: authHeader, "content-type": "application/json" },
 		body: JSON.stringify({ page: { limit: 100 } }),
 	})
-	if (!res.ok) return []
+	// Not an empty list: that would stop every watcher while the cluster is only unwell.
+	if (!res.ok) throw new Error(`Process definition search failed: ${res.status}`)
 	const data = (await res.json()) as {
 		items?: { processDefinitionId?: string; processDefinitionKey?: string; version?: number }[]
 	}
@@ -207,7 +214,7 @@ export async function fetchProcessXml(
  * Looks for service tasks with job type `io.bpmnkit:trigger:file-watch:1`
  * and task headers `watchPath`, `glob?`, `events?`.
  */
-function extractWatchDefs(processId: string, xml: string): WatchDef[] {
+function extractWatchDefs(baseUrl: string, processId: string, xml: string): WatchDef[] {
 	const defs: WatchDef[] = []
 
 	const taskRe =
@@ -225,7 +232,7 @@ function extractWatchDefs(processId: string, xml: string): WatchDef[] {
 		const eventsRaw = /zeebe:header key="events"\s+value="(add|change|all)"/.exec(block)?.[1]
 		const events = (eventsRaw ?? "all") as "add" | "change" | "all"
 
-		defs.push({ processId, watchPath, glob, events })
+		defs.push({ baseUrl, processId, watchPath, glob, events })
 	}
 
 	return defs
@@ -233,11 +240,14 @@ function extractWatchDefs(processId: string, xml: string): WatchDef[] {
 
 // ── Scan and (re)apply watchers ───────────────────────────────────────────────
 
-async function scanAndApply(): Promise<void> {
-	const profile = getActiveProfile()
-	if (!profile?.config.baseUrl) return
-	const baseUrl = profile.config.baseUrl.replace(/\/$/, "")
-	if (!baseUrl.startsWith("http")) return
+/** One scan of the active cluster. Exported for tests. */
+export async function scanAndApply(): Promise<void> {
+	const cluster = getServedCluster()
+	if (!cluster) {
+		stopAll()
+		return
+	}
+	const { profile, baseUrl } = cluster
 
 	let authHeader = ""
 	try {
@@ -259,13 +269,12 @@ async function scanAndApply(): Promise<void> {
 			() => null,
 		)
 		if (xml) {
-			newDefs.push(...extractWatchDefs(proc.processDefinitionId, xml))
+			newDefs.push(...extractWatchDefs(baseUrl, proc.processDefinitionId, xml))
 		}
 	}
 
-	if (newDefs.length === 0) return
-
-	// Restart all watchers with the fresh set
+	// Restart all watchers with the fresh set. Also when it is empty: a watcher left over would
+	// keep sending files, by now perhaps to another cluster.
 	stopAll()
 	for (const def of newDefs) {
 		startWatcher(def)

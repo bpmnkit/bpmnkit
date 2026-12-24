@@ -328,13 +328,20 @@ pub fn escape_xml_for_script(xml: &str) -> Result<String, ViewerError> {
     let mut out = String::with_capacity(xml.len());
     let mut last = 0;
     let mut i = 0;
+    // Once a terminator is missing it stays missing: looking again from every later opener
+    // would make the scan quadratic.
+    let (mut cdata_ends, mut comment_ends) = (true, true);
     while let Some(rel) = xml[i..].find("<!") {
         let at = i + rel;
         let rest = &xml[at..];
-        let literal = if let Some(inner) = rest.strip_prefix(CDATA) {
-            inner.find("]]>").map(|e| (true, CDATA.len() + e + 3))
-        } else if let Some(inner) = rest.strip_prefix(COMMENT) {
-            inner.find("-->").map(|e| (false, COMMENT.len() + e + 3))
+        let literal = if let Some(inner) = rest.strip_prefix(CDATA).filter(|_| cdata_ends) {
+            let end = inner.find("]]>");
+            cdata_ends = end.is_some();
+            end.map(|e| (true, CDATA.len() + e + 3))
+        } else if let Some(inner) = rest.strip_prefix(COMMENT).filter(|_| comment_ends) {
+            let end = inner.find("-->");
+            comment_ends = end.is_some();
+            end.map(|e| (false, COMMENT.len() + e + 3))
         } else {
             None
         };

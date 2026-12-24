@@ -43,6 +43,17 @@ function inside(inner: BpmnBounds, outer: BpmnBounds): boolean {
 	)
 }
 
+describe("lines before the nodes they name", () => {
+	it("resolves a lane member to the first node of that id", () => {
+		const { process: read, problems } = process(`# T
+lane sales[Sales]: start, review
+start[start S] > review[user Review] > done[end E]
+lane ops[Ops]: done`)
+		expect(problems).toEqual([])
+		expect(read?.lanes?.map((lane) => lane.members)).toEqual([["start", "review"], ["done"]])
+	})
+})
+
 describe("process text: lanes", () => {
 	it("reads lane lines into the process's lanes", () => {
 		const { process: p, problems, fixes } = process(LANED)

@@ -19,7 +19,7 @@ pub async fn get_variable(
     let pool = state.replica_pool.as_ref().unwrap_or(&state.pool);
     let repo = VariableRepository::new(pool);
     let variables = repo
-        .search(None, None, None, None, 1, Some(key_i64 - 1))
+        .search(None, None, None, None, 1, Some(key_i64.saturating_sub(1)))
         .await
         .map_err(|e| ApiError::InternalError(e.to_string()))?;
 

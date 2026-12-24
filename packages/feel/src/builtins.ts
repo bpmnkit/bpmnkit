@@ -1,6 +1,7 @@
 import { FeelNumber, type RoundingMode, isFeelNumber } from "./decimal.js"
 import { evaluate } from "./evaluator.js"
 import { PARAM_SIGNATURES, VARIADIC } from "./generated/builtin-signatures.js"
+import { BoundedRegExp } from "./linear-regex.js"
 import { parseExpression } from "./parser.js"
 import type {
 	FeelContext,
@@ -14,6 +15,8 @@ import type {
 	FeelYearsMonthsDuration,
 } from "./types.js"
 import {
+	getEntry,
+	isCallable,
 	isFeelContext,
 	isFeelDate,
 	isFeelDateTime,
@@ -24,6 +27,7 @@ import {
 	isFeelTime,
 	isFeelYearsMonthsDuration,
 	num,
+	setEntry,
 } from "./types.js"
 
 // -------------------------------------------------------------------------
@@ -45,7 +49,7 @@ function dateToEpochDays(d: FeelDate): number {
 	// Days since 1970-01-01 (Gregorian proleptic)
 	const y = d.year - 1
 	let days = 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400)
-	for (let m = 1; m < d.month; m++) {
+	for (let m = 1; m < d.month && m <= 12; m++) {
 		days += daysInMonth(d.year, m)
 	}
 	days += d.day
@@ -246,7 +250,7 @@ function dayOfWeek(d: FeelDate): number {
 
 function dayOfYear(d: FeelDate): number {
 	let n = d.day
-	for (let m = 1; m < d.month; m++) n += daysInMonth(d.year, m)
+	for (let m = 1; m < d.month && m <= 12; m++) n += daysInMonth(d.year, m)
 	return n
 }
 
@@ -580,7 +584,7 @@ reg("ends with", (str, match) => {
 // Patterns in FEEL come from static expression text, so the same few regexes
 // are compiled over and over inside loops and decision tables; keep them.
 const REGEX_CACHE_LIMIT = 256
-const regexCache = new Map<string, RegExp | null>()
+const regexCache = new Map<string, BoundedRegExp | null>()
 
 /** Compiled regex for `pattern`/`flags`, or null when the pattern is invalid. */
 /**
@@ -589,7 +593,7 @@ const regexCache = new Map<string, RegExp | null>()
  * (treat the pattern as a literal) have no JavaScript equivalent and are
  * applied to the pattern instead. Any other flag makes the call fail.
  */
-function toJsRegExp(pattern: string, flags: string): RegExp | null {
+function toJsRegExp(pattern: string, flags: string): BoundedRegExp | null {
 	let jsFlags = ""
 	for (const flag of flags) {
 		if (flag === "i" || flag === "s" || flag === "m" || flag === "g") {
@@ -606,7 +610,7 @@ function toJsRegExp(pattern: string, flags: string): RegExp | null {
 	}
 	try {
 		const normalised = normaliseCountedRepetitions(escapeLeadingClassBracket(source))
-		return normalised === null ? null : new RegExp(normalised, jsFlags)
+		return normalised === null ? null : new BoundedRegExp(normalised, jsFlags)
 	} catch {
 		return null
 	}
@@ -646,7 +650,7 @@ function escapeLeadingClassBracket(pattern: string): string {
 	return out
 }
 
-const COUNTED_REPETITION = /^\{\s*(\d+)\s*(?:(,)\s*(\d*)\s*)?\}/
+const COUNTED_REPETITION = /^\{\s*(\d+)\s*(?:(,)\s*(?:(\d+)\s*)?)?\}/
 const MAX_REPETITION_COUNT = 2 ** 32 - 1
 
 /**
@@ -709,7 +713,7 @@ function stripPatternWhitespace(pattern: string): string {
 	return out
 }
 
-function cachedRegExp(pattern: string, flags: string): RegExp | null {
+function cachedRegExp(pattern: string, flags: string): BoundedRegExp | null {
 	const key = `${flags}/${pattern}`
 	const hit = regexCache.get(key)
 	if (hit !== undefined) return hit
@@ -725,9 +729,7 @@ reg("matches", (str, pattern, flags) => {
 	if (s === null || p === null) return null
 	const f = flags !== undefined && flags !== null ? (toStr(flags) ?? "") : ""
 	const re = cachedRegExp(p, f)
-	if (re === null) return null
-	re.lastIndex = 0
-	return re.test(s)
+	return re === null ? null : re.test(s)
 })
 
 reg("replace", (str, pattern, replacement, flags) => {
@@ -736,11 +738,10 @@ reg("replace", (str, pattern, replacement, flags) => {
 	const r = toStr(replacement)
 	if (s === null || p === null || r === null) return null
 	const f = flags !== undefined && flags !== null ? (toStr(flags) ?? "g") : "g"
-	const re = cachedRegExp(p, f.includes("g") ? f : `${f}g`)
+	const re = cachedRegExp(p, f)
 	if (re === null) return null
-	re.lastIndex = 0
 	// $0 is XPath's whole match, which JavaScript spells $&.
-	return s.replace(re, r.replace(/\$&/g, "$$$$&").replace(/\$0/g, "$$&"))
+	return re.replace(s, r.replace(/\$&/g, "$$$$&").replace(/\$0/g, "$$&"))
 })
 
 reg("split", (str, delimiter) => {
@@ -748,7 +749,7 @@ reg("split", (str, delimiter) => {
 	const d = toStr(delimiter)
 	if (s === null || d === null) return null
 	const re = cachedRegExp(d, "")
-	return re === null ? s.split(d) : s.split(re)
+	return re === null ? s.split(d) : re.split(s)
 })
 
 reg("string join", (value, delimiter, prefix, suffix) => {
@@ -789,13 +790,11 @@ reg("extract", (str, pattern) => {
 	const s = toStr(str)
 	const p = toStr(pattern)
 	if (s === null || p === null) return null
-	const re = cachedRegExp(p, "g")
-	if (re === null) return null
+	const matches = cachedRegExp(p, "")?.matchAll(s)
+	if (!matches) return null
 	// Without the "u" flag an empty match also lands between the halves of a
 	// surrogate pair; FEEL (and Java) step over whole characters.
-	return [...s.matchAll(re)]
-		.filter((m) => m[0] !== "" || !splitsSurrogatePair(s, m.index))
-		.map((m) => m[0])
+	return matches.filter((m) => m.text !== "" || !splitsSurrogatePair(s, m.index)).map((m) => m.text)
 })
 
 function splitsSurrogatePair(s: string, index: number): boolean {
@@ -1088,7 +1087,8 @@ reg("mode", (...args) => {
 		else counts.set(key, { value: n, count: 1 })
 	}
 	if (counts.size === 0) return []
-	const maxCount = Math.max(...[...counts.values()].map((e) => e.count))
+	let maxCount = 0
+	for (const e of counts.values()) maxCount = Math.max(maxCount, e.count)
 	// The most frequent values, in ascending order.
 	return [...counts.values()]
 		.filter((e) => e.count === maxCount)
@@ -1146,7 +1146,8 @@ reg("concatenate", (...args) => {
 	const flat = flattenToList(args)
 	const result: FeelValue[] = []
 	for (const v of flat) {
-		if (isFeelList(v)) result.push(...v)
+		// Item by item: spreading a long list into push() overflows the stack.
+		if (isFeelList(v)) for (const item of v) result.push(item)
 		else result.push(v)
 	}
 	return result
@@ -1251,13 +1252,16 @@ reg("index of", (list, match) => {
 function distinct(items: FeelValue[]): FeelValue[] {
 	const out: FeelValue[] = []
 	const keyed = new Set<unknown>()
+	const buckets = new Map<string, FeelValue[]>()
 	for (const item of items) {
 		const key = scalarKey(item)
 		if (key !== undefined) {
 			if (keyed.has(key)) continue
 			keyed.add(key)
-		} else if (out.some((o) => sameItem(o, item))) {
-			continue
+		} else {
+			const bucket = bucketOf(buckets, item)
+			if (bucket.some((o) => sameItem(o, item))) continue
+			bucket.push(item)
 		}
 		out.push(item)
 	}
@@ -1274,6 +1278,67 @@ function scalarKey(v: FeelValue): unknown {
 	return undefined
 }
 
+/** How many values `structureKey` looks at, so that a large item costs no more than a small one. */
+const STRUCTURE_KEY_NODES = 64
+
+/**
+ * A key that equal (`sameItem`) structured values share. Different values may share it as well,
+ * so it only narrows down which items to compare; without it n items take n² comparisons.
+ */
+function structureKey(v: FeelValue): string {
+	if (isFeelDate(v)) return `date ${dateToEpochDays(v)}`
+	if (isFeelDayTimeDuration(v)) return `seconds ${v.seconds}`
+	if (isFeelYearsMonthsDuration(v)) return `months ${v.months}`
+	if (isFeelTime(v)) return `time ${secondsKey(v, 0)}`
+	if (isFeelDateTime(v) && isFeelDate(v.date)) {
+		const day = dateToEpochDays(v.date)
+		return `date-time ${secondsKey(v.time, day, day * 86400)}`
+	}
+	let budget = STRUCTURE_KEY_NODES
+	const visit = (x: FeelValue): string => {
+		if (--budget < 0) return ""
+		if (isFeelNumber(x)) return numberKey(x)
+		if (typeof x === "string") return JSON.stringify(x)
+		if (isFeelList(x)) {
+			let key = `[${x.length}`
+			for (let i = 0; i < x.length && budget > 0; i++) key += `,${visit(x[i] ?? null)}`
+			return `${key}]`
+		}
+		if (x !== null && isFeelContext(x)) {
+			// Entry order does not count for equality, so the keys go in one fixed order.
+			const names = Object.keys(x).sort()
+			let key = `{${names.length}`
+			for (let i = 0; i < names.length && budget > 0; i++) {
+				const name = names[i] as string
+				key += `,${JSON.stringify(name)}:${visit(x[name] ?? null)}`
+			}
+			return `${key}}`
+		}
+		return typeof x === "boolean" ? String(x) : valueType(x)
+	}
+	return visit(v)
+}
+
+/** The instant a time names, in seconds from `base`; empty for a time that has none. */
+function secondsKey(t: FeelTime, epochDays: number, base = 0): string {
+	if (!isFeelTime(t)) return ""
+	const whole = base + timeToWholeSeconds(t, epochDays)
+	return Number.isFinite(whole) && Number.isFinite(t.second)
+		? String(exactSeconds(whole, t.second))
+		: ""
+}
+
+/** The bucket of `buckets` that holds every value equal to `item`. */
+function bucketOf<T>(buckets: Map<string, T[]>, item: FeelValue): T[] {
+	const key = structureKey(item)
+	let bucket = buckets.get(key)
+	if (!bucket) {
+		bucket = []
+		buckets.set(key, bucket)
+	}
+	return bucket
+}
+
 reg("union", (...args) => distinct(args.flatMap((v) => (isFeelList(v) ? v : [v]))))
 
 reg("distinct values", (list) => (isFeelList(list) ? distinct(list) : null))
@@ -1284,17 +1349,20 @@ reg("duplicate values", (list) => {
 	if (!isFeelList(list)) return null
 	// Each value that occurs more than once, in the order it first occurs.
 	// Numbers, strings and booleans are counted by key; structured values
-	// (dates, lists, contexts) are compared against the groups seen so far.
+	// (dates, lists, contexts) are compared against the groups that could match.
 	type Group = { item: FeelValue; count: number }
 	const groups: Group[] = []
 	const byKey = new Map<unknown, Group>()
+	const buckets = new Map<string, Group[]>()
 	for (const item of list) {
 		const key = scalarKey(item)
-		let group = key !== undefined ? byKey.get(key) : groups.find((g) => sameItem(g.item, item))
+		const bucket = key === undefined ? bucketOf(buckets, item) : undefined
+		let group = bucket ? bucket.find((g) => sameItem(g.item, item)) : byKey.get(key)
 		if (!group) {
 			group = { item, count: 0 }
 			groups.push(group)
-			if (key !== undefined) byKey.set(key, group)
+			if (bucket) bucket.push(group)
+			else byKey.set(key, group)
 		}
 		group.count++
 	}
@@ -1329,10 +1397,9 @@ reg("flatten", (list) => {
 reg("sort", (list, fn) => {
 	if (!isFeelList(list)) return null
 	const sorted = [...list]
-	if (fn !== undefined && fn !== null && typeof fn === "object" && "call" in fn) {
-		const f = fn as FeelFunction
+	if (fn !== undefined && isCallable(fn)) {
 		sorted.sort((a, b) => {
-			const r = f.call([a, b])
+			const r = fn.call([a, b])
 			return r === true ? -1 : r === false ? 1 : 0
 		})
 	} else {
@@ -1389,7 +1456,7 @@ reg("get value", (ctx, key) => {
 	for (const step of path) {
 		const name = toStr(step)
 		if (name === null || !isFeelContext(current)) return null
-		const next: FeelValue | undefined = current[name]
+		const next: FeelValue | undefined = getEntry(current, name)
 		if (next === undefined) return null
 		current = next
 	}
@@ -1415,15 +1482,15 @@ function putPath(ctx: FeelContext, path: FeelValue[], value: FeelValue): FeelVal
 	if (name === null) return null
 	const result: FeelContext = { ...ctx }
 	if (path.length === 1) {
-		result[name] = value
+		setEntry(result, name, value)
 		return result
 	}
-	const nested: FeelValue | undefined = result[name]
+	const nested: FeelValue | undefined = getEntry(result, name)
 	// A step onto something that is not a context has nowhere to go.
 	if (nested !== undefined && !isFeelContext(nested)) return null
 	const inner = putPath(nested ?? {}, path.slice(1), value)
 	if (inner === null) return null
-	result[name] = inner
+	setEntry(result, name, inner)
 	return result
 }
 
@@ -1436,7 +1503,7 @@ reg("context merge", (...args) => {
 	const result: FeelContext = {}
 	for (const v of contexts) {
 		if (!isFeelContext(v)) return null
-		for (const [k, cv] of Object.entries(v)) result[k] = cv
+		for (const [k, cv] of Object.entries(v)) setEntry(result, k, cv)
 	}
 	return result
 })
@@ -1449,8 +1516,8 @@ reg("context", (entries) => {
 		const k = item.key
 		if (typeof k !== "string") return null
 		// An entry naming a key already set is a conflict, not an overwrite.
-		if (k in result) return null
-		result[k] = item.value !== undefined ? item.value : null
+		if (Object.hasOwn(result, k)) return null
+		setEntry(result, k, item.value !== undefined ? item.value : null)
 	}
 	return result
 })
@@ -1644,22 +1711,26 @@ reg("from json", (text) => {
 				? FeelNumber.from(context.source)
 				: value,
 		)
+		return fromJson(parsed, 0)
 	} catch {
 		return null
 	}
-	return fromJson(parsed)
 })
 
-function fromJson(v: unknown): FeelValue {
+/** Deepest JSON read, as in the Rust `bpmnkit-feel`. */
+const MAX_JSON_DEPTH = 512
+
+function fromJson(v: unknown, depth: number): FeelValue {
 	if (v === null || typeof v === "boolean" || typeof v === "string") return v
 	if (typeof v === "number") return num(v)
 	if (isFeelNumber(v)) return v
-	if (Array.isArray(v)) return v.map(fromJson)
+	if (depth >= MAX_JSON_DEPTH) throw new RangeError("JSON is nested too deeply")
+	if (Array.isArray(v)) return v.map((item) => fromJson(item, depth + 1))
 	const context: FeelContext = {}
 	for (const [key, value] of Object.entries(v as Record<string, unknown>)) {
 		// defineProperty, so that a "__proto__" key is an entry rather than a prototype.
 		Object.defineProperty(context, key, {
-			value: fromJson(value),
+			value: fromJson(value, depth + 1),
 			enumerable: true,
 			writable: true,
 			configurable: true,
@@ -1973,8 +2044,7 @@ function valueType(v: FeelValue): string {
 	if (isFeelNumber(v)) return "number"
 	if (Array.isArray(v)) return "list"
 	if (typeof v !== "object") return typeof v
-	const tagged = (v as { type?: unknown }).type
-	return typeof tagged === "string" ? tagged : "context"
+	return isFeelContext(v) ? "context" : (v as { type: string }).type
 }
 
 /** Whether two list items are equal: the same instant, number or string, or equal structures. */

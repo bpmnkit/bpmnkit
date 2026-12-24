@@ -4,18 +4,65 @@
 //! implicit splits. Runs only for the final result, after defaults and before joins.
 //!
 //! TS deletes nodes inside loops over `[...nodes.values()]` snapshots (or the live map,
-//! deleting only the current entry): these loops walk a snapshot of ids and re-check
-//! presence. Edge indices are used before any removal that would shift them.
+//! deleting only the current entry): these loops walk a snapshot of ids and remove the
+//! nodes together afterwards, which is once instead of once for each.
 
 use bpmnkit_bpmn::slug::unique_id;
 use bpmnkit_bpmn::BpmnElementType;
 use indexmap::IndexSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::assemble::{node_is, problem, question, Ask, Assembly};
 use super::tokens::{handles, is_conditional, is_event, is_gateway, list_of, name_from_id, Edge};
 use super::{ProcessTextQuestion, QuestionOption};
 
 type T = BpmnElementType;
+
+/// What is reached from the start events so far, boundaries with their host.
+struct Paths {
+    attached: HashMap<String, Vec<String>>,
+    reached: HashSet<String>,
+    /// Reached nodes a path stops at short of an end event, as `(line, node index)`.
+    open: BTreeSet<(u32, usize)>,
+}
+
+impl Paths {
+    fn new(a: &Assembly) -> Self {
+        let mut attached: HashMap<String, Vec<String>> = HashMap::new();
+        for node in a.nodes.values() {
+            if let Some(host) = &node.element.attached_to {
+                attached
+                    .entry(host.clone())
+                    .or_default()
+                    .push(node.element.id.clone());
+            }
+        }
+        Self {
+            attached,
+            reached: HashSet::new(),
+            open: BTreeSet::new(),
+        }
+    }
+
+    fn reach_from(&mut self, a: &Assembly, mut ids: Vec<String>) {
+        while let Some(id) = ids.pop() {
+            if self.reached.contains(&id) {
+                continue;
+            }
+            let out = a.out_of(&id);
+            if out.is_empty() {
+                if let Some((index, _, node)) = a.nodes.get_full(&id) {
+                    if !is(&node.element.type_, T::EndEvent) {
+                        self.open.insert((node.line, index));
+                    }
+                }
+            }
+            ids.extend(out.iter().map(|&e| a.edges[e].to.clone()));
+            ids.extend(self.attached.get(&id).into_iter().flatten().cloned());
+            self.reached.insert(id);
+        }
+    }
+}
 
 fn is(ty: &str, t: T) -> bool {
     ty == t.as_str()
@@ -40,6 +87,7 @@ impl Assembly {
     /// handling stay (the first, when none is), the rest move to the task, and a bare end
     /// the task led to goes.
     fn boundary_work_to_host(&mut self) {
+        let mut bare_ends: HashSet<String> = HashSet::new();
         for id in self.node_ids() {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
@@ -71,21 +119,21 @@ impl Assembly {
             if rest.is_empty() {
                 continue;
             }
-            // The flows removed here end at bare ends, never at what `rest` leads to, so
-            // the `into` counts below are the same whether they are removed now or later.
             let mut gone: Vec<usize> = vec![];
             for e in self.out_of(&attached_to) {
-                let Some(end) = self.nodes.get(&self.edges[e].to).map(|n| &n.element) else {
+                let to = &self.edges[e].to;
+                let Some(end) = self.nodes.get(to).filter(|_| !bare_ends.contains(to)) else {
                     continue;
                 };
+                let end = &end.element;
                 if !is(&end.type_, T::EndEvent) || end.event_type.is_some() {
                     continue;
                 }
                 let end_id = end.id.clone();
-                if self.in_to(&end_id).len() > 1 {
+                if self.edges.in_count(&end_id) > 1 {
                     continue;
                 }
-                self.nodes.shift_remove(&end_id);
+                bare_ends.insert(end_id.clone());
                 gone.push(e);
                 self.fixes.push(format!(
                     "removed end event \"{end_id}\" after \"{attached_to}\", whose work followed its boundary"
@@ -96,7 +144,7 @@ impl Assembly {
                 .map(|&e| format!("{id} > {}", self.edges[e].to))
                 .collect();
             for &e in &rest {
-                self.edges[e].from.clone_from(&attached_to);
+                self.edges.set_source(e, &attached_to);
             }
             self.remove_edges(&gone);
             self.fixes.push(format!(
@@ -104,6 +152,7 @@ impl Assembly {
                 moved.join(", ")
             ));
         }
+        self.remove_nodes(&bare_ends);
     }
 
     /// One blank start: the later ones go, and what they led to is placed as any path
@@ -116,14 +165,16 @@ impl Assembly {
             .map(|n| (n.element.id.clone(), n.line))
             .collect();
         blank.sort_by_key(|(_, line)| *line);
+        let mut gone: HashSet<String> = HashSet::new();
         for (id, line) in blank.into_iter().skip(1) {
-            self.nodes.shift_remove(&id);
-            self.edges.retain(|e| e.from != id);
+            self.remove_edges(&self.out_of(&id));
+            gone.insert(id.clone());
             self.problems.push(problem(
                 line,
                 format!("\"{id}\" is a second blank start event; left out"),
             ));
         }
+        self.remove_nodes(&gone);
     }
 
     /// A start where none was written, and a start left unconnected leads to the first
@@ -137,7 +188,7 @@ impl Assembly {
                 !is(ty, T::StartEvent)
                     && !is(ty, T::BoundaryEvent)
                     && !is(ty, T::EndEvent)
-                    && self.in_to(&n.element.id).is_empty()
+                    && self.edges.in_count(&n.element.id) == 0
             })
             .map(|n| n.element.id.clone());
         let starts: Vec<(String, u32)> = self
@@ -150,15 +201,12 @@ impl Assembly {
             let start = unique_id("start", &mut self.taken);
             self.add(&start, T::StartEvent, 0, Some("Process started".to_owned()));
             if let Some(first) = &first {
-                self.edges.insert(
-                    0,
-                    Edge {
-                        from: start.clone(),
-                        to: first.clone(),
-                        line: 0,
-                        ..Edge::default()
-                    },
-                );
+                self.edges.add_first(Edge {
+                    from: start.clone(),
+                    to: first.clone(),
+                    line: 0,
+                    ..Edge::default()
+                });
             }
             let before = first
                 .as_ref()
@@ -169,7 +217,7 @@ impl Assembly {
         } else {
             let idle = starts
                 .iter()
-                .find(|(id, _)| self.out_of(id).is_empty())
+                .find(|(id, _)| self.edges.out_count(id) == 0)
                 .cloned();
             if let (Some((idle, line)), Some(first)) = (idle, first) {
                 self.push_edge(&idle, &first, line, None);
@@ -179,36 +227,17 @@ impl Assembly {
         }
     }
 
-    /// TS's `reach`: every node on a path from a start event, boundaries with their host.
-    fn reach(&self) -> IndexSet<String> {
-        let mut reached = IndexSet::new();
-        let mut queue: std::collections::VecDeque<String> = self
+    /// A task or gateway nothing leads to continues the latest path written before it
+    /// that stops short; what is still unreached is left out.
+    fn connect_loose(&mut self) {
+        let mut paths = Paths::new(self);
+        let starts = self
             .nodes
             .values()
             .filter(|n| is(&n.element.type_, T::StartEvent))
             .map(|n| n.element.id.clone())
             .collect();
-        while let Some(id) = queue.pop_front() {
-            if reached.contains(&id) {
-                continue;
-            }
-            for e in self.out_of(&id) {
-                queue.push_back(self.edges[e].to.clone());
-            }
-            for node in self.nodes.values() {
-                if node.element.attached_to.as_deref() == Some(id.as_str()) {
-                    queue.push_back(node.element.id.clone());
-                }
-            }
-            reached.insert(id);
-        }
-        reached
-    }
-
-    /// A task or gateway nothing leads to continues the latest path written before it
-    /// that stops short; what is still unreached is left out.
-    fn connect_loose(&mut self) {
-        let mut reached = self.reach();
+        paths.reach_from(self, starts);
         let mut order: Vec<(String, u32)> = self
             .nodes
             .values()
@@ -220,47 +249,49 @@ impl Assembly {
                 continue;
             };
             let id = node.element.id.clone();
-            if reached.contains(&id) || node_is(node, is_event) || !self.in_to(&id).is_empty() {
+            if paths.reached.contains(&id)
+                || node_is(node, is_event)
+                || self.edges.in_count(&id) > 0
+            {
                 continue;
             }
-            let mut from: Option<(&str, u32)> = None;
-            for other in self.nodes.values() {
-                if reached.contains(&other.element.id)
-                    && !is(&other.element.type_, T::EndEvent)
-                    && other.line <= line
-                    && self.out_of(&other.element.id).is_empty()
-                    && from.is_none_or(|(_, latest)| other.line >= latest)
-                {
-                    from = Some((&other.element.id, other.line));
-                }
-            }
-            let Some((from, _)) = from else {
+            // The latest line at or before this one; the later node among equals.
+            let Some(&from) = paths.open.range(..=(line, usize::MAX)).next_back() else {
                 continue;
             };
-            let from = from.to_owned();
+            paths.open.remove(&from);
+            let Some((from, _)) = self.nodes.get_index(from.1) else {
+                continue;
+            };
+            let from = from.clone();
             self.push_edge(&from, &id, line, None);
             self.fixes.push(format!(
                 "connected \"{from}\" to \"{id}\", which nothing led to"
             ));
-            reached = self.reach();
+            paths.reach_from(self, vec![id]);
         }
+        let reached = paths.reached;
         // What is still unreached is a fragment the model never connected, and drawing it
         // loose is worse than leaving it out.
-        for id in self.node_ids() {
-            if reached.contains(&id) {
+        let mut gone: HashSet<String> = HashSet::new();
+        for (id, node) in &self.nodes {
+            if reached.contains(id) {
                 continue;
             }
-            let Some(node) = self.nodes.shift_remove(&id) else {
-                continue;
-            };
+            let id = id.clone();
+            gone.insert(id.clone());
             self.problems.push(problem(
                 node.line,
                 format!("\"{id}\" is not connected to a start event; left out"),
             ));
-            if node_is(&node, is_event) || node_is(&node, is_gateway) {
+            if node_is(node, is_event) || node_is(node, is_gateway) {
                 continue;
             }
-            let name = node.element.name.unwrap_or_else(|| name_from_id(&id));
+            let name = node
+                .element
+                .name
+                .clone()
+                .unwrap_or_else(|| name_from_id(&id));
             self.asks.push(Ask {
                 line: node.line,
                 ask: Box::new(move |_| {
@@ -274,8 +305,12 @@ impl Assembly {
                 }),
             });
         }
-        self.edges
-            .retain(|e| reached.contains(&e.from) && reached.contains(&e.to));
+        self.remove_nodes(&gone);
+        for e in self.edges.ids() {
+            if !reached.contains(&self.edges[e].from) || !reached.contains(&self.edges[e].to) {
+                self.edges.delete(e);
+            }
+        }
     }
 
     /// TS's `addEnds`: every path that stops elsewhere, including a boundary with nowhere
@@ -286,7 +321,7 @@ impl Assembly {
                 continue;
             };
             let id = node.element.id.clone();
-            if is(&node.element.type_, T::EndEvent) || !self.out_of(&id).is_empty() {
+            if is(&node.element.type_, T::EndEvent) || self.edges.out_count(&id) > 0 {
                 continue;
             }
             let line = node.line;
@@ -309,70 +344,87 @@ impl Assembly {
     }
 
     /// TS's `visit`: depth-first from `id`, collecting flows back into the path that lead
-    /// to a stuck node.
+    /// to a stuck node. TS recurses; a path is as long as the text, so this keeps a stack.
     fn visit(
         &self,
         id: &str,
-        in_stuck: &IndexSet<String>,
+        in_stuck: &HashSet<String>,
         backs: &mut IndexSet<usize>,
-        done: &mut IndexSet<String>,
-        on_path: &mut IndexSet<String>,
+        done: &mut HashSet<String>,
+        on_path: &mut HashSet<String>,
     ) {
         on_path.insert(id.to_owned());
-        for e in self.out_of(id) {
+        let mut stack = vec![(id.to_owned(), self.out_of(id).into_iter())];
+        while let Some((id, out)) = stack.last_mut() {
+            let Some(e) = out.next() else {
+                on_path.remove(id.as_str());
+                done.insert(std::mem::take(id));
+                stack.pop();
+                continue;
+            };
             let to = &self.edges[e].to;
             if on_path.contains(to) {
                 if in_stuck.contains(to) {
                     backs.insert(e);
                 }
             } else if !done.contains(to) {
-                self.visit(to, in_stuck, backs, done, on_path);
+                on_path.insert(to.clone());
+                let next = (to.clone(), self.out_of(to).into_iter());
+                stack.push(next);
             }
         }
-        on_path.shift_remove(id);
-        done.insert(id.to_owned());
     }
 
     /// Exits: a loop with no way out gets a branch to an end event from its last
     /// decision; a loop with no decision in it loses its flows back.
     fn exit_loops(&mut self) {
+        // What leads to an end only grows: the flows removed here are among the nodes
+        // that do not. So each node is looked at once, whatever the number of loops.
+        let mut ends: HashSet<String> = HashSet::new();
+        let mut queue: Vec<String> = vec![];
+        let mut seen = 0;
+        let mut stuck: HashSet<String> = self
+            .nodes
+            .values()
+            .filter(|n| !is(&n.element.type_, T::BoundaryEvent))
+            .map(|n| n.element.id.clone())
+            .collect();
+        let mut decisions: Vec<(u32, String)> = self
+            .nodes
+            .values()
+            .filter(|n| node_is(n, is_conditional))
+            .map(|n| (n.line, n.element.id.clone()))
+            .collect();
+        // Latest line first, and among equals the earlier node.
+        decisions.sort_by_key(|(line, _)| std::cmp::Reverse(*line));
+        let mut decisions = decisions.into_iter();
         loop {
-            let mut ends: IndexSet<String> = IndexSet::new();
-            let mut queue: std::collections::VecDeque<String> = self
-                .nodes
-                .values()
-                .filter(|n| is(&n.element.type_, T::EndEvent))
-                .map(|n| n.element.id.clone())
-                .collect();
-            while let Some(id) = queue.pop_front() {
+            // The end events added since the last round.
+            queue.extend(
+                self.nodes
+                    .values()
+                    .skip(seen)
+                    .filter(|n| is(&n.element.type_, T::EndEvent))
+                    .map(|n| n.element.id.clone()),
+            );
+            seen = self.nodes.len();
+            while let Some(id) = queue.pop() {
                 if ends.contains(&id) {
                     continue;
                 }
                 for e in self.in_to(&id) {
-                    queue.push_back(self.edges[e].from.clone());
+                    queue.push(self.edges[e].from.clone());
                 }
+                stuck.remove(&id);
                 ends.insert(id);
             }
-            let stuck: Vec<(String, u32, bool)> = self
-                .nodes
-                .values()
-                .filter(|n| {
-                    !ends.contains(&n.element.id) && !is(&n.element.type_, T::BoundaryEvent)
-                })
-                .map(|n| (n.element.id.clone(), n.line, node_is(n, is_conditional)))
-                .collect();
-            let mut decisions: Vec<&(String, u32, bool)> =
-                stuck.iter().filter(|(_, _, c)| *c).collect();
-            decisions.sort_by_key(|(_, line, _)| std::cmp::Reverse(*line));
-            let Some((id, line, _)) = decisions.first().map(|d| (*d).clone()) else {
+            let Some((line, id)) = decisions.find(|(_, id)| !ends.contains(id)) else {
                 if stuck.is_empty() {
                     break;
                 }
-                let in_stuck: IndexSet<String> =
-                    stuck.iter().map(|(id, _, _)| id.clone()).collect();
                 let mut backs: IndexSet<usize> = IndexSet::new();
-                let mut done: IndexSet<String> = IndexSet::new();
-                let mut on_path: IndexSet<String> = IndexSet::new();
+                let mut done: HashSet<String> = HashSet::new();
+                let mut on_path: HashSet<String> = HashSet::new();
                 let starts: Vec<String> = self
                     .nodes
                     .values()
@@ -380,7 +432,7 @@ impl Assembly {
                     .map(|n| n.element.id.clone())
                     .collect();
                 for start in starts {
-                    self.visit(&start, &in_stuck, &mut backs, &mut done, &mut on_path);
+                    self.visit(&start, &stuck, &mut backs, &mut done, &mut on_path);
                 }
                 for &e in &backs {
                     let edge = &self.edges[e];
@@ -398,11 +450,14 @@ impl Assembly {
                 if !backs.is_empty() {
                     continue;
                 }
-                for (id, line, _) in stuck {
-                    self.problems.push(problem(
-                        line,
-                        format!("\"{id}\" is in a loop with no way out"),
-                    ));
+                for node in self.nodes.values() {
+                    let id = &node.element.id;
+                    if stuck.contains(id) {
+                        self.problems.push(problem(
+                            node.line,
+                            format!("\"{id}\" is in a loop with no way out"),
+                        ));
+                    }
                 }
                 break;
             };
@@ -444,7 +499,7 @@ impl Assembly {
                 continue;
             }
             let line = node.line;
-            if self.in_to(&id).len() != 1 || self.out_of(&id).len() != 1 {
+            if self.edges.in_count(&id) != 1 || self.edges.out_count(&id) != 1 {
                 continue;
             }
             let first_out =
@@ -458,7 +513,7 @@ impl Assembly {
                 if node_is(next, is_gateway) || node_is(next, is_event) {
                     break;
                 }
-                if self.in_to(&here).len() != 1 || self.out_of(&here).len() != 1 {
+                if self.edges.in_count(&here) != 1 || self.edges.out_count(&here) != 1 {
                     break;
                 }
                 at = first_out(self, &here);
@@ -472,12 +527,13 @@ impl Assembly {
             };
             if chain.len() < 2
                 || !is(&join.element.type_, T::ParallelGateway)
-                || self.in_to(&end).len() != 1
+                || self.edges.in_count(&end) != 1
             {
                 continue;
             }
-            self.edges
-                .retain(|e| e.from != id && !chain.contains(&e.from));
+            for from in std::iter::once(&id).chain(&chain) {
+                self.remove_edges(&self.out_of(from));
+            }
             for step in &chain {
                 self.push_edge(&id, step, line, None);
                 self.push_edge(step, &end, line, None);
@@ -493,8 +549,11 @@ impl Assembly {
     /// TS's `dedupe`: one flow between the same two nodes is enough.
     fn dedupe(&mut self) {
         let mut once: IndexSet<String> = IndexSet::new();
-        self.edges
-            .retain(|e| once.insert(format!("{}>{}", e.from, e.to)));
+        for e in self.edges.ids() {
+            if !once.insert(format!("{}>{}", self.edges[e].from, self.edges[e].to)) {
+                self.edges.delete(e);
+            }
+        }
     }
 
     /// Pass-through gateways: one way in and one way out decides nothing.
@@ -504,6 +563,8 @@ impl Assembly {
             removed = false;
             // Removing one gateway can leave two flows between the same nodes
             self.dedupe();
+            // No flow leads to a removed gateway, so nothing asks for it before it goes.
+            let mut gone: HashSet<String> = HashSet::new();
             for id in self.node_ids() {
                 let Some(node) = self.nodes.get(&id) else {
                     continue;
@@ -549,20 +610,23 @@ impl Assembly {
                     ));
                     continue;
                 }
-                self.edges[in_edge].to = self.edges[out_edge].to.clone();
-                self.edges.remove(out_edge);
-                let Some(node) = self.nodes.shift_remove(&id) else {
+                let to = self.edges[out_edge].to.clone();
+                self.edges.set_target(in_edge, &to);
+                self.edges.delete(out_edge);
+                let Some(node) = self.nodes.get(&id) else {
                     continue;
                 };
+                gone.insert(id.clone());
                 self.problems.push(problem(
                     line,
                     format!("\"{id}\" has only one branch; gateway removed"),
                 ));
-                if node_is(&node, is_conditional) {
+                if node_is(node, is_conditional) {
                     // Most often a question the model asked and answered only one way.
                     let name = node
                         .element
                         .name
+                        .clone()
                         .unwrap_or_else(|| format!("{}?", name_from_id(&id)));
                     self.asks.push(Ask {
                         line,
@@ -577,6 +641,7 @@ impl Assembly {
                 }
                 removed = true;
             }
+            self.remove_nodes(&gone);
         }
         self.dedupe();
     }
@@ -628,7 +693,7 @@ impl Assembly {
             });
             self.add(&split, gateway_type, line, name);
             for &e in &out {
-                self.edges[e].from.clone_from(&split);
+                self.edges.set_source(e, &split);
             }
             self.push_edge(&id, &split, line, None);
             if races {

@@ -86,6 +86,17 @@ describe("WorkspaceRoots", () => {
 		expect(ws.resolve(join(project, "dangling.bpmn"), "model").ok).toBe(false)
 	})
 
+	it("refuses a model file name that links to another kind of file", () => {
+		writeFileSync(join(project, "settings.env"), "x")
+		symlinkSync(join(project, "settings.env"), join(project, "linked.md"))
+		const ws = new WorkspaceRoots()
+		ws.open(project)
+		expect(ws.resolve(join(project, "linked.md"), "model")).toMatchObject({
+			ok: false,
+			status: 403,
+		})
+	})
+
 	it("trusts configured roots, hidden or not, and folders inside them", () => {
 		const ws = new WorkspaceRoots([configured])
 		expect(ws.resolve(join(configured, "c.bpmn"), "model").ok).toBe(true)

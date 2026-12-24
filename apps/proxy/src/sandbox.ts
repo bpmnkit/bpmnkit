@@ -15,12 +15,22 @@ export interface SandboxContext {
 	bootstrap?: string
 }
 
+/** How often a run is checked against its limits. */
+const LIMIT_CHECK_MS = 50
+
+/**
+ * Runs async code in a separate isolate. `timeoutMs` bounds the time the code
+ * itself runs, before and after any `await`; waiting for a host function does
+ * not count. `wallTimeoutMs` bounds the whole run, waiting included.
+ */
 export async function runSandboxed(
 	code: string,
 	ctx: SandboxContext,
 	timeoutMs = 5000,
+	wallTimeoutMs = 60_000,
 ): Promise<unknown> {
 	const isolate = new ivm.Isolate({ memoryLimit: 64 })
+	let limitTimer: NodeJS.Timeout | undefined
 	try {
 		const context = await isolate.createContext()
 		const jail = context.global
@@ -43,12 +53,26 @@ export async function runSandboxed(
 
 		const fullCode = ctx.bootstrap ? `${ctx.bootstrap}\n${code}` : code
 
-		return await context.evalClosure(`return (async function() {\n${fullCode}\n})()`, [], {
+		// The `timeout` below covers only the code up to its first `await`.
+		const startedAt = performance.now()
+		const cpuAtStart = isolate.cpuTime
+		const limit = new Promise<never>((_, reject) => {
+			limitTimer = setInterval(() => {
+				// Out of memory disposes the isolate; the run itself then rejects.
+				if (isolate.isDisposed) return
+				const cpuMs = Number(isolate.cpuTime - cpuAtStart) / 1e6
+				if (cpuMs <= timeoutMs && performance.now() - startedAt <= wallTimeoutMs) return
+				reject(new Error("Script execution timed out."))
+			}, LIMIT_CHECK_MS)
+		})
+		const run = context.evalClosure(`return (async function() {\n${fullCode}\n})()`, [], {
 			result: { promise: true, copy: true },
 			timeout: timeoutMs,
 		})
+		return await Promise.race([run, limit])
 	} finally {
-		isolate.dispose()
+		clearInterval(limitTimer)
+		if (!isolate.isDisposed) isolate.dispose()
 	}
 }
 

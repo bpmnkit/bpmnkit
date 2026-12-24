@@ -42,7 +42,7 @@
 		"build": "tsc",
 		"typecheck": "tsc --noEmit",
 		"check": "biome check .",
-		"test": "echo \"no tests\""
+		"test": "vitest run"
 	},
 	"devDependencies": {
 		"@bpmnkit/api": "workspace:^",

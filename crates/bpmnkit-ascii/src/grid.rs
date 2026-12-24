@@ -19,7 +19,9 @@ pub(crate) fn truncate(text: &[u16], max: i64) -> U16s {
     out
 }
 
-/// Character canvas addressed by (col, row); writes outside it are ignored.
+/// Character canvas addressed by (col, row); writes outside it are ignored. A row is only as
+/// long as what was written to it: a long process next to many single elements has a canvas far
+/// larger than its content.
 pub(crate) struct Grid {
     cells: Vec<U16s>,
     pub cols: i64,
@@ -30,7 +32,7 @@ impl Grid {
     pub fn new(cols: i64, rows: i64) -> Self {
         let (cols, rows) = (cols.max(0), rows.max(0));
         Grid {
-            cells: vec![vec![b' ' as u16; cols as usize]; rows as usize],
+            cells: vec![vec![]; rows as usize],
             cols,
             rows,
         }
@@ -40,7 +42,11 @@ impl Grid {
         if col < 0 || col >= self.cols || row < 0 || row >= self.rows {
             return;
         }
-        self.cells[row as usize][col as usize] = ch;
+        let (cells, col) = (&mut self.cells[row as usize], col as usize);
+        if cells.len() <= col {
+            cells.resize(col + 1, b' ' as u16);
+        }
+        cells[col] = ch;
     }
 
     pub fn set_char(&mut self, col: i64, row: i64, ch: char) {
@@ -48,10 +54,11 @@ impl Grid {
     }
 
     pub fn get(&self, col: i64, row: i64) -> u16 {
-        if col < 0 || col >= self.cols || row < 0 || row >= self.rows {
-            return b' ' as u16;
-        }
-        self.cells[row as usize][col as usize]
+        let cell = |col: i64, row: i64| {
+            let cells = self.cells.get(usize::try_from(row).ok()?)?;
+            cells.get(usize::try_from(col).ok()?).copied()
+        };
+        cell(col, row).unwrap_or(b' ' as u16)
     }
 
     pub fn write(&mut self, col: i64, row: i64, text: &[u16]) {
@@ -156,5 +163,15 @@ mod tests {
         assert_eq!(t("hello", 1), "…");
         assert_eq!(t("hello", 0), "");
         assert_eq!(t("hi", 5), "hi");
+    }
+
+    #[test]
+    fn rows_are_allocated_when_drawn() {
+        // 10^12 cells if the whole canvas were allocated.
+        let mut g = Grid::new(1_000_000, 1_000_000);
+        g.write_str(2, 3, "hi");
+        g.write_str(0, 5, "x");
+        assert_eq!(g.get(999_999, 999_999), ' ' as u16);
+        assert_eq!(js::to_string(&g.render()).trim_end(), "\n\n\n  hi\n\nx");
     }
 }

@@ -40,6 +40,10 @@ fn parse_bool(v: Option<&String>) -> Option<bool> {
     }
 }
 
+/// Longest `dc:Font` name used (UTF-8 bytes). The family list is repeated in the style of every
+/// text line, so an unbounded name multiplies the output size.
+const MAX_FONT_NAME_LEN: usize = 1024;
+
 fn parse_font(style: &XmlElement) -> LabelFont {
     let Some(font) = style
         .children
@@ -49,7 +53,10 @@ fn parse_font(style: &XmlElement) -> LabelFont {
         return LabelFont::default();
     };
     let a = &font.attributes;
-    let name = a.get("name").map(|n| js_trim(n)).filter(|n| !n.is_empty());
+    let name = a
+        .get("name")
+        .map(|n| js_trim(n))
+        .filter(|n| !n.is_empty() && n.len() <= MAX_FONT_NAME_LEN);
     let size = a.get("size").map_or(f64::NAN, |s| js_number(s));
     LabelFont {
         name: name.map(str::to_owned),

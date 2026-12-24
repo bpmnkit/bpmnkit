@@ -4,6 +4,7 @@ import { MAX_ITERATIONS, evaluate, evaluateUnaryTests } from "../src/evaluator.j
 import type { EvalContext } from "../src/evaluator.js"
 import { parseExpression, parseUnaryTests } from "../src/parser.js"
 import { toJs } from "../src/types.js"
+import { settle } from "./settle.js"
 
 /** Evaluates, with FEEL numbers taken out as JS numbers so results compare with plain literals. */
 function eval_(input: string, vars: Record<string, unknown> = {}): unknown {
@@ -454,7 +455,8 @@ describe("fuzz regressions", () => {
 		expect(eval_("union([{a: 1}], [{a: 1}], [1, 1])")).toEqual([{ a: 1 }, 1])
 	})
 
-	it("stops at MAX_ITERATIONS: a bigger range or for/some/every is null (fuzz 45751539260)", () => {
+	it("stops at MAX_ITERATIONS: a bigger range or for/some/every is null (fuzz 45751539260)", async () => {
+		await settle()
 		expect(MAX_ITERATIONS).toBe(1_000_000)
 		// Up to the limit, and combinations that only pass it while iterating, do ~1M steps:
 		// no wall-clock bound, as shared CI runners are an order of magnitude slower.
@@ -462,7 +464,22 @@ describe("fuzz regressions", () => {
 		expect(eval_("count(for x in 1..1000, y in 1..1000 return 1)")).toBe(1000000)
 		expect(eval_("for x in 1..1000, y in 1..1001 return 1")).toBeNull()
 		expect(eval_("every x in 1..1001, y in 1..1000 satisfies x > 0")).toBeNull()
-	}, 60_000)
+	}, 180_000)
+
+	// `for` and `some` each step to the limit: one test each, so vitest hears from the worker between.
+	const loops = "a in 1..1000000, b in 1..1000000, c in []"
+	it.each([`for ${loops} return 1`, `some ${loops} satisfies true`])(
+		"counts values that lead to no combination towards the limit: %s",
+		{ timeout: 180_000 },
+		async (expression) => {
+			await settle()
+			expect(eval_(expression)).toBeNull()
+		},
+	)
+
+	it("a loop over an empty list beside others yields no values", () => {
+		expect(eval_("for a in 1..10, b in [] return 1")).toEqual([])
+	})
 
 	it("refuses a range past MAX_ITERATIONS before stepping through it", () => {
 		// Counted work, not wall-clock: stepping would do ~1M additions per range; refusing from the
@@ -486,18 +503,22 @@ describe("fuzz regressions", () => {
 		expect(refuse).toBeLessThan(walk)
 	})
 
-	it("a long for is linear: partial is bound only when the body reads it", () => {
-		expect(eval_("count(for x in 1..100000 return x)")).toBe(100000)
-		// Relative, not wall-clock: 10x the passes costs ~10x when linear and ~100x when each pass
-		// copies `partial`. 30x leaves room for CI noise and still fails a quadratic loop.
-		// The small run must last several ms (10k, best of 5) or timer jitter dominates the baseline;
-		// the floor covers a runner that is briefly much faster than usual.
-		const small = minMs(() => eval_("count(for x in 1..10000 return x)"), 5)
-		const large = minMs(() => eval_("count(for x in 1..100000 return x)"))
-		expect(large).toBeLessThan(30 * Math.max(small, 2))
-		expect(eval_("for i in 1..3 return count(partial)")).toEqual([0, 1, 2])
-		expect(eval_("for i in 1..3 return (function() partial)()")).toEqual([[], [[]], [[], [[]]]])
-	})
+	it(
+		"a long for is linear: partial is bound only when the body reads it",
+		{ timeout: 60_000 },
+		() => {
+			expect(eval_("count(for x in 1..100000 return x)")).toBe(100000)
+			// Relative, not wall-clock: 10x the passes costs ~10x when linear and ~100x when each pass
+			// copies `partial`. 30x leaves room for CI noise and still fails a quadratic loop.
+			// The small run must last several ms (10k, best of 5) or timer jitter dominates the baseline;
+			// the floor covers a runner that is briefly much faster than usual.
+			const small = minMs(() => eval_("count(for x in 1..10000 return x)"), 5)
+			const large = minMs(() => eval_("count(for x in 1..100000 return x)"))
+			expect(large).toBeLessThan(30 * Math.max(small, 2))
+			expect(eval_("for i in 1..3 return count(partial)")).toEqual([0, 1, 2])
+			expect(eval_("for i in 1..3 return (function() partial)()")).toEqual([[], [[]], [[], [[]]]])
+		},
+	)
 
 	it("one list argument is not unwrapped twice", () => {
 		expect(eval_("min([[0]])")).toEqual([0])
@@ -612,3 +633,81 @@ function minMs(run: () => unknown, runs = 3): number {
 	}
 	return best
 }
+
+describe("entry names every JS object inherits", () => {
+	it("are not entries unless the context has them", () => {
+		expect(eval_("{}.constructor")).toBeNull()
+		expect(eval_("{}.__proto__")).toBeNull()
+		expect(eval_("[{}].toString")).toEqual([null])
+		expect(eval_('get value({}, "constructor")')).toBeNull()
+		expect(eval_("sum.call")).toBeNull()
+		expect(eval_("constructor(1)")).toBeNull()
+		expect(eval_("{toString: 1}.toString")).toBe(1)
+		expect(eval_('context([{key: "constructor", value: 1}]).constructor')).toBe(1)
+	})
+
+	it("__proto__ is an ordinary key wherever a context is written", () => {
+		const own = '{"__proto__":{"a":1}}'
+		for (const source of [
+			'{"__proto__": {a: 1}}',
+			'context put({}, "__proto__", {a: 1})',
+			'context put({}, ["__proto__", "a"], 1)',
+			'context([{key: "__proto__", value: {a: 1}}])',
+			"context merge([ctx])",
+		]) {
+			const vars = { ctx: JSON.parse(own) }
+			expect(JSON.stringify(eval_(source, vars)), source).toBe(own)
+			expect(eval_(`(${source}).a`, vars), source).toBeNull()
+		}
+		expect(eval_("(function(__proto__) a(1))({a: sum})")).toBeNull()
+		expect(eval_("[ctx][a = 1]", { ctx: JSON.parse(own) })).toEqual([])
+	})
+
+	it("a context with a `type` entry of function is not callable", () => {
+		expect(eval_('{type: "function", call: 1}(2)')).toBeNull()
+		expect(eval_('{f: {type: "function", call: {}.constructor}, r: f(1)}.r')).toBeNull()
+		expect(eval_('{type: "function"}.type')).toBe("function")
+	})
+})
+
+describe("work stays in proportion to the input", () => {
+	it("a filter nested in filter conditions evaluates each condition once per item", () => {
+		let source = "true"
+		for (let i = 0; i < 60; i++) source = `[1][(${source}) != null]`
+		expect(eval_(source)).toEqual([1])
+	})
+
+	it("a context that looks like a date with a far-off month does not count up to it", () => {
+		const source = '{type: "date", year: 2000, month: 1000000000000, day: 1}'
+		expect(() => eval_(`day of year(${source})`)).not.toThrow()
+		expect(() => eval_(`${source} < ${source}`)).not.toThrow()
+	})
+
+	it("many distinct structured values are compared only with likely matches", () => {
+		const items = Array.from({ length: 60_000 }, (_, i) => ({ a: i, b: [i] }))
+		expect(eval_("count(distinct values(xs))", { xs: items })).toBe(60_000)
+		expect(eval_("duplicate values(xs)", { xs: [...items, { b: [7], a: 7 }] })).toEqual([
+			{ a: 7, b: [7] },
+		])
+	}, 60_000)
+
+	it("equal temporals written differently are still one distinct value", () => {
+		expect(eval_('count(distinct values([@"10:00:00Z", @"11:00:00+01:00"]))')).toBe(1)
+		expect(
+			eval_('count(distinct values([@"2024-01-01T00:30:00+01:00", @"2023-12-31T23:30:00Z"]))'),
+		).toBe(1)
+		expect(eval_('count(distinct values([@"P1D", @"PT24H", @"P1Y", @"P12M"]))')).toBe(2)
+	})
+
+	it("mode and concatenate take long lists", () => {
+		const xs = Array.from({ length: 200_000 }, (_, i) => i)
+		expect(eval_("count(mode(xs))", { xs })).toBe(200_000)
+		expect(eval_("count(concatenate([xs, xs]))", { xs })).toBe(400_000)
+	}, 60_000)
+
+	it("a long unclosed counted repetition is rejected in linear time", () => {
+		expect(eval_('matches("a", p)', { p: `a{1,${" ".repeat(400_000)}x` })).toBeNull()
+		expect(eval_('matches("aa", "^a{ 1 , 2 }$")')).toBe(true)
+		expect(eval_('matches("aaa", "^a{2, }$")')).toBe(true)
+	})
+})

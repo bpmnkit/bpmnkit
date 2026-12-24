@@ -22,7 +22,8 @@ unset BPMNKIT_SIGNING_KEY BPMNKIT_TRUSTED_KEY
 # reebe: REST on 8080, gRPC on 26500; embedded SQLite under $XDG_DATA_HOME/reebe.
 export XDG_DATA_HOME="$DATA/reebe-data"
 mkdir -p "$XDG_DATA_HOME"
-REEBE_PORT=8080 REEBE_GRPC_PORT=26500 reebe-server &
+# Open to the private network for `fly proxy`; fly.toml publishes only the builder.
+REEBE_HOST=0.0.0.0 REEBE_PORT=8080 REEBE_GRPC_PORT=26500 reebe-server &
 pids=($!)
 
 # builder: bearer-token API on 8787; --warm pre-builds dependencies into the shared target dir.

@@ -18,10 +18,12 @@ export async function handle(job: WorkerJob): Promise<Record<string, unknown>> {
 	}
 
 	const url = interpolate(urlTemplate, job.variables)
+	// What logs, errors and the output show: secrets stay as their placeholders.
+	const shownUrl = interpolate(urlTemplate, job.variables, { secrets: false })
 	const timeoutSec = Number(job.customHeaders.timeout ?? "30")
 	const resultVariable = job.customHeaders.resultVariable ?? ""
 
-	console.log(`[worker:http] GET ${url}`)
+	console.log(`[worker:http] GET ${shownUrl}`)
 
 	const controller = new AbortController()
 	const timer = setTimeout(() => controller.abort(), timeoutSec * 1000)
@@ -33,7 +35,7 @@ export async function handle(job: WorkerJob): Promise<Record<string, unknown>> {
 		statusCode = res.status
 		html = await res.text()
 		if (!res.ok) {
-			throw new Error(`HTTP ${statusCode} from ${url}`)
+			throw new Error(`HTTP ${statusCode} from ${shownUrl}`)
 		}
 	} finally {
 		clearTimeout(timer)
@@ -47,7 +49,7 @@ export async function handle(job: WorkerJob): Promise<Record<string, unknown>> {
 		.replace(/\s+/g, " ")
 		.trim()
 
-	const result: Record<string, unknown> = { url, html, text, title, statusCode }
+	const result: Record<string, unknown> = { url: shownUrl, html, text, title, statusCode }
 
 	if (resultVariable) return { [resultVariable]: result }
 	return result

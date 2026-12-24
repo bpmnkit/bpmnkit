@@ -118,7 +118,7 @@ pub(super) async fn fail<P: Process>(
     let backoff = req
         .retry_back_off
         .filter(|ms| *ms >= 0)
-        .map(|ms| Duration::from_millis(ms as u64));
+        .map(|ms| Duration::from_millis(bounded_ms(ms)));
     let message = req.error_message.unwrap_or_else(|| "job failed".to_owned());
     done(e.fail_job(key, message, backoff), key)
 }

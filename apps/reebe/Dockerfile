@@ -42,6 +42,10 @@ WORKDIR /app
 COPY --from=builder /app/target/release/reebe-server /usr/local/bin/reebe
 COPY --from=builder /app/config.example.toml /etc/reebe/config.toml
 
+# A container is reached from outside it. Publish the port on 127.0.0.1 unless other
+# machines need it: `docker run -p 127.0.0.1:8080:8080`.
+ENV REEBE_HOST=0.0.0.0
+
 EXPOSE 8080
 
 CMD ["reebe", "--config", "/etc/reebe/config.toml"]

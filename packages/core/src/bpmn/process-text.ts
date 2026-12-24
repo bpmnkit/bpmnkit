@@ -35,6 +35,7 @@ import type {
 	CompactParticipant,
 } from "./compact.js"
 import { CONNECTOR_LINE, type ConnectorLine, parseConnectorLine } from "./connector-line.js"
+import { FlowEdges } from "./flow-edges.js"
 import { messageEndProblem } from "./swimlanes.js"
 
 /**
@@ -235,7 +236,7 @@ export const DOC_LINE = /^doc\s+([A-Za-z_][\w.-]*)\s*:\s*(.*)$/i
  * Without a bracket the lane is named after its id, as a node is; `[]` leaves
  * it unnamed.
  */
-export const LANE_LINE = /^lane\s+([A-Za-z_][\w.-]*)\s*(?:\[([^\]]*)\])?\s*:\s*(.*)$/
+export const LANE_LINE = /^lane\s+([A-Za-z_][\w.-]*)\s*(?:\[([^\]]*)\]\s*)?:\s*(.*)$/
 
 /**
  * `pool <id>[Name]`, another party drawn as an empty pool; `[]` leaves it
@@ -252,27 +253,125 @@ export const POOL_LINE = /^pool\s+([A-Za-z_][\w.-]*)\s*\[([^\]]*)\]\s*$/
 export const MESSAGE_LINE =
 	/^msg\s+([A-Za-z_][\w.-]*)\s*-{0,2}>\s*(?:\(([^()]*)\)\s*)?([A-Za-z_][\w.-]*)\s*$/
 
-/** A title segment that is only attributes of a known key: `camunda=8.10`. */
-const HEADER_SEGMENT = /^[\s,]*(?:camunda=[^\s,|]*[\s,]*)+$/
+/**
+ * The most flows drawn in place of flows into boundary events. Each one into a
+ * boundary becomes one per flow out of it, so a short text can ask for millions.
+ */
+const MAX_LED_FLOWS = 10_000
 
-/** A line that ends in an arrow, with or without a branch label: the path goes on below. */
-const DANGLING = /\s*-{0,2}>\s*(\([^()]*\))?\s*$/
+/** A title segment that is only attributes of a known key: `camunda=8.10`. */
+// A separator is required between attributes, so a match cannot backtrack exponentially.
+const HEADER_SEGMENT = /^[\s,]*(?:camunda=[^\s,|]*(?:[\s,]+|$))+$/
+
+/** Index just past the whitespace that starts at `at`. */
+function skipSpace(text: string, at: number): number {
+	let i = at
+	while (i < text.length && /\s/.test(text[i] as string)) i++
+	return i
+}
+
+/** Index of the whitespace that ends at `end`, or `end` when there is none. */
+function spaceBefore(text: string, end: number): number {
+	let i = end
+	while (i > 0 && /\s/.test(text[i - 1] as string)) i--
+	return i
+}
+
+/** Whether `>`, `->` or `-->` starts at `at`. */
+function isArrow(text: string, at: number): boolean {
+	return text.startsWith(">", at) || text.startsWith("->", at) || text.startsWith("-->", at)
+}
 
 /**
- * Returns the index of the `close` that matches the `open` at `start`, or -1.
- * Quoted text is skipped, so a FEEL string holding a bracket does not end it.
+ * A line that ends in an arrow, with or without a branch label: the path goes on
+ * below. Read from the end, as only the last arrow counts and a line may hold many.
+ *
+ * @returns The line without that arrow and what follows it, or `undefined`.
  */
-function matching(text: string, start: number, open: string, close: string): number {
-	let depth = 0
-	let quote = false
-	for (let i = start; i < text.length; i++) {
-		const ch = text[i]
-		if (ch === '"') quote = !quote
-		if (quote) continue
-		if (ch === open) depth++
-		else if (ch === close && --depth === 0) return i
+export function beforeDanglingArrow(text: string): string | undefined {
+	let end = spaceBefore(text, text.length)
+	if (text[end - 1] === ")") {
+		let open = end - 2
+		while (open >= 0 && text[open] !== "(" && text[open] !== ")") open--
+		if (text[open] !== "(") return undefined
+		end = spaceBefore(text, open)
 	}
-	return -1
+	if (text[end - 1] !== ">") return undefined
+	end--
+	for (let dashes = 0; dashes < 2 && text[end - 1] === "-"; dashes++) end--
+	return text.slice(0, spaceBefore(text, end))
+}
+
+/**
+ * The spaces and the name after a kind written without brackets
+ * (` Notify sales? >(Yes) …`): up to the next arrow or the end of the text.
+ *
+ * @returns The text from `at` to the end of the name, or `undefined` when a
+ * bracket, a parenthesis or a bar comes first.
+ */
+function bareName(text: string, at: number): string | undefined {
+	let start = at
+	while (text[start] === " ") start++
+	if (start === at) return undefined
+	const ends = (i: number) => i === text.length || isArrow(text, i)
+	for (let i = start; ; ) {
+		const next = skipSpace(text, i)
+		if (i > start && ends(next)) return text.slice(at, i)
+		if (next > i) {
+			if (i === start && ends(next)) return text.slice(at, i + 1)
+			i = next
+			continue
+		}
+		if (i === text.length || "[]()>|".includes(text[i] as string)) break
+		i++
+	}
+	// Two spaces or more straight before the arrow: the last of them is the name
+	return start - at > 1 && ends(skipSpace(text, start)) ? text.slice(at, start) : undefined
+}
+
+/**
+ * Where a bracket that is never closed ends: after a `)` or before the spaces
+ * that an arrow follows, else at the end of the text.
+ *
+ * @returns The text from `at` to there, or `undefined` when a bracket comes first.
+ */
+function unclosedText(text: string, at: number): string | undefined {
+	for (let i = at; i < text.length; ) {
+		const next = skipSpace(text, i)
+		if (next > i) {
+			if (isArrow(text, next)) return text.slice(at, i)
+			i = next
+			continue
+		}
+		if (text[i] === "[" || text[i] === "]") return undefined
+		if (text[i] === ")" && isArrow(text, skipSpace(text, i + 1))) return text.slice(at, i + 1)
+		i++
+	}
+	return text.slice(at)
+}
+
+/**
+ * Pairs every `open` in the text with the `close` that matches it, in one pass.
+ * Quoted text is skipped, so a FEEL string holding a bracket does not end it.
+ *
+ * @returns The index of the `close` for the `open` at an index, or -1.
+ */
+function pairBrackets(text: string, open: string, close: string): (start: number) => number {
+	const pairs = new Map<number, number>()
+	// Whether a character is quoted depends on the quotes since the bracket that is
+	// asked about, so those opened after an odd and an even number pair up apart.
+	const opened: [number[], number[]] = [[], []]
+	let quotes: 0 | 1 = 0
+	for (let i = 0; i < text.length; i++) {
+		const ch = text[i]
+		if (ch === '"') quotes = quotes === 0 ? 1 : 0
+		else if (ch === open) opened[quotes].push(i)
+		else if (ch === close) {
+			const start = opened[quotes].pop()
+			if (start !== undefined) pairs.set(start, i)
+		}
+	}
+	return (start) => pairs.get(start) ?? -1
 }
 
 /**
@@ -316,7 +415,7 @@ export function splitMappings(attrs: string): {
 			// FEEL never ends in `|` or `,`: that is the separator before the next attribute
 			value: plain
 				.slice(start, end)
-				.replace(/[\s,|]+$/, "")
+				.replace(/(?<![\s,|])[\s,|]+$/, "")
 				.trim(),
 		})
 		plain = `${plain.slice(0, at.index)} ${plain.slice(end)}`
@@ -396,6 +495,8 @@ export function tokenizePath(text: string): PathTokens | { error: string } {
 	const unclosed: string[] = []
 	const bracketless: string[] = []
 	let note: string | undefined
+	const closing = pairBrackets(text, "[", "]")
+	const labelEnd = pairBrackets(text, "(", ")")
 	let i = 0
 	for (;;) {
 		let id = ID.exec(text.slice(i))?.[0]
@@ -422,25 +523,22 @@ export function tokenizePath(text: string): PathTokens | { error: string } {
 		let spec: string | undefined
 		// `… > xor Notify sales? >(Yes: …)`: a kind and a name without brackets, after an
 		// arrow. At the start of a line it is more likely prose ("end of the answer").
-		const bare =
-			refs.length > 0 && Object.hasOwn(KINDS, id)
-				? /^ +([^[\]()>|]+?)(?=\s*(?:-{0,2}>|$))/.exec(text.slice(i))
-				: null
-		if (bare?.[1]) {
-			spec = `${id} ${bare[1].trim()}`
+		const bare = refs.length > 0 && Object.hasOwn(KINDS, id) ? bareName(text, i) : undefined
+		if (bare !== undefined) {
+			spec = `${id} ${bare.trim()}`
 			bracketless.push(id)
-			i += bare[0].length
+			i += bare.length
 		}
 		// `done-end [end Done]`: a space before the bracket still declares.
 		const gap = /^ +\[/.exec(text.slice(i))
 		if (gap) i += gap[0].length - 1
 		if (text[i] === "[") {
-			let end = matching(text, i, "[", "]")
+			let end = closing(i)
 			let after = end + 1
 			if (end < 0) {
 				// `start[start HR) > …` or `end[Page created` at the end of the line: the
 				// bracket closes where its name plainly ends, before the next arrow
-				const open = /^[^[\]]*?(?:\)(?=\s*-{0,2}>)|(?=\s+-{0,2}>)|$)/.exec(text.slice(i + 1))?.[0]
+				const open = unclosedText(text, i + 1)
 				if (open === undefined || open.trim() === "") return { error: `"${id}[" is not closed` }
 				const closer = open.endsWith(")") ? 1 : 0
 				end = i + 1 + open.length - closer
@@ -470,7 +568,7 @@ export function tokenizePath(text: string): PathTokens | { error: string } {
 		const spaced = /^ +\(/.exec(text.slice(i))
 		if (spaced) i += spaced[0].length - 1
 		if (text[i] === "(") {
-			const end = matching(text, i, "(", ")")
+			const end = labelEnd(i)
 			if (end < 0) return { error: "edge label is not closed" }
 			label = text.slice(i + 1, end)
 			i = end + 1
@@ -521,8 +619,14 @@ class Reader {
 	 * `done_2`, and a bare `done` after it means the latest one.
 	 */
 	private readonly current = new Map<string, string>()
-	/** Every node declared under each written id, oldest first. */
-	private readonly declared = new Map<string, string[]>()
+	/** The latest node declared under each written id. */
+	private readonly declared = new Map<string, string>()
+	/** The first node declared under each written id. */
+	private readonly firstDeclared = new Map<string, string>()
+	/** The node each written id and bracket text declared. */
+	private readonly statedAs = new Map<string, string>()
+	/** The number at the end of the latest id made from each written id. */
+	private readonly lastNumber = new Map<string, number>()
 	private readonly taken = new Set<string>()
 	readonly edges: Edge[] = []
 	readonly problems: ProcessTextProblem[] = []
@@ -568,7 +672,7 @@ class Reader {
 	 * first node declared under that id, as the line came before any reuse.
 	 */
 	resolve(ref: Ref): string {
-		return ref.resolved ?? this.declared.get(ref.written)?.[0] ?? ref.written
+		return ref.resolved ?? this.firstDeclared.get(ref.written) ?? ref.written
 	}
 
 	/** Reads `lane`, `pool` and `msg` lines. Returns whether the line was one. */
@@ -685,7 +789,7 @@ class Reader {
 		}
 		// `engineer[user Fix issue] >` then the next step on the next line: models
 		// wrap a long path. The line is read once it is complete.
-		if (DANGLING.test(text)) {
+		if (beforeDanglingArrow(text) !== undefined) {
 			this.carry = { text, line: n }
 			return false
 		}
@@ -701,7 +805,7 @@ class Reader {
 			line: carry.line,
 			message: 'the line ends with ">" and nothing follows; read without it',
 		})
-		return this.read(carry.text.replace(DANGLING, ""), carry.line)
+		return this.read(beforeDanglingArrow(carry.text) ?? carry.text, carry.line)
 	}
 
 	private read(text: string, n: number): boolean {
@@ -762,6 +866,16 @@ class Reader {
 		return false
 	}
 
+	/** {@link uniqueId}, but counting on from the last number given to `written`. */
+	private freeId(written: string): string {
+		let n = this.lastNumber.get(written) ?? 1
+		let id = n === 1 ? written : `${written}_${n}`
+		while (this.taken.has(id)) id = `${written}_${++n}`
+		this.lastNumber.set(written, n)
+		this.taken.add(id)
+		return id
+	}
+
 	/**
 	 * Declares a node and returns the id it was stored under.
 	 *
@@ -770,14 +884,14 @@ class Reader {
 	 * line it is the model revising a node it has already written.
 	 */
 	private declare(written: string, spec: string, n: number, afterArrow: boolean): string {
-		const before = this.declared.get(written) ?? []
 		// Restating a node is harmless; the same id for something else is a new node.
-		const same = before.find((id) => this.nodes.get(id)?.spec.toLowerCase() === spec.toLowerCase())
+		const stated = `${written} ${spec.toLowerCase()}`
+		const same = this.statedAs.get(stated)
 		if (same !== undefined) {
 			this.current.set(written, same)
 			return same
 		}
-		const earlierId = before.at(-1)
+		const earlierId = this.declared.get(written)
 		const earlier = earlierId === undefined ? undefined : this.nodes.get(earlierId)
 		if (earlierId !== undefined && earlier) {
 			// Only a real kind after an arrow, or a boundary, makes a second node.
@@ -804,9 +918,11 @@ class Reader {
 		for (const match of spec.matchAll(/\b(?:on|inside)=([\w.-]+)/g)) {
 			if (match[1]) hostOf.set(match[1], meant(match[1]))
 		}
-		const id = uniqueId(written, this.taken)
+		const id = this.freeId(written)
 		this.current.set(written, id)
-		this.declared.set(written, [...before, id])
+		this.declared.set(written, id)
+		if (!this.firstDeclared.has(written)) this.firstDeclared.set(written, id)
+		this.statedAs.set(stated, id)
 		if (earlier) {
 			this.problems.push({
 				line: n,
@@ -816,7 +932,7 @@ class Reader {
 		const bar = spec.indexOf("|")
 		// `boundary:timer on=poll`: an attribute written before the bar is one still
 		const loose =
-			/\s+((?:on|job|each|after|at|every|result|msg|key|signal|error|escalation|called)=\S+|nonint)(?=\s|$)/g
+			/(?<!\s)\s+((?:on|job|each|after|at|every|result|msg|key|signal|error|escalation|called)=\S+|nonint)(?=\s|$)/g
 		const beforeBar = bar < 0 ? spec : spec.slice(0, bar)
 		const head = beforeBar.replace(loose, "").trim()
 		const attrs =
@@ -907,6 +1023,7 @@ class Reader {
 		const split = splitFeel(attrs)
 		const { feel } = split
 		const { plain, mappings } = splitMappings(split.plain)
+		const mapped = { inputs: new Map<string, string>(), outputs: new Map<string, string>() }
 		for (const { direction, target, value } of mappings) {
 			const source = value.startsWith("=") ? value : `=${value}`
 			if (value === "" || parseExpression(source.slice(1)).errors.length > 0) {
@@ -915,9 +1032,11 @@ class Reader {
 					message: `${direction}.${target}= on "${id}" is not FEEL; kept for the reader to correct`,
 				})
 			}
-			const key = direction === "in" ? "inputs" : "outputs"
-			element[key] = { ...element[key], [target]: source }
+			mapped[direction === "in" ? "inputs" : "outputs"].set(target, source)
 		}
+		if (mapped.inputs.size > 0) element.inputs = Object.fromEntries(mapped.inputs)
+		if (mapped.outputs.size > 0) element.outputs = Object.fromEntries(mapped.outputs)
+		const headers = new Map<string, string>()
 		// `| on=pay | nonint`: a second bar is only another separator.
 		for (const attr of plain.split(/[\s,|]+/).filter(Boolean)) {
 			const [key, value] = attr.split("=", 2)
@@ -1009,7 +1128,7 @@ class Reader {
 				value &&
 				ACTIVITIES.has(element.type)
 			) {
-				element.taskHeaders = { ...element.taskHeaders, [key.slice(7)]: value }
+				headers.set(key.slice(7), value)
 			} else if (key !== undefined && value && USER_ATTRS.has(key) && element.type === "userTask") {
 				const field = USER_ATTRS.get(key) as USERFIELD
 				// `;` separates list items: `,` already separates attributes
@@ -1029,6 +1148,7 @@ class Reader {
 				})
 			}
 		}
+		if (headers.size > 0) element.taskHeaders = Object.fromEntries(headers)
 		if (feel !== undefined) {
 			// `calc[task Count open issues | feel=…]`: a step that evaluates FEEL is a script task
 			if (element.type === "task") element.type = "scriptTask"
@@ -1181,8 +1301,11 @@ export function duration(text: string): string | undefined {
 	// `p1d` is P1D: models write ISO durations in lower case too
 	const iso = /\bP(?:\d+[YMWD])*(?:T(?:\d+[HMS])+)?\b/i.exec(text)?.[0]?.toUpperCase()
 	if (iso && iso !== "P" && iso !== "PT") return iso
+	// The lookbehind keeps the search from starting again at every digit of a long number.
 	const m =
-		/(\d+)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hrs?|hours?|d|days?|w|weeks?)\b/i.exec(text)
+		/(?<!\d)(\d+)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hrs?|hours?|d|days?|w|weeks?)\b/i.exec(
+			text,
+		)
 	if (!m?.[1] || !m[2]) return undefined
 	const unit = UNITS[m[2][0]?.toLowerCase() ?? ""]
 	if (unit === undefined) return undefined
@@ -1276,6 +1399,7 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 	// `inside=<adhoc>`: a task that lives in an ad-hoc sub-process and takes no part in the flow, so
 	// it is taken out of the flow rules below. One that cannot live there stays where it is written.
 	const childNodes: Node[] = []
+	const adHocs = [...nodes.values()].filter((n) => n.element.type === "adHocSubProcess")
 	for (const [id, node] of [...nodes]) {
 		let parentId = node.inside
 		if (parentId === undefined) continue
@@ -1286,8 +1410,7 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 			continue
 		}
 		// `inside=agnet`: with one ad-hoc sub-process in the diagram there is no doubt which was meant
-		const only = [...nodes.values()].filter((n) => n.element.type === "adHocSubProcess")
-		const sole = only.length === 1 ? only[0] : undefined
+		const sole = adHocs.length === 1 ? adHocs[0] : undefined
 		if (parent === undefined && sole !== undefined && !sole.inside) {
 			const written = parentId
 			const name = node.element.name ?? nameFromId(id)
@@ -1384,13 +1507,30 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 	// A branch drawn into a boundary event (`check >(No) failed[boundary:error … |
 	// on=pay] > notify`) means the path that boundary leads to. Nothing can flow
 	// into a boundary, so the branch goes to its handler instead of being lost.
+	const leaving = new Map<string, Edge[]>()
+	for (const edge of edgesRead) {
+		const list = leaving.get(edge.from)
+		if (list) list.push(edge)
+		else leaving.set(edge.from, [edge])
+	}
+	let led = 0
 	const written = outside.flatMap((edge) => {
 		const target = reader.nodes.get(edge.to)
 		if (target?.element.type !== "boundaryEvent") return [edge]
 		// `poll > late[… | on=poll]`: the arrow from its own task only says where it sits
 		if (target.on === edge.from) return []
-		const next = edgesRead.filter((out) => out.from === edge.to)
+		const next = leaving.get(edge.to) ?? []
 		if (next.length === 0) return [edge]
+		if (led + next.length > MAX_LED_FLOWS) {
+			if (final) {
+				problems.push({
+					line: edge.line,
+					message: `more than ${MAX_LED_FLOWS} flows are led past boundary events; flow ${edge.from} > ${edge.to} left out`,
+				})
+			}
+			return []
+		}
+		led += next.length
 		if (final) {
 			fixes.push(
 				`led ${edge.from} > ${edge.to} to what the boundary leads to, since nothing flows into a boundary event`,
@@ -1401,7 +1541,7 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 
 	// Edges: both ends declared, pointing a way BPMN allows, once.
 	const seen = new Set<string>()
-	let edges: Edge[] = []
+	const edges = new FlowEdges<Edge>()
 	for (const edge of written) {
 		const from = typeOf(edge.from)
 		const to = typeOf(edge.to)
@@ -1436,7 +1576,7 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 		const key = `${edge.from}>${edge.to}`
 		if (seen.has(key)) continue
 		seen.add(key)
-		edges.push({ ...edge })
+		edges.add({ ...edge })
 	}
 
 	// Defaults: only on a conditional gateway, at most one each.
@@ -1457,8 +1597,8 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 		defaulted.add(edge.from)
 	}
 
-	const outOf = (id: string) => edges.filter((edge) => edge.from === id)
-	const into = (id: string) => edges.filter((edge) => edge.to === id)
+	const outOf = (id: string) => edges.outOf(id)
+	const into = (id: string) => edges.into(id)
 
 	if (final) {
 		// A boundary leads to the handling of what it catches, and to nothing else:
@@ -1482,12 +1622,12 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 				if (end?.type !== "endEvent" || end.eventType !== undefined) continue
 				if (into(end.id).length > 1) continue
 				nodes.delete(end.id)
-				edges = edges.filter((other) => other !== edge)
+				edges.delete(edge)
 				fixes.push(
 					`removed end event "${end.id}" after "${attachedTo}", whose work followed its boundary`,
 				)
 			}
-			for (const edge of rest) edge.from = attachedTo
+			for (const edge of rest) edges.setSource(edge, attachedTo)
 			fixes.push(
 				`moved ${rest.map((edge) => `${id} > ${edge.to}`).join(", ")} onto "${attachedTo}": a boundary leads only to its handling`,
 			)
@@ -1502,7 +1642,7 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 		for (const extra of blank.slice(1)) {
 			const id = extra.element.id
 			nodes.delete(id)
-			edges = edges.filter((edge) => edge.from !== id)
+			for (const edge of outOf(id)) edges.delete(edge)
 			problems.push({
 				line: extra.line,
 				message: `"${id}" is a second blank start event; left out`,
@@ -1523,56 +1663,68 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 		if (starts.length === 0) {
 			const start = uniqueId("start", taken)
 			add(start, "startEvent", 0, "Process started")
-			if (first) edges.unshift({ from: start, to: first, line: 0 })
+			if (first) edges.addFirst({ from: start, to: first, line: 0 })
 			fixes.push(`added start event "${start}"${first ? ` before "${first}"` : ""}`)
 		} else {
 			const idle = starts.find((node) => outOf(node.element.id).length === 0)
 			if (idle && first) {
-				edges.push({ from: idle.element.id, to: first, line: idle.line })
+				edges.add({ from: idle.element.id, to: first, line: idle.line })
 				fixes.push(`connected start event "${idle.element.id}" to "${first}"`)
 			}
 		}
 
 		// Reachability: every node lies on a path from a start event.
-		const reach = () => {
-			const reached = new Set<string>()
-			const queue = [...nodes.values()]
-				.filter((node) => node.element.type === "startEvent")
-				.map((node) => node.element.id)
-			for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+		const attached = new Map<string, string[]>()
+		for (const { element } of nodes.values()) {
+			if (element.attachedTo === undefined) continue
+			const hosted = attached.get(element.attachedTo)
+			if (hosted) hosted.push(element.id)
+			else attached.set(element.attachedTo, [element.id])
+		}
+		const reached = new Set<string>()
+		// Reached nodes a path stops at short of an end event
+		const open = new Set<string>()
+		const reachFrom = (ids: string[]) => {
+			for (let id = ids.pop(); id !== undefined; id = ids.pop()) {
 				if (reached.has(id)) continue
 				reached.add(id)
-				for (const edge of outOf(id)) queue.push(edge.to)
-				for (const node of nodes.values()) {
-					if (node.element.attachedTo === id) queue.push(node.element.id)
-				}
+				const out = outOf(id)
+				if (out.length === 0 && nodes.has(id) && typeOf(id) !== "endEvent") open.add(id)
+				for (const edge of out) ids.push(edge.to)
+				for (const hosted of attached.get(id) ?? []) ids.push(hosted)
 			}
-			return reached
 		}
-		let reached = reach()
+		reachFrom(
+			[...nodes.values()]
+				.filter((node) => node.element.type === "startEvent")
+				.map((node) => node.element.id),
+		)
 		// A task or gateway nothing leads to, written after a path that stops short,
 		// is most often that path's next step with the arrow left out
 		// (`… > label` then `gw[xor Done?] > dispatch`): it continues the latest
 		// such path written before it. Events are not guessed at — a loose timer
 		// or message could belong anywhere.
+		const order = new Map([...nodes.keys()].map((id, index) => [id, index]))
 		for (const node of [...nodes.values()].sort((a, b) => a.line - b.line)) {
 			const { id, type } = node.element
 			if (reached.has(id) || EVENTS.has(type) || into(id).length > 0) continue
-			const open = [...nodes.values()].filter(
-				(other) =>
-					reached.has(other.element.id) &&
-					other.element.type !== "endEvent" &&
-					other.line <= node.line &&
-					outOf(other.element.id).length === 0,
-			)
-			const from = open.reduce<Node | undefined>(
-				(latest, other) => (latest === undefined || other.line >= latest.line ? other : latest),
-				undefined,
-			)
+			let from: string | undefined
+			let fromLine = 0
+			for (const other of open) {
+				const line = nodes.get(other)?.line ?? 0
+				if (line > node.line) continue
+				const later =
+					line > fromLine ||
+					(line === fromLine && (order.get(other) ?? 0) > (order.get(from ?? "") ?? 0))
+				if (from !== undefined && !later) continue
+				from = other
+				fromLine = line
+			}
 			if (from === undefined) continue
-			edges.push({ from: from.element.id, to: id, line: node.line })
-			fixes.push(`connected "${from.element.id}" to "${id}", which nothing led to`)
-			reached = reach()
+			edges.add({ from, to: id, line: node.line })
+			fixes.push(`connected "${from}" to "${id}", which nothing led to`)
+			open.delete(from)
+			reachFrom([id])
 		}
 		// What is still unreached is a fragment the model never connected, and
 		// drawing it loose is worse than leaving it out.
@@ -1595,7 +1747,9 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 				}),
 			})
 		}
-		edges = edges.filter((edge) => reached.has(edge.from) && reached.has(edge.to))
+		for (const edge of edges) {
+			if (!reached.has(edge.from) || !reached.has(edge.to)) edges.delete(edge)
+		}
 
 		// Ends: every path that stops elsewhere, including a boundary with nowhere to go.
 		const addEnds = () => {
@@ -1605,7 +1759,7 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 				const end = uniqueId(`${id}_end`, taken)
 				const name = EVENTS.has(type) ? node.element.name : undefined
 				add(end, "endEvent", node.line, name ?? "Process completed")
-				edges.push({ from: id, to: end, line: node.line })
+				edges.add({ from: id, to: end, line: node.line })
 				fixes.push(`added end event "${end}" after "${id}"`)
 			}
 		}
@@ -1616,12 +1770,12 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 		// with no decision in it (`and > it[task IT] > and`, parallel branches
 		// drawn back into their own split) is not a loop anyone meant: its flows
 		// back go, and each path then ends.
+		const ends = new Set<string>()
 		for (;;) {
-			const ends = new Set<string>()
 			const queue = [...nodes.values()]
-				.filter((node) => node.element.type === "endEvent")
+				.filter((node) => node.element.type === "endEvent" && !ends.has(node.element.id))
 				.map((node) => node.element.id)
-			for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+			for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
 				if (ends.has(id)) continue
 				ends.add(id)
 				for (const edge of into(id)) queue.push(edge.from)
@@ -1629,9 +1783,11 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 			const stuck = [...nodes.values()].filter(
 				(node) => !ends.has(node.element.id) && node.element.type !== "boundaryEvent",
 			)
-			const decision = stuck
-				.filter((node) => CONDITIONAL.has(node.element.type))
-				.sort((a, b) => b.line - a.line)[0]
+			let decision: Node | undefined
+			for (const node of stuck) {
+				if (!CONDITIONAL.has(node.element.type)) continue
+				if (decision === undefined || node.line > decision.line) decision = node
+			}
 			if (decision === undefined) {
 				if (stuck.length === 0) break
 				const inStuck = new Set(stuck.map((node) => node.element.id))
@@ -1657,7 +1813,7 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 						message: `flow ${edge.from} > ${edge.to} loops with no way out; left out`,
 					})
 				}
-				edges = edges.filter((edge) => !backs.has(edge))
+				for (const edge of backs) edges.delete(edge)
 				addEnds()
 				if (backs.size > 0) continue
 				for (const node of stuck) {
@@ -1671,7 +1827,7 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 			const id = decision.element.id
 			const end = uniqueId(`${id}_end`, taken)
 			add(end, "endEvent", decision.line, "Process completed")
-			edges.push({ from: id, to: end, line: decision.line, name: "Otherwise" })
+			edges.add({ from: id, to: end, line: decision.line, name: "Otherwise" })
 			fixes.push(`added an exit from the loop at "${id}" to end event "${end}"`)
 			asks.push({
 				line: decision.line,
@@ -1712,10 +1868,10 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 				continue
 			}
 			const end = at
-			edges = edges.filter((edge) => edge.from !== id && !chain.includes(edge.from))
+			for (const from of [id, ...chain]) for (const edge of outOf(from)) edges.delete(edge)
 			for (const step of chain) {
-				edges.push({ from: id, to: step, line: node.line })
-				edges.push({ from: step, to: end, line: node.line })
+				edges.add({ from: id, to: step, line: node.line })
+				edges.add({ from: step, to: end, line: node.line })
 			}
 			fixes.push(
 				`ran ${chain.map((c) => `"${c}"`).join(", ")} in parallel between "${id}" and "${end}", as their and nodes say`,
@@ -1726,12 +1882,11 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 		// often a question the model asked and then answered only one way.
 		const dedupe = () => {
 			const once = new Set<string>()
-			edges = edges.filter((edge) => {
+			for (const edge of edges) {
 				const key = `${edge.from}>${edge.to}`
-				if (once.has(key)) return false
+				if (once.has(key)) edges.delete(edge)
 				once.add(key)
-				return true
-			})
+			}
 		}
 		for (let removed = true; removed; ) {
 			removed = false
@@ -1770,8 +1925,8 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 					})
 					continue
 				}
-				inEdge.to = outEdge.to
-				edges = edges.filter((edge) => edge !== outEdge)
+				edges.setTarget(inEdge, outEdge.to)
+				edges.delete(outEdge)
 				nodes.delete(id)
 				problems.push({ line: node.line, message: `"${id}" has only one branch; gateway removed` })
 				if (CONDITIONAL.has(node.element.type)) {
@@ -1790,13 +1945,7 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 				removed = true
 			}
 		}
-		const once = new Set<string>()
-		edges = edges.filter((edge) => {
-			const key = `${edge.from}>${edge.to}`
-			if (once.has(key)) return false
-			once.add(key)
-			return true
-		})
+		dedupe()
 
 		// Implicit splits: a task or event with several ways out forks the token
 		// without saying so. Labelled branches are a decision. Unlabelled ones that
@@ -1824,8 +1973,8 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 					: "parallelGateway"
 			const name = decides ? `${node.element.name ?? nameFromId(id)} outcome?` : undefined
 			add(split, gatewayType, node.line, name)
-			for (const edge of out) edge.from = split
-			edges.push({ from: id, to: split, line: node.line })
+			for (const edge of out) edges.setSource(edge, split)
+			edges.add({ from: id, to: split, line: node.line })
 			if (races) {
 				// Camunda 8 waits on catch events only after an event-based gateway.
 				for (const target of targets) {
@@ -1894,8 +2043,8 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 				: "exclusiveGateway"
 		const join = uniqueId(`${target}_join`, taken)
 		add(join, joinType, node.line)
-		for (const edge of incoming) edge.to = join
-		edges.push({ from: join, to: target, line: node.line })
+		for (const edge of incoming) edges.setTarget(edge, join)
+		edges.add({ from: join, to: target, line: node.line })
 		const kind =
 			joinType === "parallelGateway" ? "and" : joinType === "inclusiveGateway" ? "or" : "xor"
 		fixes.push(`joined ${incoming.length} flows into "${target}" with ${kind} gateway "${join}"`)
@@ -2079,7 +2228,7 @@ function assemble(reader: Reader, final: boolean): ProcessTextResult {
 		taken,
 	)
 	let flowNumber = 0
-	const flows: CompactFlow[] = edges.map(({ line: _line, ...edge }) => {
+	const flows: CompactFlow[] = [...edges].map(({ line: _line, ...edge }) => {
 		let id: string
 		do id = `Flow_${++flowNumber}`
 		while (taken.has(id))
@@ -2305,7 +2454,7 @@ function keepBoundariesWithHosts(
 function fillLanes(
 	lanes: readonly CompactLane[],
 	nodes: ReadonlyMap<string, Node>,
-	edges: readonly Edge[],
+	edges: FlowEdges<Edge>,
 	fixes: string[],
 ): void {
 	const laneOf = new Map<string, CompactLane>()
@@ -2317,38 +2466,107 @@ function fillLanes(
 	}
 	const unassigned = () => [...nodes.keys()].filter((id) => !laneOf.has(id))
 	const byNeighbour = (id: string, side: "from" | "to"): CompactLane | undefined => {
-		const other = side === "from" ? "to" : "from"
-		for (const edge of edges) {
-			if (edge[other] !== id) continue
+		for (const edge of side === "from" ? edges.into(id) : edges.outOf(id)) {
 			const lane = laneOf.get(edge[side])
 			if (lane !== undefined) return lane
 		}
 		return undefined
 	}
-	// Each pass places at least one node or stops, so this ends within nodes.size passes.
-	for (let pass = 0; pass <= nodes.size; pass++) {
-		let placed = false
-		for (const id of unassigned()) {
+	// Passes over the nodes in order, each placing every node with a placed neighbour,
+	// until none is left. `ready` holds only the nodes a pass would place, by the pass
+	// and position it would reach them at, so a pass costs what it places.
+	const ids = [...nodes.keys()]
+	const at = new Map(ids.map((id, index) => [id, index]))
+	const attached = new Map<string, string[]>()
+	for (const [id, { element }] of nodes) {
+		if (element.attachedTo === undefined) continue
+		const hosted = attached.get(element.attachedTo)
+		if (hosted) hosted.push(id)
+		else attached.set(element.attachedTo, [id])
+	}
+	const ready = new MinHeap()
+	// Positions of the nodes with a placed successor, which count once `ready` is empty
+	const leading = new MinHeap()
+	const readyNeighbours = (id: string, time: number) => {
+		const next = [
+			...(attached.get(id) ?? []),
+			...edges
+				.outOf(id)
+				.map((edge) => edge.to)
+				.filter((to) => nodes.get(to)?.element.attachedTo === undefined),
+		]
+		for (const other of next) {
+			const index = at.get(other)
+			if (index === undefined || laneOf.has(other)) continue
+			// The first time after `time` that a pass is at this position
+			const pass = Math.max(0, Math.ceil((time + 1 - index) / ids.length))
+			ready.push(pass * ids.length + index)
+		}
+		for (const edge of edges.into(id)) {
+			const index = at.get(edge.from)
+			if (index !== undefined && !laneOf.has(edge.from)) leading.push(index)
+		}
+	}
+	for (const id of ids) if (laneOf.has(id)) readyNeighbours(id, -1)
+	for (let time = 0; ; ) {
+		for (let next = ready.pop(); next !== undefined; next = ready.pop()) {
+			time = next
+			const id = ids[next % ids.length] as string
+			if (laneOf.has(id)) continue
 			const host = nodes.get(id)?.element.attachedTo
 			const lane = host !== undefined ? laneOf.get(host) : byNeighbour(id, "from")
-			if (lane !== undefined) {
-				put(id, lane)
-				placed = true
-			}
+			if (lane === undefined) continue
+			put(id, lane)
+			readyNeighbours(id, time)
 		}
-		if (placed) continue
-		for (const id of unassigned()) {
-			const lane = byNeighbour(id, "to")
-			if (lane !== undefined) {
-				put(id, lane)
-				placed = true
-				break
-			}
-		}
-		if (!placed) break
+		// No predecessor left to follow: the first node with a placed successor
+		let index = leading.pop()
+		while (index !== undefined && laneOf.has(ids[index] as string)) index = leading.pop()
+		if (index === undefined) break
+		const id = ids[index] as string
+		put(id, byNeighbour(id, "to") as CompactLane)
+		time = (Math.floor(time / ids.length) + 1) * ids.length - 1
+		readyNeighbours(id, time)
 	}
 	const first = lanes[0]
 	if (first !== undefined) for (const id of unassigned()) put(id, first)
+}
+
+/** Numbers taken out smallest first. */
+class MinHeap {
+	private readonly items: number[] = []
+
+	push(value: number): void {
+		const items = this.items
+		let i = items.length
+		while (i > 0) {
+			const parent = (i - 1) >> 1
+			if ((items[parent] as number) <= value) break
+			items[i] = items[parent] as number
+			i = parent
+		}
+		items[i] = value
+	}
+
+	pop(): number | undefined {
+		const items = this.items
+		const smallest = items[0]
+		const last = items.pop()
+		if (last === undefined || items.length === 0) return smallest
+		let i = 0
+		for (;;) {
+			let child = 2 * i + 1
+			if (child >= items.length) break
+			if (child + 1 < items.length && (items[child + 1] as number) < (items[child] as number)) {
+				child++
+			}
+			if ((items[child] as number) >= last) break
+			items[i] = items[child] as number
+			i = child
+		}
+		items[i] = last
+		return smallest
+	}
 }
 
 /** The `pool` lines as black-box participants, keyed by the id they were written with. */

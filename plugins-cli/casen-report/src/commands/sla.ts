@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs"
 import type { CamundaClient } from "@bpmnkit/api"
 import type { Command, RunContext } from "@bpmnkit/cli-sdk"
-import { badge, buildReport } from "../report.js"
+import { badge, buildReport, esc } from "../report.js"
 
 interface ProcessInstanceItem {
 	processInstanceKey: string
@@ -139,7 +139,8 @@ export const slaCommand: Command = {
 				columns: [
 					{
 						header: "Process Instance",
-						render: (r) => `<span class="key">${(r as Row).processInstanceKey ?? ""}</span>`,
+						render: (r) =>
+							`<span class="key">${esc(String((r as Row).processInstanceKey ?? ""))}</span>`,
 						isHtml: true,
 					},
 					{ header: "Process", render: (r) => (r as Row).processDefinitionId ?? "" },

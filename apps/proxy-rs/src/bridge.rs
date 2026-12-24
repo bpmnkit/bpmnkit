@@ -4,10 +4,24 @@
 //! The HTTP server (tokio multi-thread) sends commands via `std::sync::mpsc`.
 //! The MCP server (single-thread) uses the sync helper methods directly.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
 static BRIDGE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/bridge.bundle.js"));
+
+/// How long one bridge call may run. All requests share the one JS thread, so a diagram
+/// that takes minutes to lay out would stop every other request too.
+const CALL_TIME_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long `execute_code` may run: model-written code, same limit as the TS proxy's sandbox.
+const CODE_TIME_LIMIT: Duration = Duration::from_secs(5);
+
+/// Heap of the JS runtime. Past it a call fails with a JS error instead of the process
+/// taking all memory; the largest diagram a request can carry (2 MB) needs far less.
+const MEMORY_LIMIT: usize = 512 * 1024 * 1024;
 
 // ── Command enum ───────────────────────────────────────────────────────────────
 
@@ -240,11 +254,22 @@ impl CoreBridge {
         let (tx, rx) = mpsc::sync_channel::<BridgeCmd>(64);
         std::thread::spawn(move || {
             let rt = rquickjs::Runtime::new().expect("QuickJS runtime init failed");
+            rt.set_memory_limit(MEMORY_LIMIT);
+            let deadline = Rc::new(Cell::new(None::<Instant>));
+            let stop_at = deadline.clone();
+            rt.set_interrupt_handler(Some(Box::new(move || {
+                stop_at.get().is_some_and(|at| Instant::now() >= at)
+            })));
             let ctx = rquickjs::Context::full(&rt).expect("QuickJS context init failed");
             ctx.with(|ctx| {
                 ctx.eval::<(), _>(BRIDGE_JS).expect("bridge.bundle.js eval failed");
             });
             while let Ok(cmd) = rx.recv() {
+                let limit = match cmd {
+                    BridgeCmd::McpExecuteCode { .. } => CODE_TIME_LIMIT,
+                    _ => CALL_TIME_LIMIT,
+                };
+                deadline.set(Some(Instant::now() + limit));
                 ctx.with(|ctx| dispatch(&ctx, cmd));
             }
         });
@@ -255,9 +280,11 @@ impl CoreBridge {
 
     async fn send<T>(&self, make_cmd: impl FnOnce(Reply<T>) -> BridgeCmd) -> anyhow::Result<T> {
         let (tx, rx) = oneshot::channel();
-        self.tx
-            .send(make_cmd(tx))
-            .map_err(|_| anyhow::anyhow!("bridge thread disconnected"))?;
+        // Not `send`: on a full queue it would block a thread of the async runtime.
+        self.tx.try_send(make_cmd(tx)).map_err(|e| match e {
+            mpsc::TrySendError::Full(_) => anyhow::anyhow!("bridge is busy, try again later"),
+            mpsc::TrySendError::Disconnected(_) => anyhow::anyhow!("bridge thread disconnected"),
+        })?;
         rx.await.map_err(|_| anyhow::anyhow!("bridge reply channel closed"))?
     }
 
@@ -450,6 +477,30 @@ mod tests {
             serde_json::json!({ "type": "xml", "xml": REFUSED })
         );
         assert_eq!(draft[1]["type"], "deployability");
+    }
+
+    #[test]
+    fn code_that_does_not_end_is_stopped() {
+        let bridge = CoreBridge::new();
+        bridge.mcp_init_sync(None).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = bridge.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(worker.mcp_execute_code_sync("for (;;) {}".into()).is_err());
+        });
+        let stopped = rx.recv_timeout(super::CODE_TIME_LIMIT * 4);
+        assert_eq!(stopped, Ok(true));
+        // The runtime is still usable.
+        assert!(bridge.mcp_get_diagram_sync().is_ok());
+    }
+
+    #[test]
+    fn code_that_fills_the_heap_is_an_error() {
+        let bridge = CoreBridge::new();
+        bridge.mcp_init_sync(None).unwrap();
+        let code = "const a = []; for (;;) a.push(new Uint8Array(1 << 24).fill(1));";
+        assert!(bridge.mcp_execute_code_sync(code.into()).is_err());
+        assert!(bridge.mcp_get_diagram_sync().is_ok());
     }
 
     #[test]

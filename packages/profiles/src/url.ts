@@ -6,7 +6,8 @@
  * forms resolve to the same `…/v2/<path>` URL, so a caller never doubles or drops the version.
  */
 export function clusterApiUrl(baseUrl: string, path: string): string {
-	const base = baseUrl.replace(/\/+$/, "")
+	// The lookbehind stops a retry at every slash of a long run that does not end the URL.
+	const base = baseUrl.replace(/(?<!\/)\/+$/, "")
 	const versioned = base.endsWith("/v2") ? base : `${base}/v2`
 	return `${versioned}/${path.replace(/^\/+/, "")}`
 }

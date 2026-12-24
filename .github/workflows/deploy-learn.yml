@@ -11,18 +11,21 @@ concurrency:
   group: deploy-learn
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: lts/*
           cache: pnpm
@@ -34,7 +37,7 @@ jobs:
         run: rustup target add wasm32-unknown-unknown
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: apps/reebe -> target
 
@@ -42,12 +45,7 @@ jobs:
         # Direct download: jetli/wasm-pack-action renames /tmp -> ~/.cargo/bin, which
         # fails with EXDEV when they are on different filesystems. Pinned: v0.9.1's
         # wasm-opt rejects current rustc output.
-        run: |
-          mkdir -p "$HOME/.cargo/bin" "$RUNNER_TEMP/wasm-pack"
-          curl -fsSL https://github.com/rustwasm/wasm-pack/releases/download/v0.15.0/wasm-pack-v0.15.0-x86_64-unknown-linux-musl.tar.gz \
-            | tar xz -C "$RUNNER_TEMP/wasm-pack" --strip-components=1
-          install -m 755 "$RUNNER_TEMP/wasm-pack/wasm-pack" "$HOME/.cargo/bin/wasm-pack"
-          wasm-pack --version
+        run: bash scripts/install-wasm-pack.sh
 
       - name: Build reebe-wasm
         run: wasm-pack build apps/reebe/crates/reebe-wasm --target web --out-dir "$GITHUB_WORKSPACE/apps/reebe-wasm"
@@ -56,7 +54,7 @@ jobs:
         run: pnpm turbo build --filter @bpmnkit/learn
 
       - name: Deploy to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -68,6 +68,9 @@ export async function handleElementTemplates(
 	const opened = workspace?.open(root)
 	if (opened && !opened.ok) return { status: opened.status, body: { error: opened.error } }
 	const configFolder = params.get("configFolder") ?? undefined
+	if (configFolder !== undefined && !isPlainFolderName(configFolder)) {
+		return bad("configFolder must be a single folder name")
+	}
 	const file = params.get("file")
 
 	if (file === null) {
@@ -77,9 +80,6 @@ export async function handleElementTemplates(
 		return { status: 200, body: { templates, problems } }
 	}
 
-	if (configFolder !== undefined && !isPlainFolderName(configFolder)) {
-		return bad("configFolder must be a single folder name")
-	}
 	const rawFile = expandHome(file)
 	if (rawFile === "") return bad("file query parameter must not be empty")
 	const absRoot = resolve(root)

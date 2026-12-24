@@ -27,6 +27,7 @@ import {
 	POOL_LINE,
 	type ProcessTextProblem,
 	TRIGGERS,
+	beforeDanglingArrow,
 	cycle,
 	duration,
 	edgeLabel,
@@ -169,9 +170,6 @@ export interface ProcessDelta {
  * ("- review is removed") would otherwise remove every word that is an id.
  */
 const ID_LIST = /^[A-Za-z_][\w.-]*(\s*,\s*[A-Za-z_][\w.-]*)*$/
-
-/** A line that ends in an arrow: the path goes on below, as in the line format. */
-const DANGLING = /\s*-{0,2}>\s*(\([^()]*\))?\s*$/
 
 const ID = /^[A-Za-z_][\w.-]*$/
 
@@ -448,7 +446,7 @@ export function parseProcessDelta(text: string): ProcessDelta {
 			removal((removed[1] ?? "").trim(), n)
 			return
 		}
-		if (DANGLING.test(line)) {
+		if (beforeDanglingArrow(line) !== undefined) {
 			carry = { text: line, line: n }
 			return
 		}
@@ -460,7 +458,7 @@ export function parseProcessDelta(text: string): ProcessDelta {
 			line,
 			message: 'the line ends with ">" and nothing follows; read without it',
 		})
-		path(rest.replace(DANGLING, ""), line)
+		path(beforeDanglingArrow(rest) ?? rest, line)
 	}
 	return delta
 }

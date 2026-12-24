@@ -263,3 +263,27 @@ fn every_finding_has_rule_message_fix() {
         assert!(!f.message.is_empty() && !f.fix.is_empty());
     }
 }
+
+#[test]
+fn a_long_requirement_chain_is_checked_for_cycles() {
+    let chain = |first: usize| {
+        let body: String = (0..3_000)
+            .map(|i| {
+                let required = if i == 0 { first } else { i - 1 };
+                format!(
+                    r##"<decision id="d{i}" name="D{i}"><informationRequirement id="q{i}"><requiredDecision href="#d{required}"/></informationRequirement><literalExpression id="l{i}"><text>1</text></literalExpression></decision>"##
+                )
+            })
+            .collect();
+        doc(&body)
+    };
+    let cycles = |xml: &str| {
+        lint_dmn(xml)
+            .iter()
+            .filter(|f| f.message.to_lowercase().contains("cycl"))
+            .count()
+    };
+    // `d0` requires a decision that does not exist, then the last one.
+    assert_eq!(cycles(&chain(9_999)), 0);
+    assert_eq!(cycles(&chain(2_999)), 1);
+}

@@ -16,7 +16,6 @@
 use std::sync::LazyLock;
 
 use bpmnkit_bpmn::js::{is_js_space, js_trim};
-use bpmnkit_bpmn::slug::unique_id;
 use bpmnkit_bpmn::BpmnElementType;
 use indexmap::{IndexMap, IndexSet};
 use regex::Regex;
@@ -93,6 +92,10 @@ pub(crate) struct Reader {
     pub current: IndexMap<String, String>,
     /// Every node declared under each written id, oldest first.
     pub declared: IndexMap<String, Vec<String>>,
+    /// The node each written id and bracket text (lower-cased) declared.
+    stated_as: IndexMap<(String, String), String>,
+    /// The number at the end of the latest id made from each written id.
+    last_number: IndexMap<String, u64>,
     pub taken: IndexSet<String>,
     pub edges: Vec<Edge>,
     pub problems: Vec<ProcessTextProblem>,
@@ -180,8 +183,11 @@ fn loose_spans(s: &str) -> Vec<(usize, usize, usize)> {
             if let Some(n) = alt(&s[q..]) {
                 out.push((p, q + n, q));
                 p = q + n;
-                continue;
+            } else {
+                // Every start in this run of whitespace ends at the same word.
+                p = q;
             }
+            continue;
         }
         p += c.len_utf8();
     }
@@ -291,12 +297,14 @@ impl Reader {
     /// TS's `line()`: reads one line; whether it added anything.
     pub fn line(&mut self, raw: &str, n: u32) -> bool {
         let mut text = js_trim(raw).to_owned();
-        if let Some((carried, _)) = &self.carry {
-            if text.is_empty() {
-                return false;
-            }
-            text = format!("{carried} {text}");
-            self.carry = None;
+        if self.carry.is_some() && text.is_empty() {
+            return false;
+        }
+        // Appended to, not copied: a path may be carried over every line of the text.
+        if let Some((mut carried, _)) = self.carry.take() {
+            carried.push(' ');
+            carried.push_str(&text);
+            text = carried;
         }
         if text.is_empty() || text.starts_with("```") || text.starts_with("//") {
             return false;
@@ -529,28 +537,37 @@ impl Reader {
         self.problems.push(ProcessTextProblem { line: n, message });
     }
 
+    /// TS's private `freeId`: `unique_id`, but counting on from the last number given to
+    /// `written`.
+    fn free_id(&mut self, written: &str) -> String {
+        let mut n = self.last_number.get(written).copied().unwrap_or(1);
+        let mut id = if n == 1 {
+            written.to_owned()
+        } else {
+            format!("{written}_{n}")
+        };
+        while self.taken.contains(&id) {
+            n += 1;
+            id = format!("{written}_{n}");
+        }
+        self.last_number.insert(written.to_owned(), n);
+        self.taken.insert(id.clone());
+        id
+    }
+
     /// TS's private `declare`: declares a node, returns the id it was stored under.
     ///
     /// `after_arrow`: whether it follows a `>` on its line. A reused id there is the next
     /// step of a path (`check > done[end Rejected]`); at the start of a line it is the model
     /// revising a node it has already written.
     fn declare(&mut self, written: &str, spec: &str, n: u32, after_arrow: bool) -> String {
-        let before: Vec<String> = self.declared.get(written).cloned().unwrap_or_default();
         // Restating a node is harmless; the same id for something else is a new node.
-        let spec_lower = spec.to_lowercase();
-        let same = before
-            .iter()
-            .find(|id| {
-                self.nodes
-                    .get(*id)
-                    .is_some_and(|node| node.spec.to_lowercase() == spec_lower)
-            })
-            .cloned();
-        if let Some(same) = same {
+        let stated = (written.to_owned(), spec.to_lowercase());
+        if let Some(same) = self.stated_as.get(&stated).cloned() {
             self.current.insert(written.to_owned(), same.clone());
             return same;
         }
-        let earlier_id = before.last().cloned();
+        let earlier_id = self.declared.get(written).and_then(|d| d.last()).cloned();
         let earlier_line = earlier_id
             .as_ref()
             .and_then(|id| self.nodes.get(id))
@@ -601,11 +618,13 @@ impl Reader {
                 host_of.insert(m.as_str().to_owned(), meant);
             }
         }
-        let id = unique_id(written, &mut self.taken);
+        let id = self.free_id(written);
         self.current.insert(written.to_owned(), id.clone());
-        let mut declared = before;
-        declared.push(id.clone());
-        self.declared.insert(written.to_owned(), declared);
+        self.declared
+            .entry(written.to_owned())
+            .or_default()
+            .push(id.clone());
+        self.stated_as.insert(stated, id.clone());
         if let Some(earlier_line) = earlier_line {
             self.problem(
                 n,

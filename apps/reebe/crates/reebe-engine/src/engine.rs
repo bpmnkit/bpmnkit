@@ -122,6 +122,67 @@ impl EngineHandle {
     }
 }
 
+/// Records written by one statement, which binds ten values for each: PostgreSQL takes at
+/// most 65 535 values and SQLite 32 766. A multi-instance activity appends one command for
+/// each item of its collection, however long that is.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_RECORDS_PER_INSERT: usize = 1_000;
+
+/// Deepest nesting of a record's payload. The databases return payloads through
+/// `serde_json`, which reads at most 127 levels: a deeper record could be written but never
+/// read again, and the partition would wait at it for ever.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_PAYLOAD_DEPTH: usize = 127;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn check_depth(payload: &serde_json::Value) -> EngineResult<()> {
+    use serde_json::Value;
+    let mut open = vec![(payload, 1)];
+    while let Some((value, depth)) = open.pop() {
+        if !value.is_array() && !value.is_object() {
+            continue;
+        }
+        if depth > MAX_PAYLOAD_DEPTH {
+            return Err(EngineError::InvalidArgument(format!(
+                "Expected values nested at most {MAX_PAYLOAD_DEPTH} levels deep"
+            )));
+        }
+        match value {
+            Value::Array(items) => open.extend(items.iter().map(|v| (v, depth + 1))),
+            Value::Object(entries) => open.extend(entries.values().map(|v| (v, depth + 1))),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn check_writers(writers: &Writers) -> EngineResult<()> {
+    let events = writers.events.iter().map(|e| &e.payload);
+    let commands = writers.commands.iter().map(|c| &c.payload);
+    events.chain(commands).try_for_each(check_depth)
+}
+
+/// Run `processing`, turning a panic into an error. A panic would end the processing loop,
+/// and end it again after each restart, since the same record comes first.
+#[cfg(not(target_arch = "wasm32"))]
+async fn catch_panic(
+    processing: impl std::future::Future<Output = EngineResult<()>>,
+) -> EngineResult<()> {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::task::Poll;
+    let mut processing = std::pin::pin!(processing);
+    // Unwind safe: the caller rolls back and drops everything the processor wrote to.
+    std::future::poll_fn(|cx| {
+        catch_unwind(AssertUnwindSafe(|| processing.as_mut().poll(cx))).unwrap_or_else(|_| {
+            Poll::Ready(Err(EngineError::Internal(
+                "The command could not be processed".to_string(),
+            )))
+        })
+    })
+    .await
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 impl Engine {
     pub fn new(
@@ -311,6 +372,10 @@ impl Engine {
     /// Append an API command to the log. Its response channel is registered before the
     /// command becomes visible, so the processor cannot answer it before anyone listens.
     async fn write_command_to_db(&self, cmd: PendingCommand) {
+        if let Err(e) = check_depth(&cmd.payload) {
+            let _ = cmd.response_tx.send(Err(e));
+            return;
+        }
         let record = DbRecord {
             partition_id: self.state.partition_id,
             position: 0,
@@ -380,7 +445,10 @@ impl Engine {
                 clock: self.state.clock.clone(),
             };
             let mut writers = Writers::new();
-            let result = match processor.process(record, &state, &mut writers).await {
+            let processed = catch_panic(processor.process(record, &state, &mut writers))
+                .await
+                .and_then(|()| check_writers(&writers));
+            let result = match processed {
                 Ok(()) => self
                     .append_results(record, &writers, &state)
                     .await
@@ -510,7 +578,9 @@ impl Engine {
                     },
                 )
                 .collect();
-            state.backend.insert_records_batch(&db_records).await?;
+            for batch in db_records.chunks(MAX_RECORDS_PER_INSERT) {
+                state.backend.insert_records_batch(batch).await?;
+            }
         }
         state
             .backend
@@ -550,5 +620,35 @@ impl Engine {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_deepest_payload_is_one_serde_json_reads_back() {
+        let nested =
+            |levels| (0..levels).fold(serde_json::json!(1), |inner, _| serde_json::json!([inner]));
+        let deepest = nested(MAX_PAYLOAD_DEPTH);
+        assert!(check_depth(&deepest).is_ok());
+        assert!(serde_json::from_str::<serde_json::Value>(&deepest.to_string()).is_ok());
+        let deeper = nested(MAX_PAYLOAD_DEPTH + 1);
+        assert!(check_depth(&deeper).is_err());
+        assert!(serde_json::from_str::<serde_json::Value>(&deeper.to_string()).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_panic_while_processing_is_an_error() {
+        let processing = async {
+            tokio::task::yield_now().await;
+            panic!("a processor failed")
+        };
+        assert!(matches!(
+            catch_panic(processing).await,
+            Err(EngineError::Internal(_))
+        ));
+        assert!(catch_panic(async { Ok(()) }).await.is_ok());
     }
 }

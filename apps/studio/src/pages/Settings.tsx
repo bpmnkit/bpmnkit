@@ -326,7 +326,8 @@ export function Settings() {
 				</div>
 				<p className="ds-lede mb-3">
 					Use <code className="ds-datum text-fg">{"{{secrets.NAME}}"}</code> in REST connector
-					fields. The proxy resolves them from environment variables.
+					fields. The proxy resolves them from environment variables. A run in the browser simulates
+					requests that use them.
 				</p>
 
 				<div className="ds-box ds-rows mb-3">
@@ -357,9 +358,10 @@ export function Settings() {
 				</div>
 
 				<p className="ds-lede text-xs">
-					Set secrets as environment variables on the proxy machine before starting it:
+					Set secrets as environment variables on the proxy machine and list their names in{" "}
+					<code className="ds-datum text-fg">BPMNKIT_SECRETS</code> before starting it:
 				</p>
-				<code className="ds-code mt-1">MY_API_KEY=value pnpm proxy</code>
+				<code className="ds-code mt-1">BPMNKIT_SECRETS=MY_API_KEY MY_API_KEY=value pnpm proxy</code>
 			</section>
 
 			{/* Theme */}

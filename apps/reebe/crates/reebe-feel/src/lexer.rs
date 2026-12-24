@@ -154,11 +154,12 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, FeelError> {
         // Identifiers and keywords
         if chars[i].is_alphabetic() || chars[i] == '_' {
             // First, check if the remaining input starts with a multi-word builtin
-            let remaining: String = chars[i..].iter().collect();
             let mut matched_mw = false;
             for kw in MULTI_WORD_BUILTINS {
-                let kw_lower = kw.to_lowercase();
-                if remaining.to_lowercase().starts_with(kw_lower.as_str()) {
+                // Only as much input as the name takes: the rest of a long expression
+                // for every word of it is quadratic.
+                let ahead: String = chars[i..].iter().take(kw.len()).collect();
+                if ahead.to_lowercase().starts_with(kw) {
                     // Make sure the match is complete (not part of a longer identifier)
                     let end_idx = i + kw.len();
                     let next_char = chars.get(end_idx);

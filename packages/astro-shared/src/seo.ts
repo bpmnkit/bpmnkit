@@ -1,5 +1,10 @@
 import { SITE } from "./site.js"
 
+/** The text of a JSON-LD script element: `<` stays escaped so no value can end it. */
+export function jsonLdText(item: object): string {
+	return JSON.stringify(item).replaceAll("<", "\\u003c")
+}
+
 /** schema.org Organization — brand identity, safe to include on every page. */
 export function organizationJsonLd() {
 	return {

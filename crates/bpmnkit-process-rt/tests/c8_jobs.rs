@@ -325,3 +325,31 @@ async fn huge_timeouts_are_clamped_not_overflowed() {
     .await;
     assert_eq!(s, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn an_oversized_retry_back_off_is_bounded() {
+    let app = router(Arc::new(Svc), None);
+    let key = create(&app, "svc", json!({})).await;
+    let job = next_job(&app).await;
+    let uri = format!("/v2/jobs/{}/failure", job["jobKey"].as_str().unwrap());
+    let (s, _) = call(
+        &app,
+        "POST",
+        &uri,
+        json!({"retries": 2, "retryBackOff": i64::MAX}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(instance_state(&app, &key).await["state"], "ACTIVE");
+    // The instance still runs: a cancel reaches it.
+    let (s, _) = call(
+        &app,
+        "POST",
+        &format!("/v2/process-instances/{key}/cancellation"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    wait_state(&app, &key, "TERMINATED").await;
+}

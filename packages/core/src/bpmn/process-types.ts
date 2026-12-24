@@ -533,7 +533,9 @@ const propertyKey = (name: string): string => (IDENTIFIER.test(name) ? name : JS
 
 const literal = (value: string): string => JSON.stringify(value)
 
-const comment = (text: string): string => text.replace(/\*\//g, "*\\/").replace(/[\r\n]+/g, " ")
+// U+2028 and U+2029 end a line comment too
+const comment = (text: string): string =>
+	text.replace(/\*\//g, "*\\/").replace(/[\r\n\u2028\u2029]+/g, " ")
 
 const union = (values: readonly string[], empty = "never"): string =>
 	values.length === 0 ? empty : values.map(literal).join(" | ")

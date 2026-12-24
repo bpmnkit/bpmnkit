@@ -6,11 +6,25 @@ import {
 	orderNamedArgs,
 	parseTemporal,
 } from "./builtins.js"
+import {
+	MAX_ITERATIONS,
+	charge,
+	chargeFor,
+	checkLength,
+	enter,
+	hold,
+	holding,
+	leave,
+	limited,
+	release,
+} from "./limits.js"
 import type { FeelContext, FeelFunction, FeelValue } from "./types.js"
 import {
 	FeelNumber,
 	fromJs,
+	getEntry,
 	getProperty,
+	isCallable,
 	isFeelContext,
 	isFeelDate,
 	isFeelDateTime,
@@ -21,6 +35,8 @@ import {
 	isFeelRange,
 	isFeelTime,
 	isFeelYearsMonthsDuration,
+	isTemporal,
+	setEntry,
 } from "./types.js"
 
 /**
@@ -83,12 +99,12 @@ function convertVars(vars: Record<string, unknown>): Record<string, FeelValue> {
 
 /** Evaluates an expression. Plain JS numbers in `ctx` are taken as FEEL numbers. */
 export function evaluate(node: FeelNode, ctx: EvalContext): FeelValue {
-	return evalNode(node, toScope(ctx))
+	return limited(() => evalNode(node, toScope(ctx)))
 }
 
 function lookupVar(ctx: Scope, name: string): FeelValue {
 	if (name === "?") return ctx.input ?? null
-	const v = ctx.vars[name]
+	const v = getEntry(ctx.vars, name)
 	if (v !== undefined) return v
 	if (ctx.parent) return lookupVar(ctx.parent, name)
 	return null
@@ -111,18 +127,11 @@ function childCtx(parent: Scope, vars: Record<string, FeelValue> = {}): Scope {
  * called `item` is the element's own, not the element.
  */
 function filterCtx(parent: Scope, item: FeelValue): Scope {
-	const vars: Record<string, FeelValue> = { item }
-	if (isFeelContext(item)) Object.assign(vars, item)
-	return childCtx(parent, vars)
+	const scope = childCtx(parent, { item })
+	return isFeelContext(item) ? childCtx(scope, item) : scope
 }
 
-/**
- * Most elements a range expands to, and most binding combinations one
- * `for`/`some`/`every` visits. Beyond it the expression is null instead of
- * running for minutes or exhausting memory; Camunda has no such bound. The
- * Rust `bpmnkit-feel` uses the same number so both evaluators agree.
- */
-export const MAX_ITERATIONS = 1_000_000
+export { MAX_ITERATIONS }
 
 /**
  * Expands the domain of a `for`/`some`/`every` binding into the values to
@@ -150,9 +159,14 @@ function numberSpan(from: FeelNumber, to: FeelNumber): FeelValue[] | null {
 	const step = from.le(to) ? FeelNumber.ONE : FeelNumber.ONE.neg()
 	const up = step.sign() > 0
 	const values: FeelValue[] = []
-	for (let v = from; up ? v.le(to) : v.ge(to); v = v.add(step)) {
+	for (let v = from; up ? v.le(to) : v.ge(to); ) {
 		if (values.length >= MAX_ITERATIONS) return null
 		values.push(v)
+		const next = v.add(step)
+		// The step is lost to rounding, so the span would never end. Found at once, as every
+		// comparison of such large numbers is slow.
+		if (next.eq(v)) return null
+		v = next
 	}
 	return values
 }
@@ -287,7 +301,7 @@ function DAYS_IN_MONTH_TABLE(y: number, m: number): number {
 function dateToEpochDays(d: import("./types.js").FeelDate): number {
 	const y = d.year - 1
 	let days = 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400)
-	for (let m = 1; m < d.month; m++) days += DAYS_IN_MONTH_TABLE(d.year, m)
+	for (let m = 1; m < d.month && m <= 12; m++) days += DAYS_IN_MONTH_TABLE(d.year, m)
 	days += d.day
 	return days - 719163
 }
@@ -349,6 +363,25 @@ function epochSecondsToDateTime(
 // -------------------------------------------------------------------------
 
 function evalNode(node: FeelNode, ctx: Scope): FeelValue {
+	enter()
+	const value = evalKind(node, ctx)
+	leave()
+	return value
+}
+
+/** Evaluates nodes whose values are kept together, counting what they hold meanwhile. */
+function evalAll(nodes: FeelNode[], ctx: Scope): FeelValue[] {
+	const before = holding()
+	const values = nodes.map((node) => {
+		const value = evalNode(node, ctx)
+		hold(value)
+		return value
+	})
+	release(before)
+	return values
+}
+
+function evalKind(node: FeelNode, ctx: Scope): FeelValue {
 	switch (node.kind) {
 		case "null":
 			return null
@@ -379,22 +412,26 @@ function evalNode(node: FeelNode, ctx: Scope): FeelValue {
 		}
 
 		case "binary":
-			return evalBinary(node.op, node.left, node.right, ctx)
+			return evalOperators(node, ctx)
 
 		case "list":
-			return node.items.map((item) => evalNode(item, ctx))
+			return evalAll(node.items, ctx)
 
 		case "context": {
 			// Entries are evaluated in order in a scope that already holds the
 			// preceding ones, so `{a: 1, b: a + 1}` resolves `a` in `b`.
 			const result: FeelContext = {}
 			const entryCtx = childCtx(ctx, result)
+			const before = holding()
 			for (const entry of node.entries) {
 				// A key given twice names two different values, which is not a
 				// context at all.
-				if (entry.key in result) return null
-				result[entry.key] = evalNode(entry.value, entryCtx)
+				if (Object.hasOwn(result, entry.key)) return null
+				const value = evalNode(entry.value, entryCtx)
+				hold(value)
+				setEntry(result, entry.key, value)
 			}
+			release(before)
 			return result
 		}
 
@@ -415,6 +452,7 @@ function evalNode(node: FeelNode, ctx: Scope): FeelValue {
 			if (base === null) return null
 			// Path on a list maps over elements
 			if (isFeelList(base)) {
+				charge(base.length >> 4)
 				return base.map((item) => getProperty(item, node.key))
 			}
 			return getProperty(base, node.key)
@@ -434,7 +472,13 @@ function evalNode(node: FeelNode, ctx: Scope): FeelValue {
 				const val = base[Math.floor(idx)]
 				return val !== undefined ? val : null
 			}
-			return base.filter((item) => evalNode(node.condition, filterCtx(ctx, item)) === true)
+			// The first item's answer is known already; asking again would double the work at
+			// every level of a filter nested in a condition.
+			return base.filter((item, i) => {
+				if (i === 0) return first === true
+				charge(1)
+				return evalNode(node.condition, filterCtx(ctx, item)) === true
+			})
 		}
 
 		case "call":
@@ -443,17 +487,21 @@ function evalNode(node: FeelNode, ctx: Scope): FeelValue {
 		case "call-expr": {
 			const target = evalNode(node.target, ctx)
 			if (!isFeelFunction(target)) return null
-			return target.call(node.args.map((a) => evalNode(a, ctx)))
+			return callBuiltin(target, evalAll(node.args, ctx), "")
 		}
 
 		case "call-named": {
 			const argNames = node.args.map((a) => a.name)
-			const values = node.args.map((a) => evalNode(a.value, ctx))
+			const values = evalAll(
+				node.args.map((a) => a.value),
+				ctx,
+			)
 			const builtin = getBuiltin(node.callee)
 			if (builtin) {
 				const order = orderNamedArgs(node.callee, argNames)
 				if (order === null) return null
-				return builtin.call(order.map((idx) => values[idx] ?? null))
+				const args = order.map((idx) => values[idx] ?? null)
+				return callBuiltin(builtin, args, node.callee)
 			}
 			const fn = lookupVar(ctx, node.callee)
 			if (!isFeelFunction(fn)) return null
@@ -476,6 +524,7 @@ function evalNode(node: FeelNode, ctx: Scope): FeelValue {
 			const val = evalNode(node.value, ctx)
 			const low = evalNode(node.low, ctx)
 			const high = evalNode(node.high, ctx)
+			chargeFor(val)
 			const cmpLow = compareValues(val, low)
 			const cmpHigh = compareValues(val, high)
 			if (cmpLow === null || cmpHigh === null) return null
@@ -497,13 +546,17 @@ function evalNode(node: FeelNode, ctx: Scope): FeelValue {
 			return {
 				type: "function",
 				paramNames: node.params,
-				call: (args: FeelValue[]) => {
-					const vars: Record<string, FeelValue> = {}
-					for (let i = 0; i < node.params.length; i++) {
-						vars[node.params[i] ?? ""] = args[i] ?? null
-					}
-					return evalNode(node.body, childCtx(ctx, vars))
-				},
+				// A function can outlive the evaluation that made it, hence a limit of its own.
+				call: (args: FeelValue[]) =>
+					limited(() => {
+						// A call sets up a scope and evaluates a body: about four steps of a loop.
+						charge(4)
+						const vars: Record<string, FeelValue> = {}
+						for (let i = 0; i < node.params.length; i++) {
+							setEntry(vars, node.params[i] ?? "", args[i] ?? null)
+						}
+						return evalNode(node.body, childCtx(ctx, vars))
+					}),
 			} satisfies FeelFunction
 
 		case "any-input":
@@ -527,15 +580,34 @@ function evalNode(node: FeelNode, ctx: Scope): FeelValue {
 	}
 }
 
+/**
+ * Evaluates `a + b + c` in a loop over its operators, which nest to the left, so that a long
+ * chain takes one level of the evaluation's depth instead of one per operator.
+ */
+function evalOperators(node: FeelNode & { kind: "binary" }, ctx: Scope): FeelValue {
+	const chain = [node]
+	let first = node.left
+	while (first.kind === "binary") {
+		chain.push(first)
+		first = first.left
+	}
+	let value = evalNode(first, ctx)
+	for (let i = chain.length - 1; i >= 0; i--) {
+		const { op, right } = chain[i] as FeelNode & { kind: "binary" }
+		value = evalBinary(op, value, right, ctx)
+	}
+	return value
+}
+
 function evalBinary(
 	op: import("./ast.js").BinaryOp,
-	leftNode: FeelNode,
+	left: FeelValue,
 	rightNode: FeelNode,
 	ctx: Scope,
 ): FeelValue {
 	// Short-circuit for and/or
 	if (op === "and") {
-		const l = evalNode(leftNode, ctx)
+		const l = left
 		if (l === false) return false
 		const r = evalNode(rightNode, ctx)
 		if (r === false) return false
@@ -543,14 +615,13 @@ function evalBinary(
 		return l === true && r === true ? true : null
 	}
 	if (op === "or") {
-		const l = evalNode(leftNode, ctx)
+		const l = left
 		if (l === true) return true
 		const r = evalNode(rightNode, ctx)
 		if (r === true) return true
 		return l === false && r === false ? false : null
 	}
 
-	const left = evalNode(leftNode, ctx)
 	const right = evalNode(rightNode, ctx)
 
 	if (op === "=" || op === "!=") {
@@ -559,6 +630,7 @@ function evalBinary(
 		if (left !== null && right !== null && typeTag(left) !== typeTag(right)) return null
 		// Temporal values are equal when they name the same point, however
 		// each was written: 12:00-01:00 and 17:00+04:00 are one instant.
+		chargeFor(left)
 		const instant = isTemporal(left) ? compareValues(left, right) : null
 		const equal = instant !== null ? instant === 0 : deepEqual(left, right)
 		return op === "=" ? equal : !equal
@@ -571,6 +643,7 @@ function evalBinary(
 			return op === "+" ? left.add(right) : left.sub(right)
 		}
 		if (typeof left === "string" && typeof right === "string" && op === "+") {
+			checkLength(left.length + right.length)
 			return left + right
 		}
 		if (op === "+") return addDuration(left, right)
@@ -610,6 +683,7 @@ function evalBinary(
 	}
 
 	// Comparison
+	chargeFor(left)
 	const cmp = compareValues(left, right)
 	if (cmp === null) return null
 	if (op === "<") return cmp < 0
@@ -654,19 +728,52 @@ function orderArgs(
 	})
 }
 
+/** Built-ins that answer without going through their arguments. */
+const CONSTANT_TIME = new Set([
+	"count",
+	"is empty",
+	"is defined",
+	"get value",
+	"get or else",
+	"not",
+])
+
+/** Calls a function that may go through all of its arguments, however long they are. */
+function callBuiltin(fn: FeelFunction, args: FeelValue[], name: string): FeelValue {
+	charge(1)
+	if (!CONSTANT_TIME.has(name)) chargeFor(...args)
+	const result = fn.call(args)
+	if (typeof result === "string") checkLength(result.length)
+	return result
+}
+
 function evalCall(callee: string, argNodes: FeelNode[], ctx: Scope): FeelValue {
 	const builtin = getBuiltin(callee)
 	if (builtin) {
-		const args = argNodes.map((a) => evalNode(a, ctx))
-		return builtin.call(args)
+		return callBuiltin(builtin, evalAll(argNodes, ctx), callee)
 	}
 	const fn = lookupVar(ctx, callee)
-	if (fn === null || typeof fn !== "object" || !("call" in fn)) return null
-	const args = argNodes.map((a) => evalNode(a, ctx))
-	return (fn as FeelFunction).call(args)
+	if (!isCallable(fn)) return null
+	return fn.call(evalAll(argNodes, ctx))
 }
 
 type Binding = { name: string; domain: FeelNode }
+
+/** Whether every use of `name` under `node` is `name[…]`, evaluated right there. */
+function onlyIndexed(node: unknown, name: string): boolean {
+	if (Array.isArray(node)) return node.every((n) => onlyIndexed(n, name))
+	if (typeof node !== "object" || node === null) return true
+	const n = node as { kind?: string; name?: string; callee?: string; base?: unknown }
+	if (n.kind === "name" && n.name === name) return false
+	if ((n.kind === "call" || n.kind === "call-named") && n.callee === name) return false
+	// A function may run later, when the list has grown.
+	if (n.kind === "function-def") return !mentions(node, name)
+	const base = n.base as { kind?: string; name?: string } | undefined
+	if (n.kind === "filter" && base?.kind === "name" && base.name === name) {
+		return onlyIndexed((node as { condition?: unknown }).condition, name)
+	}
+	return Object.values(node).every((v) => onlyIndexed(v, name))
+}
 
 /** Whether `name` occurs anywhere under `node` as a name or a callee (conservatively). */
 function mentions(node: unknown, name: string): boolean {
@@ -686,9 +793,14 @@ function mentions(node: unknown, name: string): boolean {
 function evalFor(bindings: Binding[], body: FeelNode, ctx: Scope): FeelValue {
 	const results: FeelValue[] = []
 	let failed = false
+	let steps = 0
+	const maxSteps = bindings.length * MAX_ITERATIONS
 	// Copying the results for `partial` on every iteration is quadratic, so it is bound
 	// only when the body can read it.
 	const readsPartial = mentions(body, "partial")
+	// Nor is a copy needed where the body only picks items out of the list.
+	const picksPartial = readsPartial && onlyIndexed(body, "partial")
+	const before = holding()
 
 	const iterate = (idx: number, scope: Scope): void => {
 		if (failed) return
@@ -697,9 +809,14 @@ function evalFor(bindings: Binding[], body: FeelNode, ctx: Scope): FeelValue {
 				failed = true
 				return
 			}
-			results.push(
-				evalNode(body, readsPartial ? childCtx(scope, { partial: [...results] }) : scope),
-			)
+			let bodyScope = scope
+			if (readsPartial) {
+				if (!picksPartial) charge(results.length >> 6)
+				bodyScope = childCtx(scope, { partial: picksPartial ? results : [...results] })
+			}
+			const value = evalNode(body, bodyScope)
+			hold(value)
+			results.push(value)
 			return
 		}
 		const binding = bindings[idx]
@@ -710,11 +827,18 @@ function evalFor(bindings: Binding[], body: FeelNode, ctx: Scope): FeelValue {
 			return
 		}
 		for (const value of domain) {
+			if (failed) return
+			charge(1)
+			if (++steps > maxSteps) {
+				failed = true
+				return
+			}
 			iterate(idx + 1, childCtx(scope, { [binding.name]: value }))
 		}
 	}
 
 	iterate(0, ctx)
+	release(before)
 	return failed ? null : results
 }
 
@@ -734,6 +858,8 @@ function evalQuantifier(
 	let sawUnknown = false
 	let failed = false
 	let visited = 0
+	let steps = 0
+	const maxSteps = bindings.length * MAX_ITERATIONS
 
 	const visit = (idx: number, scope: Scope): void => {
 		if (failed) return
@@ -757,6 +883,12 @@ function evalQuantifier(
 			return
 		}
 		for (const value of domain) {
+			if (failed) return
+			charge(1)
+			if (++steps > maxSteps) {
+				failed = true
+				return
+			}
 			visit(idx + 1, childCtx(scope, { [binding.name]: value }))
 		}
 	}
@@ -771,17 +903,6 @@ function asBoolean(v: FeelValue): boolean | null {
 	return typeof v === "boolean" ? v : null
 }
 
-/** True for the values that name a point in time or a length of it. */
-function isTemporal(v: FeelValue): boolean {
-	return (
-		isFeelDate(v) ||
-		isFeelTime(v) ||
-		isFeelDateTime(v) ||
-		isFeelDayTimeDuration(v) ||
-		isFeelYearsMonthsDuration(v)
-	)
-}
-
 /** The FEEL type of a value, for deciding whether two values are comparable. */
 function typeTag(v: FeelValue): string {
 	if (v === null) return "null"
@@ -789,8 +910,7 @@ function typeTag(v: FeelValue): string {
 	if (Array.isArray(v)) return "list"
 	const t = typeof v
 	if (t !== "object") return t
-	const tagged = (v as { type?: unknown }).type
-	return typeof tagged === "string" ? tagged : "context"
+	return isFeelContext(v) ? "context" : (v as { type: string }).type
 }
 
 function deepEqual(a: FeelValue, b: FeelValue): boolean {
@@ -877,7 +997,7 @@ function checkInstanceOf(val: FeelValue, typeName: string): boolean {
 		case "context":
 			return isFeelContext(val)
 		case "function":
-			return typeof val === "object" && val !== null && "call" in val
+			return isCallable(val)
 		case "Any":
 		case "any":
 			return true
@@ -919,6 +1039,7 @@ function isNode(value: unknown): value is FeelNode {
 }
 
 function unaryTestValue(node: FeelNode, input: FeelValue, ctx: Scope): FeelValue {
+	chargeFor(input)
 	const withInput: Scope = { ...ctx, input }
 	const result = evalNode(node, withInput)
 	// A boolean that does not depend on `?` (the literal `true` in a boolean input
@@ -931,6 +1052,7 @@ function unaryTestValue(node: FeelNode, input: FeelValue, ctx: Scope): FeelValue
 	if (isFeelRange(result)) return testIncludes(result, input)
 	// List result → any element matches
 	if (isFeelList(result)) {
+		chargeFor(result)
 		let unknown = false
 		for (const item of result) {
 			const match = testIncludes(item, input)
@@ -951,7 +1073,7 @@ function unaryTestValue(node: FeelNode, input: FeelValue, ctx: Scope): FeelValue
  * either matches or it does not, so an unknown answer is not a match.
  */
 export function evaluateUnaryTest(node: FeelNode, input: unknown, ctx: EvalContext): boolean {
-	return unaryTestValue(node, fromJs(input), toScope(ctx)) === true
+	return limited(() => unaryTestValue(node, fromJs(input), toScope(ctx))) === true
 }
 
 /** Evaluate a full unary-test node (the root returned by parseUnaryTests). */

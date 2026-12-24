@@ -122,11 +122,17 @@ fn parameter_name(value: Option<&Expr>) -> Result<String, String> {
 
 /// `a.b.c` for a reference to a variable or a path into one, as FEEL's `Ref` names it.
 fn reference(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::Name(name) => Some(name.clone()),
-        Expr::Path(base, key) => reference(base).map(|base| format!("{base}.{key}")),
-        _ => None,
+    let (mut expr, mut keys) = (expr, Vec::new());
+    while let Expr::Path(base, key) = expr {
+        keys.push(key.as_str());
+        expr = base;
     }
+    let Expr::Name(name) = expr else {
+        return None;
+    };
+    keys.push(name);
+    keys.reverse();
+    Some(keys.join("."))
 }
 
 /// How Zeebe's extractor shows a value of the wrong kind: a literal by its value,
@@ -193,9 +199,22 @@ fn scala_class(expr: &Expr) -> String {
     }
 }
 
+/// Levels of an expression an error message shows: a long run of operators is a tree as
+/// deep as it is long, and printing it recurses.
+const MAX_TREE_DEPTH: usize = 100;
+
 /// `expr` as the FEEL engine's (feel-scala's) expression tree prints itself (a Scala
 /// case class's `toString`), which Zeebe's messages show for a value of the wrong kind.
 fn scala_tree(expr: &Expr) -> String {
+    scala_tree_to(expr, MAX_TREE_DEPTH)
+}
+
+/// [`scala_tree`], with `...` for what is more than `depth` levels down.
+fn scala_tree_to(expr: &Expr, depth: usize) -> String {
+    let Some(depth) = depth.checked_sub(1) else {
+        return "...".to_string();
+    };
+    let scala_tree = |expr: &Expr| scala_tree_to(expr, depth);
     let two =
         |name: &str, a: &Expr, b: &Expr| format!("{name}({},{})", scala_tree(a), scala_tree(b));
     let list = |items: Vec<String>| format!("List({})", items.join(", "));
@@ -324,6 +343,55 @@ mod tests {
 
     // The cases of Zeebe's AdHocSubProcessElementsVariableTest (COMPLEX_TOOL and
     // SERVICE_TASK) and TaggedParameterExtractorTest.
+    #[test]
+    fn deep_nesting_has_no_parameters() {
+        let nested = |n: usize| format!("=fromAi(a) + {}1{}", "(".repeat(n), ")".repeat(n));
+        assert_eq!(from_ai_parameters(&nested(40)).unwrap().len(), 1);
+        for (open, close) in [
+            ("(", ")"),
+            ("[", "]"),
+            ("f(", ")"),
+            ("{a: ", "}"),
+            ("if a then b else ", ""),
+            ("not ", ""),
+            ("a in [", "]"),
+        ] {
+            let source = format!(
+                "=fromAi(a) + {}1{}",
+                open.repeat(10_000),
+                close.repeat(10_000)
+            );
+            assert!(from_ai_parameters(&source).unwrap().is_empty(), "{open}");
+        }
+    }
+
+    #[test]
+    fn long_runs_of_operators_are_bounded() {
+        for link in ["+1", ".b", "[1]", " and b", "*2"] {
+            let source = |n: usize| format!("=fromAi(a){}", link.repeat(n));
+            assert_eq!(
+                from_ai_parameters(&source(1_999)).unwrap().len(),
+                1,
+                "{link}"
+            );
+            assert!(
+                from_ai_parameters(&source(50_000)).unwrap().is_empty(),
+                "{link}"
+            );
+        }
+        // The message for a value of the wrong kind shows only its outer levels.
+        let error = from_ai_parameters(&format!("=fromAi(f(){})", ".b".repeat(1_999))).unwrap_err();
+        assert!(error.contains("...") && error.len() < 3_000, "{error}");
+    }
+
+    #[test]
+    fn many_words_are_read_in_linear_time() {
+        let source = format!("=fromAi(a) = [{}]", "word, ".repeat(50_000));
+        let start = std::time::Instant::now();
+        assert_eq!(from_ai_parameters(&source).unwrap().len(), 1);
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    }
+
     #[test]
     fn names_a_parameter_by_its_whole_reference() {
         assert_eq!(

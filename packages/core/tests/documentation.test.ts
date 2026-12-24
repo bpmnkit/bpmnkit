@@ -4,7 +4,7 @@ import { Bpmn } from "../src/bpmn/index.js"
 import { Dmn } from "../src/dmn/index.js"
 import { renderDocumentationDocx } from "../src/doc/docx.js"
 import { renderDocumentationHtml } from "../src/doc/html.js"
-import { renderDocumentationMarkdown } from "../src/doc/markdown.js"
+import { documentationToMarkdown, renderDocumentationMarkdown } from "../src/doc/markdown.js"
 import { buildProcessDocumentation } from "../src/doc/model.js"
 import { humanizeDuration } from "../src/doc/model.js"
 import { Form } from "../src/form/index.js"
@@ -329,6 +329,12 @@ describe("renderDocumentationHtml", () => {
 })
 
 describe("renderDocumentationMarkdown", () => {
+	it("keeps an id with a carriage return inside its code span", () => {
+		const xml = `<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d" targetNamespace="t"><bpmn:process id="a&#13;&#13;b"/></bpmn:definitions>`
+		const text = renderDocumentationMarkdown(Bpmn.parse(xml))
+		expect(text).toContain("`a  b`")
+	})
+
 	const md = renderDocumentationMarkdown(defs(), options())
 
 	it("has headings and tables in flow order", () => {
@@ -421,5 +427,28 @@ describe("renderDocumentationDocx", () => {
 		)
 		expect(document).toContain("Bell here")
 		expect(() => parseXml(document ?? "")).not.toThrow()
+	})
+})
+
+describe("long and unusual text", () => {
+	const empty = { title: "x", processes: [], messageFlows: [], decisions: [], forms: [] }
+
+	it("reads a long number in a duration in linear time", () => {
+		const digits = "1".repeat(1_000_000)
+		expect(humanizeDuration(`P${digits}D`)).toBe(`${digits} days`)
+		expect(humanizeDuration("P1.5Y2M")).toBe("1.5 years 2 months")
+	})
+
+	it("escapes a title with many blank lines in linear time", () => {
+		const blank = "\n".repeat(500_000)
+		const md = documentationToMarkdown({ ...empty, title: `a${blank}  - b` })
+		expect(md).toContain(`a${blank}  \\- b`)
+	})
+
+	it("closes a code span only after content that holds backticks", () => {
+		const id = "a``<b>"
+		const process = { id, title: "p", executable: true, lanes: [], elements: [] }
+		const md = documentationToMarkdown({ ...empty, processes: [process] })
+		expect(md).toContain("Process ID ``` a``<b> ```")
 	})
 })

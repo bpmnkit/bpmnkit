@@ -77,7 +77,7 @@ docker run -d --name reebe-pg \
   -p 5432:5432 postgres:16-alpine
 
 # Run Reebe
-REEBE_DATABASE__URL=postgres://reebe:reebe@localhost:5432/reebe \
+REEBE_DATABASE_URL=postgres://reebe:reebe@localhost:5432/reebe \
   ./target/release/reebe-server
 ```
 
@@ -123,10 +123,14 @@ Reebe is configured via a TOML file (default: `config.toml`) with environment va
 
 ```toml
 [server]
-# Interface to bind to
-host = "0.0.0.0"
+# Address to listen on: this machine only. "0.0.0.0" also lets other machines in.
+host = "127.0.0.1"
 # Port for the REST API (Camunda 8 compatible at /v2/*)
 port = 8080
+# Browser origins allowed besides bpmnkit.com, Studio and local ones ("*" for every website)
+allowed_origins = []
+# Host names answered besides localhost
+allowed_hosts = []
 
 [database]
 # PostgreSQL connection URL
@@ -165,16 +169,31 @@ format = "text"
 
 ### Environment variable overrides
 
-Configuration keys map to environment variables with the `REEBE_` prefix and `__` as the
-section separator:
+These environment variables override the configuration file:
 
 ```
-REEBE_DATABASE__URL=postgres://...
-REEBE_SERVER__PORT=8080
+REEBE_DATABASE_URL=postgres://...
+REEBE_PORT=8080
 RUST_LOG=reebe=info
 ```
 
 See `.env.example` for a full list.
+
+### Who can reach the server
+
+Authentication is off by default, so the server listens on `127.0.0.1` and answers browser pages
+only from bpmnkit.com, Studio, the desktop app and `localhost`. Programs on the same machine are
+not restricted. To open it up:
+
+| Flag | Environment variable | `[server]` key | Effect |
+|---|---|---|---|
+| `--host 0.0.0.0` | `REEBE_HOST` | `host` | Listen on other addresses (REST and gRPC) |
+| `--allowed-origins <list>` | `REEBE_ALLOWED_ORIGINS` | `allowed_origins` | More browser origins, comma-separated; `*` for every website |
+| `--allowed-hosts <list>` | `REEBE_ALLOWED_HOSTS` | `allowed_hosts` | More `Host` names. Checked on a loopback address, and elsewhere once this is set |
+
+The Docker image sets `REEBE_HOST=0.0.0.0`, and the Compose files publish its ports on `127.0.0.1`
+and set `REEBE_ALLOWED_HOSTS=reebe`, the service's name for other containers.
+Turn on `[auth]` before other machines can reach the server.
 
 ---
 
@@ -436,8 +455,8 @@ Reports PI/s (process instances per second), average latency, and error count.
 
 | Variable | Description | Default |
 |---|---|---|
-| `REEBE_DATABASE__URL` | PostgreSQL connection URL | `postgres://zeebe:zeebe@localhost:5432/zeebe` |
-| `REEBE_SERVER__PORT` | HTTP port | `8080` |
+| `REEBE_DATABASE_URL` | PostgreSQL connection URL | `postgres://zeebe:zeebe@localhost:5432/zeebe` |
+| `REEBE_PORT` | HTTP port | `8080` |
 | `RUST_LOG` | Log filter (see `tracing-subscriber`) | `reebe=info` |
 
 ---

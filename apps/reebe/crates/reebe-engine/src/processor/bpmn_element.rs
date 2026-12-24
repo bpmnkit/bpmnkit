@@ -19,6 +19,11 @@ use reebe_db::state::jobs::Job;
 use reebe_db::state::variables::Variable;
 use std::sync::Arc;
 
+/// The deepest nesting of called process instances, as in the TypeScript engine (its
+/// `maxCallDepth`): an instance that was not called is at depth 0. Processes that call each
+/// other would otherwise start instances for ever.
+const MAX_CALL_DEPTH: i64 = 1_000;
+
 pub struct BpmnElementProcessor;
 
 #[async_trait]
@@ -1145,6 +1150,29 @@ impl BpmnElementProcessor {
                 // COMPLETE_ELEMENT is fired when the subprocess end event fires (see complete_element).
             }
             reebe_bpmn::FlowElement::CallActivity(ca) => {
+                let depth = 1 + state
+                    .backend
+                    .count_calling_process_instances(process_instance_key, MAX_CALL_DEPTH)
+                    .await?;
+                if depth > MAX_CALL_DEPTH {
+                    writers.commands.push(CommandToWrite {
+                        value_type: "INCIDENT".to_string(),
+                        intent: "CREATE".to_string(),
+                        key: 0,
+                        payload: serde_json::json!({
+                            "errorType": "CALLED_ELEMENT_ERROR",
+                            "errorMessage": format!(
+                                "Call activity '{element_id}' would be nested {depth} calls deep, more than the {MAX_CALL_DEPTH} that are allowed"
+                            ),
+                            "processInstanceKey": process_instance_key.to_string(),
+                            "elementInstanceKey": ei_key.to_string(),
+                            "bpmnProcessId": bpmn_process_id,
+                            "tenantId": tenant_id,
+                        }),
+                    });
+                    return Ok(());
+                }
+
                 // Spawn a child process instance and wait for it to complete.
                 state
                     .backend

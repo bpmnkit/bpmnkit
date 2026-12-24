@@ -59,12 +59,12 @@ const EXAMPLES: Array<{
 	},
 ]
 
-function renderValue(v: FeelValue): { html: string; cssClass: string } {
-	if (v === null) return { html: "null", cssClass: "null-val" }
-	if (typeof v === "boolean") return { html: String(v), cssClass: v ? "bool-true" : "bool-false" }
-	if (isFeelNumber(v)) return { html: v.toString(), cssClass: "number" }
-	if (typeof v === "string") return { html: `"${v}"`, cssClass: "string" }
-	return { html: formatFeelValue(v), cssClass: "" }
+function renderValue(v: FeelValue): { text: string; cssClass: string } {
+	if (v === null) return { text: "null", cssClass: "null-val" }
+	if (typeof v === "boolean") return { text: String(v), cssClass: v ? "bool-true" : "bool-false" }
+	if (isFeelNumber(v)) return { text: v.toString(), cssClass: "number" }
+	if (typeof v === "string") return { text: `"${v}"`, cssClass: "string" }
+	return { text: formatFeelValue(v), cssClass: "" }
 }
 
 /**
@@ -113,9 +113,9 @@ export function buildFeelPlaygroundPanel(
 			errorsEl.textContent = ""
 			if (!ast) return
 			const val = evaluate(ast, { vars })
-			const { html, cssClass } = renderValue(val)
+			const { text, cssClass } = renderValue(val)
 			resultEl.className = `feel-playground__result ${cssClass}`
-			resultEl.innerHTML = html
+			resultEl.textContent = text
 		} else {
 			const input = vars["?"] ?? null
 			const { ast, errors } = parseUnaryTests(src)
@@ -126,9 +126,9 @@ export function buildFeelPlaygroundPanel(
 			errorsEl.textContent = ""
 			if (!ast) return
 			const result = evaluateUnaryTests(ast, input, { vars, input })
-			const { html, cssClass } = renderValue(result)
+			const { text, cssClass } = renderValue(result)
 			resultEl.className = `feel-playground__result ${cssClass}`
-			resultEl.innerHTML = html
+			resultEl.textContent = text
 		}
 	}
 

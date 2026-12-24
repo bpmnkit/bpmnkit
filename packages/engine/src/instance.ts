@@ -38,23 +38,57 @@ export interface EventRefs {
 	readonly messageCorrelationKeys: ReadonlyMap<string, string>
 }
 
+/** Zeebe's own default for how deep call activities nest. */
+export const DEFAULT_MAX_CALL_DEPTH = 1_000
+/** Far above a real multi-instance body, far below what exhausts memory. */
+export const DEFAULT_MAX_LOOP_INSTANCES = 100_000
+/** A running instance takes tens of kilobytes, so 10 000 at once stay within a few hundred megabytes. */
+export const DEFAULT_MAX_PROCESS_INSTANCES = 10_000
+/** 50 elements for each of 10 000 instances; reached after a few seconds of nothing but activations. */
+export const DEFAULT_MAX_ELEMENT_ACTIVATIONS = 500_000
+
+/**
+ * What one started instance has used so far. Every instance that follows from it — called by a
+ * call activity or started by a signal it throws — shares the same object, so the limits hold
+ * for all of them together.
+ */
+export interface Budget {
+	processInstances: number
+	elementActivations: number
+}
+
 /** What an instance needs from the {@link Engine} that started it. */
 export interface InstanceHost {
 	readonly processes: ReadonlyMap<string, BpmnProcess>
 	readonly refs: EventRefs
 	/** See `EngineOptions.lenientConditions`. */
 	lenientConditions: boolean
-	broadcastSignal(name: string, variables: Record<string, unknown> | undefined): void
+	/** See `EngineOptions.maxCallDepth`. */
+	readonly maxCallDepth: number
+	/** See `EngineOptions.maxLoopInstances`. */
+	readonly maxLoopInstances: number
+	/** See `EngineOptions.maxElementActivations`. */
+	readonly maxElementActivations: number
+	/** Throws when the instances the signal starts would exceed `EngineOptions.maxProcessInstances`. */
+	broadcastSignal(
+		name: string,
+		variables: Record<string, unknown> | undefined,
+		budget: Budget,
+	): void
+	/** Throws when the child would exceed `EngineOptions.maxProcessInstances`. */
 	startChild(
 		process: BpmnProcess,
 		variables: Record<string, unknown>,
 		beforeComplete: ((elementId: string) => Promise<void>) | undefined,
 		parent: ParentLink,
+		budget: Budget,
 	): ProcessInstance
 }
 
 /** How a call activity's child instance hands an uncaught error or escalation to its caller. */
 export interface ParentLink {
+	/** How many call activities lead to the child: 1 for a child of a top-level instance. */
+	readonly depth: number
 	/** Returns true when the calling instance caught it. */
 	propagate(
 		kind: "error" | "escalation",
@@ -132,6 +166,8 @@ interface ScopeCtx {
 	 * A waiting join holds the scope open like a token (BPMN 13.2, Camunda 8 keeps it active).
 	 */
 	readonly joins: Map<string, Set<string>>
+	/** Activations per element, to detect infinite loops; they go with the scope. */
+	readonly activationCount: Map<string, number>
 	/** Token of the activity this scope runs inside; undefined for the process scope. */
 	readonly hostToken: Token | undefined
 	/** activityId → the handler associated with its compensation boundary event. */
@@ -196,11 +232,16 @@ export class ProcessInstance {
 	/** Running child instances of call activities. */
 	private readonly children = new Set<ProcessInstance>()
 
-	/** Activation count per scope and element — used to detect infinite loops. */
-	private readonly activationCount = new Map<string, number>()
 	private static readonly MAX_ACTIVATIONS = 100
 	/** Synchronously nested activations before the next one resumes from a microtask. */
 	private static readonly MAX_SYNC_DEPTH = 200
+	/**
+	 * Parallel iterations started before the next ones resume from a microtask: what a finished
+	 * iteration holds is only freed once microtasks run.
+	 */
+	private static readonly ITERATIONS_PER_BATCH = 1_000
+	/** Instances of one budget between two starts that wait for a timer, not only a microtask. */
+	private static readonly STARTS_PER_YIELD = 1_000
 	private syncDepth = 0
 
 	private readonly variables: VariableStore
@@ -214,6 +255,7 @@ export class ProcessInstance {
 	private readonly secretResolver: SecretResolver | undefined
 	private readonly host: InstanceHost | undefined
 	private readonly parent: ParentLink | undefined
+	private readonly budget: Budget
 
 	/**
 	 * Optional hook called just before an element completes (token moves on).
@@ -231,6 +273,7 @@ export class ProcessInstance {
 		secretResolver?: SecretResolver,
 		host?: InstanceHost,
 		parent?: ParentLink,
+		budget?: Budget,
 	) {
 		this.id = generateId("pi")
 		this.processId = process.id
@@ -240,6 +283,7 @@ export class ProcessInstance {
 		this.secretResolver = secretResolver
 		this.host = host
 		this.parent = parent
+		this.budget = budget ?? { processInstances: 1, elementActivations: 0 }
 
 		this.variables = new VariableStore()
 		this.rootScopeId = `scope_${this.id}`
@@ -306,14 +350,25 @@ export class ProcessInstance {
 		const ctx = this.scopes.get(this.rootScopeId)
 		if (ctx === undefined) return
 		const starts = this.startEventsOf(ctx, startEventId)
-		// Defer activation so callers can attach onChange listeners before events fire.
-		void Promise.resolve().then(() => {
+		// Defer activation so callers can attach onChange listeners before events fire. Instances
+		// that keep starting each other would otherwise run in microtasks alone, and no timer or
+		// I/O of the host would get a turn until the last one ends.
+		const deferred =
+			this.budget.processInstances % ProcessInstance.STARTS_PER_YIELD === 0
+				? new Promise<void>((resolve) => setTimeout(resolve, 0))
+				: Promise.resolve()
+		void deferred.then(() => {
 			if (this._state !== "active") return
 			// Emit variable:set for initial variables so listeners (e.g. play panel) see them.
 			for (const [name, value] of Object.entries(this.variables.getAll(this.rootScopeId))) {
 				this.emit({ type: "variable:set", name, value, scopeId: this.rootScopeId })
 			}
-			this.armEventSubProcesses(ctx)
+			try {
+				this.armEventSubProcesses(ctx)
+			} catch (error) {
+				this.crash(this.processId, error)
+				return
+			}
 			void this.activateAll(
 				starts.map((s) => ({ targetRef: s.id, id: undefined })),
 				ctx,
@@ -429,6 +484,7 @@ export class ProcessInstance {
 			pending: 0,
 			arriving: new Set(),
 			joins: new Map(),
+			activationCount: new Map(),
 			hostToken,
 			compensationHandlers,
 			eventSubProcesses,
@@ -564,17 +620,25 @@ export class ProcessInstance {
 		if (el === undefined) return
 
 		// ── Infinite-loop guard ────────────────────────────────────────────────
-		// Keyed by scope: a loop always stays inside one scope, while multi-instance
+		// Counted per scope: a loop always stays inside one scope, while multi-instance
 		// iterations and repeated sub-process runs each get a scope of their own.
-		const key = `${scopeId}/${elementId}`
-		const activations = (this.activationCount.get(key) ?? 0) + 1
-		this.activationCount.set(key, activations)
+		const activations = (ctx.activationCount.get(elementId) ?? 0) + 1
+		ctx.activationCount.set(elementId, activations)
 		if (activations > ProcessInstance.MAX_ACTIVATIONS) {
 			const error = `Infinite loop detected at element "${elementId}" (activated ${activations} times)`
 			this.emit({ type: "element:failed", elementId, error })
 			this._state = "failed"
 			this._error = error
 			this.emit({ type: "process:failed", error })
+			return
+		}
+
+		const maxTotal = this.host?.maxElementActivations ?? DEFAULT_MAX_ELEMENT_ACTIVATIONS
+		if (++this.budget.elementActivations > maxTotal) {
+			this.failElement(
+				elementId,
+				`Element "${elementId}" would be activation ${maxTotal + 1} of this instance and the instances it started, more than maxElementActivations (${maxTotal})`,
+			)
 			return
 		}
 
@@ -689,6 +753,8 @@ export class ProcessInstance {
 				this.syncDepth--
 			}
 			await entered
+		} catch (error) {
+			this.crash(elementId, error)
 		} finally {
 			release()
 		}
@@ -1346,7 +1412,9 @@ export class ProcessInstance {
 			fired = true
 			for (const disarm of disarms) disarm()
 			this.setVariables(vars, ctx.scopeId)
-			void this.complete(token, ctx, [flow], { targetEntry: { kind: "eventTriggered" } })
+			this.complete(token, ctx, [flow], { targetEntry: { kind: "eventTriggered" } }).catch(
+				(error: unknown) => this.crash(el.id, error),
+			)
 		}
 
 		for (const flow of ctx.outgoing.get(el.id) ?? []) {
@@ -1512,6 +1580,15 @@ export class ProcessInstance {
 			return
 		}
 
+		const depth = (this.parent?.depth ?? 0) + 1
+		if (depth > host.maxCallDepth) {
+			this.failElement(
+				el.id,
+				`Call activity "${el.id}" would be nested ${depth} calls deep, more than maxCallDepth (${host.maxCallDepth})`,
+			)
+			return
+		}
+
 		const parentVars = this.variables.getAll(token.varScopeId)
 		const childVars = called.propagateAllParentVariables
 			? parentVars
@@ -1520,10 +1597,17 @@ export class ProcessInstance {
 				)
 
 		const outcome = await new Promise<{ variables: Vars } | { error: string }>((resolve) => {
-			const child = host.startChild(process, childVars, this.beforeComplete, {
-				propagate: (kind, code, vars) =>
-					this.alive(token) && this.propagate(kind, code, ctx, token, vars),
-			})
+			const child = host.startChild(
+				process,
+				childVars,
+				this.beforeComplete,
+				{
+					depth,
+					propagate: (kind, code, vars) =>
+						this.alive(token) && this.propagate(kind, code, ctx, token, vars),
+				},
+				this.budget,
+			)
 			this.children.add(child)
 			this.onTokenEnd(token, () => {
 				this.children.delete(child)
@@ -1561,6 +1645,15 @@ export class ProcessInstance {
 		ctx: ScopeCtx,
 	): Promise<void> {
 		const loop = parseZeebeLoop(lc.extensionElements)
+		const maxInstances = this.host?.maxLoopInstances ?? DEFAULT_MAX_LOOP_INSTANCES
+		const tooMany = (count: number): boolean => {
+			if (count <= maxInstances) return false
+			this.failElement(
+				el.id,
+				`Multi-instance "${el.id}" would run ${count} instances, more than maxLoopInstances (${maxInstances})`,
+			)
+			return true
+		}
 		let items: unknown[]
 		if (loop.inputCollection !== undefined && loop.inputCollection.trim() !== "") {
 			const value = this.evalFeel(loop.inputCollection, ctx.scopeId, {
@@ -1574,6 +1667,7 @@ export class ProcessInstance {
 				)
 				return
 			}
+			if (tooMany(value.length)) return
 			items = value
 		} else if (lc.loopCardinality !== undefined && lc.loopCardinality.text.trim() !== "") {
 			const n = this.evalFeel(lc.loopCardinality.text, ctx.scopeId, {
@@ -1587,6 +1681,7 @@ export class ProcessInstance {
 				)
 				return
 			}
+			if (tooMany(n)) return
 			items = Array.from({ length: n }, (_, i) => i + 1)
 		} else {
 			this.failElement(
@@ -1602,7 +1697,7 @@ export class ProcessInstance {
 		// An outputElement that only reads a variable makes that variable local to each iteration.
 		const outputVar =
 			loop.outputElement !== undefined
-				? /^\s*=?\s*([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*\s*$/.exec(loop.outputElement)?.[1]
+				? /^\s*(?:=\s*)?([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*\s*$/.exec(loop.outputElement)?.[1]
 				: undefined
 		const completion = lc.completionCondition?.text.trim() ?? ""
 		const results: unknown[] = items.map(() => null)
@@ -1684,10 +1779,24 @@ export class ProcessInstance {
 		} else if (items.length > 0) {
 			await new Promise<void>((resolve) => {
 				let remaining = items.length
-				for (let i = 0; i < items.length; i++) {
+				let ended = false
+				const startFrom = (first: number): void => {
+					const end = Math.min(first + ProcessInstance.ITERATIONS_PER_BATCH, items.length)
+					for (let i = first; i < end; i++) {
+						// An iteration that failed the instance leaves nothing to run the others for.
+						if (this._state !== "active") return
+						start(i)
+					}
+					if (end === items.length) return
+					queueMicrotask(() => {
+						if (!ended && this.alive(token)) startFrom(end)
+					})
+				}
+				const start = (i: number): void => {
 					void runIteration(i).then((done) => {
 						remaining--
 						if (done) {
+							ended = true
 							for (const iteration of [...running.values()]) {
 								terminated++
 								this.endScope(iteration)
@@ -1699,6 +1808,7 @@ export class ProcessInstance {
 						}
 					})
 				}
+				startFrom(0)
 			})
 			if (!this.alive(token)) return
 		}
@@ -1818,7 +1928,7 @@ export class ProcessInstance {
 	private throwSignal(def: BpmnSignalEventDefinition, elementId: string): void {
 		const ref = def.signalRef ?? elementId
 		const name = this.host?.refs.signals.get(ref) ?? ref
-		if (this.host !== undefined) this.host.broadcastSignal(name, undefined)
+		if (this.host !== undefined) this.host.broadcastSignal(name, undefined, this.budget)
 		else this.deliverSignal(name)
 	}
 
@@ -2160,6 +2270,15 @@ export class ProcessInstance {
 		this._state = "failed"
 		this._error = error
 		this.emit({ type: "process:failed", error })
+	}
+
+	/**
+	 * Fail the instance for an exception while an element ran, such as a decision whose result
+	 * has the wrong type. Nobody awaits an activation, so it would end the host process instead.
+	 */
+	private crash(elementId: string, error: unknown): void {
+		if (this._state !== "active") return
+		this.failElement(elementId, error instanceof Error ? error.message : String(error))
 	}
 
 	private failElement(elementId: string, error: string): void {

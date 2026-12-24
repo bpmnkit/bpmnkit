@@ -253,3 +253,14 @@ describe("parseUnaryTests", () => {
 		expect(utAst('not("visa")')).toMatchObject({ kind: "unary-not" })
 	})
 })
+
+describe("long names in scope", () => {
+	it("a name of many words is matched word by word", () => {
+		const name = `a${" a".repeat(200_000)}`
+		expect(parseExpression(`${name} + 1`, { names: [name] }).ast).toMatchObject({
+			kind: "binary",
+			left: { kind: "name", name },
+		})
+		expect(parseExpression("a a", { names: [name] }).ast).toMatchObject({ kind: "name", name: "a" })
+	})
+})

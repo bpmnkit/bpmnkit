@@ -71,6 +71,8 @@ import {
 	buildSystemPrompt,
 	withDiagramContext,
 } from "./prompt.js"
+import { BodyTooLargeError, readBody } from "./read-body.js"
+import { relayFetch } from "./relay-fetch.js"
 import { handleElementTemplates } from "./routes/element-templates.js"
 import {
 	handleDeleteRunHistory,
@@ -142,15 +144,6 @@ async function detectAll(): Promise<AdapterEntry[]> {
 			.then((ok): AdapterEntry | null => (ok ? { adapter: gemini, name: "gemini" } : null)),
 	])
 	return results.filter((r): r is AdapterEntry => r !== null)
-}
-
-async function readBody(req: http.IncomingMessage): Promise<string> {
-	return new Promise((resolve, reject) => {
-		const chunks: Buffer[] = []
-		req.on("data", (chunk: Buffer) => chunks.push(chunk))
-		req.on("end", () => resolve(Buffer.concat(chunks).toString()))
-		req.on("error", reject)
-	})
 }
 
 /**
@@ -299,7 +292,7 @@ function collectFiles(root: string, dir: string): FsFileInfo[] {
 			} catch {
 				/* skip unreadable files */
 			}
-			const meta = readMeta(abs)
+			const meta = workspace.contains(root, sidecarPath(abs)) ? readMeta(abs) : null
 			const nameNoExt = basename(entry.name, extname(entry.name))
 			results.push({ relativePath: rel, name: nameNoExt, absPath: abs, fileType, content, meta })
 		}
@@ -318,10 +311,43 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
 	res.end(JSON.stringify(body))
 }
 
-const handleRequest: http.RequestListener = async (req, res) => {
+/**
+ * The value of a secret the user lets clients have: a diagram chooses which name to
+ * ask for and where its value goes, so only the names in `BPMNKIT_SECRETS` are served.
+ */
+function servedSecret(name: string): string | undefined {
+	const served = (process.env.BPMNKIT_SECRETS ?? "").split(",").map((s) => s.trim())
+	return name !== "" && served.includes(name) ? process.env[name] : undefined
+}
+
+const handleRequest: http.RequestListener = (req, res) => {
+	routeRequest(req, res).catch((err: unknown) => {
+		if (err instanceof BodyTooLargeError && !res.headersSent) {
+			res.setHeader("Connection", "close")
+			sendJson(res, 413, { error: err.message })
+			return
+		}
+		// Only the kind of error: its message can carry a URL or a credential.
+		const { name, code, cause } = err as { name?: string; code?: string; cause?: { code?: string } }
+		const path = (req.url ?? "").split("?")[0]
+		console.error(
+			`[server] ${req.method} ${path} failed: ${name ?? "Error"} ${code ?? cause?.code ?? ""}`.trimEnd(),
+		)
+		if (res.headersSent) res.destroy()
+		else sendJson(res, 500, { error: "Internal error" })
+	})
+}
+
+async function routeRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
 	if (guardRequest(accessPolicy, req, res)) return
 
-	const url = new URL(req.url ?? "/", `http://localhost:${PORT}`)
+	let url: URL
+	try {
+		url = new URL(req.url ?? "/", `http://localhost:${PORT}`)
+	} catch {
+		sendJson(res, 400, { error: "Invalid URL" })
+		return
+	}
 
 	console.log(`[server] ${req.method} ${url.pathname}`)
 
@@ -1805,7 +1831,7 @@ const handleRequest: http.RequestListener = async (req, res) => {
 		}
 		const result: Record<string, boolean> = {}
 		for (const name of names) {
-			result[name] = process.env[name] !== undefined
+			result[name] = servedSecret(name) !== undefined
 		}
 		res.writeHead(200, { "Content-Type": "application/json" })
 		res.end(JSON.stringify(result))
@@ -1820,10 +1846,14 @@ const handleRequest: http.RequestListener = async (req, res) => {
 			res.end(JSON.stringify({ error: "Secret name required" }))
 			return
 		}
-		const secretValue = process.env[name]
+		const secretValue = servedSecret(name)
 		if (secretValue === undefined) {
 			res.writeHead(404, { "Content-Type": "application/json" })
-			res.end(JSON.stringify({ error: `Secret "${name}" is not configured` }))
+			res.end(
+				JSON.stringify({
+					error: `Secret "${name}" is not configured. Set it in the proxy's environment and add its name to BPMNKIT_SECRETS.`,
+				}),
+			)
 			return
 		}
 		const body = await readBody(req)
@@ -1890,9 +1920,11 @@ const handleRequest: http.RequestListener = async (req, res) => {
 			res.end(JSON.stringify({ error: "Invalid JSON body" }))
 			return
 		}
-		console.log(`[http-request] ${method} ${targetUrl}`)
+		// The path and the query can hold a resolved secret, as in a chat webhook URL.
+		const origin = URL.canParse(targetUrl) ? new URL(targetUrl).origin : "(invalid URL)"
+		console.log(`[http-request] ${method} ${origin}`)
 		try {
-			const upstream = await fetch(targetUrl, {
+			const upstream = await relayFetch(targetUrl, {
 				method,
 				headers,
 				body: method !== "GET" && method !== "HEAD" ? reqBody : undefined,

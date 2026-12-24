@@ -11,6 +11,7 @@
 
 import * as vscode from "vscode"
 import type { HostMessage, WebviewMessage } from "../shared/protocol.js"
+import { notificationText } from "./notify.js"
 import { currentTheme } from "./theme.js"
 import { webviewShell } from "./webview-html.js"
 
@@ -62,7 +63,7 @@ export function openDiffPanel(context: vscode.ExtensionContext, request: DiffReq
 			if (message.type === "ready") {
 				post({ type: "diff", ...request, theme: currentTheme(), grid })
 			} else if (message.type === "error") {
-				void vscode.window.showErrorMessage(message.message)
+				void vscode.window.showErrorMessage(notificationText(message.message))
 			}
 		}),
 		vscode.window.onDidChangeActiveColorTheme(() => {

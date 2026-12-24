@@ -246,7 +246,25 @@ fn record(out: &mut String, name: &str, fields: &[(String, &str)]) {
 }
 
 fn esc(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Text for a javadoc comment. Java decodes `\uXXXX` before it looks for the end of a comment, so
+/// a backslash could spell `*/` too.
+fn javadoc_text(s: &str) -> String {
+    crate::comment_text(s)
+        .replace('\\', "&#92;")
+        .replace("*/", "* /")
 }
 
 fn fetch_list(j: &J) -> String {
@@ -520,7 +538,7 @@ fn handler_stub(pkg: &str, j: &J, spring: bool) -> String {
     };
     format!(
         "package {pkg}.handlers;\n\nimport io.camunda.client.api.response.ActivatedJob;\nimport {pkg}.gen.{c}Input;\nimport {pkg}.gen.{c}Output;\nimport {pkg}.gen.{c}Worker;\n{imp}\n/**\n * Job type `{ty}`. Written once by bpmnkit, yours from now on.\n *\n * <p>Delivery is at-least-once: make this idempotent. Throw {{@code BpmnErrors.of(code, message)}} for a\n * BPMN error; any other exception fails the job (retries - 1).\n */\n{ann}public class {c}Handler implements {c}Worker.Handler {{\n    @Override\n    public {c}Output handle({c}Input input, ActivatedJob job) throws Exception {{\n        throw new UnsupportedOperationException(\"implement {c}Handler\");\n    }}\n}}\n",
-        ty = j.spec.job_type.replace("*/", "* /"),
+        ty = javadoc_text(&j.spec.job_type),
     )
 }
 

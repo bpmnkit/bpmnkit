@@ -12,6 +12,7 @@ mod config;
 
 use clap::Parser;
 use config::Config;
+use reebe_api::{access::is_loopback_host, AccessPolicy};
 use std::sync::Arc;
 use tokio::signal;
 use tracing::info;
@@ -26,6 +27,16 @@ struct Cli {
     /// Port of the Zeebe gRPC gateway. Must differ from `--port`.
     #[arg(long, env = "REEBE_GRPC_PORT", default_value = "26500")]
     grpc_port: u16,
+    /// Address to listen on [default: 127.0.0.1, this machine only].
+    #[arg(long, env = "REEBE_HOST")]
+    host: Option<String>,
+    /// Browser origins that may use the REST API besides first-party and local ones,
+    /// comma-separated; `*` allows every website.
+    #[arg(long, env = "REEBE_ALLOWED_ORIGINS", value_delimiter = ',')]
+    allowed_origins: Option<Vec<String>>,
+    /// Extra `Host` names the REST API answers to, comma-separated.
+    #[arg(long, env = "REEBE_ALLOWED_HOSTS", value_delimiter = ',')]
+    allowed_hosts: Option<Vec<String>>,
     #[arg(long, env = "REEBE_DATABASE_URL")]
     database_url: Option<String>,
     /// Use a built-in SQLite database stored in the OS app-data directory.
@@ -56,10 +67,25 @@ async fn main() -> anyhow::Result<()> {
     );
 
     // Load config from file or defaults
-    let mut cfg = load_config(&cli.config);
+    let mut cfg = load_config(&cli.config)?;
 
     // Override with CLI/env
     cfg.server.port = cli.port;
+    if let Some(host) = cli.host {
+        cfg.server.host = host;
+    }
+    if let Some(origins) = cli.allowed_origins {
+        cfg.server.allowed_origins = origins;
+    }
+    if let Some(hosts) = cli.allowed_hosts {
+        cfg.server.allowed_hosts = hosts;
+    }
+    if !is_loopback_host(&cfg.server.host) && !cfg.auth.enabled {
+        tracing::warn!(
+            host = %cfg.server.host,
+            "Listening beyond this machine without authentication: whoever can reach the port controls the engine"
+        );
+    }
     if cli.grpc_port == cli.port {
         anyhow::bail!(
             "REST and gRPC cannot share port {}: pass a different --port or --grpc-port",
@@ -145,16 +171,25 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
+    let access = AccessPolicy::new(
+        &cfg.server.host,
+        &cfg.server.allowed_origins,
+        &cfg.server.allowed_hosts,
+    );
+
+    // REST and gRPC ask for the same credentials.
+    let auth = Arc::new(reebe_api::AuthState::new(cfg.auth, pool.clone()).await);
+
     // Create HTTP app
-    let app = reebe_api::create_app(
+    let app = reebe_api::create_app_with_auth(
         primary_engine.clone(),
         engine_handles,
         partition_count,
         pool.clone(),
         replica_pool,
-        cfg.auth,
-    )
-    .await;
+        auth.clone(),
+        access,
+    );
 
     // Start the gRPC gateway (26500, the Zeebe standard, unless --grpc-port says otherwise)
     let grpc_state = reebe_grpc::GatewayState {
@@ -162,21 +197,17 @@ async fn main() -> anyhow::Result<()> {
         pool,
         partition_count,
     };
-    let grpc_host = cfg.server.host.clone();
-    let grpc_port = cli.grpc_port;
+    let grpc_addr = socket_addr(&cfg.server.host, cli.grpc_port).await?;
     tokio::spawn(async move {
-        let grpc_addr: std::net::SocketAddr = format!("{}:{}", grpc_host, grpc_port)
-            .parse()
-            .expect("invalid gRPC address");
         info!(addr = %grpc_addr, "gRPC gateway listening");
-        if let Err(e) = reebe_grpc::serve(grpc_state, grpc_addr).await {
+        if let Err(e) = reebe_grpc::serve(grpc_state, auth, grpc_addr).await {
             tracing::error!("gRPC server error: {}", e);
         }
     });
 
     // Start HTTP server
-    let addr = format!("{}:{}", cfg.server.host, cfg.server.port);
-    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    let addr = socket_addr(&cfg.server.host, cfg.server.port).await?;
+    let listener = tokio::net::TcpListener::bind(addr).await?;
     info!(addr = %addr, "Listening");
 
     axum::serve(listener, app)
@@ -185,6 +216,16 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("HTTP server stopped, shutdown complete");
 
     Ok(())
+}
+
+/// The address for a host name or an IP address, with or without the brackets of IPv6.
+async fn socket_addr(host: &str, port: u16) -> anyhow::Result<std::net::SocketAddr> {
+    let name = host.trim_start_matches('[').trim_end_matches(']');
+    tokio::net::lookup_host((name, port))
+        .await
+        .map_err(|e| anyhow::anyhow!("Cannot listen on \"{host}\": {e}"))?
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("Cannot listen on \"{host}\": no address found"))
 }
 
 async fn shutdown_signal() {
@@ -213,20 +254,70 @@ async fn shutdown_signal() {
     tracing::info!("Shutdown signal received, starting graceful shutdown");
 }
 
-fn load_config(path: &str) -> Config {
-    // Try reading config file; fall back to defaults
+/// The config file, or the defaults when there is none. A file that cannot be used is an
+/// error: the defaults have authentication off, whatever the file says.
+fn load_config(path: &str) -> anyhow::Result<Config> {
     match std::fs::read_to_string(path) {
-        Ok(content) => toml::from_str::<Config>(&content).unwrap_or_else(|e| {
-            tracing::warn!(
-                "Could not parse config file {}: {}; using defaults",
-                path,
-                e
-            );
-            Config::default()
+        Ok(content) => toml::from_str::<Config>(&content).map_err(|e| {
+            let line = e.span().map_or(1, |span| {
+                1 + content
+                    .bytes()
+                    .take(span.start)
+                    .filter(|b| *b == b'\n')
+                    .count()
+            });
+            // Only the message: the error's full text quotes the line, which may hold the
+            // database password.
+            anyhow::anyhow!(
+                "Could not parse config file {path}, line {line}: {}",
+                e.message()
+            )
         }),
-        Err(_) => {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             tracing::info!("Config file {} not found; using defaults", path);
-            Config::default()
+            Ok(Config::default())
         }
+        Err(e) => anyhow::bail!("Could not read config file {path}: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load(name: &str, content: &str) -> anyhow::Result<Config> {
+        let path = std::env::temp_dir().join(format!("reebe-{}-{name}.toml", std::process::id()));
+        std::fs::write(&path, content).unwrap();
+        let config = load_config(path.to_str().unwrap());
+        std::fs::remove_file(&path).unwrap();
+        config
+    }
+
+    #[test]
+    fn a_config_file_that_does_not_parse_is_an_error_without_its_values() {
+        let example = include_str!("../../../config.example.toml");
+        assert!(!load("example", example).unwrap().auth.enabled);
+        let defaults = load_config("/nonexistent/reebe.toml").unwrap();
+        assert_eq!(defaults.server.host, "127.0.0.1");
+
+        let auth = format!("{example}\n[auth]\nenabled = true\nmethod = \"basic\"\n");
+        assert!(load("auth", &auth).unwrap().auth.enabled);
+        let unknown_method = auth.replace("\"basic\"", "\"Basic\"");
+        assert!(load("method", &unknown_method).is_err());
+        let misspelt = auth.replace("enabled", "enable");
+        assert!(load("key", &misspelt).is_err());
+        let oidc = "[auth.oidc]\nissuer_url = \"https://id.example\"\n";
+        let oidc = format!("{example}\n{oidc}audience = \"reebe\"\n");
+        assert!(load("oidc", &oidc).is_ok());
+        assert!(load("audience", &oidc.replace("audience", "audiences")).is_err());
+
+        let error = load(
+            "secret",
+            "[database]\nurl = \"postgres://u:secret@h/db\" oops\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("line 2"), "{error}");
+        assert!(!error.contains("secret@"), "{error}");
     }
 }

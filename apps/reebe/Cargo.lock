@@ -2643,10 +2643,12 @@ dependencies = [
 name = "reebe-grpc"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "base64 0.22.1",
  "chrono",
  "prost",
  "protoc-bin-vendored",
+ "reebe-api",
  "reebe-db",
  "reebe-engine",
  "serde_json",

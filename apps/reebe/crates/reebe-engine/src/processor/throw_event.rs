@@ -314,8 +314,11 @@ pub(crate) async fn terminate_subtree(
     writers: &mut Writers,
     ei: &ElementInstance,
 ) -> EngineResult<()> {
-    terminate_children(state, writers, ei).await?;
-    terminate_one(state, writers, ei).await
+    let steps = vec![
+        Terminate::Element(ei.clone()),
+        Terminate::Children(ei.clone()),
+    ];
+    terminate(state, writers, steps).await
 }
 
 /// Terminate everything running inside `scope`, but not `scope` itself.
@@ -324,65 +327,7 @@ pub(crate) async fn terminate_children(
     writers: &mut Writers,
     scope: &ElementInstance,
 ) -> EngineResult<()> {
-    let all = state
-        .backend
-        .get_element_instances_by_process_instance(scope.process_instance_key)
-        .await?;
-    let mut stack = vec![scope.key];
-    let mut doomed = Vec::new();
-    while let Some(scope_key) = stack.pop() {
-        for child in all
-            .iter()
-            .filter(|c| c.key != scope_key && c.flow_scope_key == Some(scope_key) && is_active(c))
-        {
-            stack.push(child.key);
-            doomed.push(child);
-        }
-    }
-    // Innermost first, as Zeebe terminates a scope after its children.
-    for child in doomed.into_iter().rev() {
-        terminate_one(state, writers, child).await?;
-    }
-    // Tokens waiting at a join in the scope go with the rest.
-    state.backend.delete_join_tokens(scope.key).await?;
-    Ok(())
-}
-
-async fn terminate_one(
-    state: &EngineState,
-    writers: &mut Writers,
-    ei: &ElementInstance,
-) -> EngineResult<()> {
-    state
-        .backend
-        .update_element_instance_state(ei.key, "TERMINATED")
-        .await?;
-    super::catch_event::close_waits(state, ei.key).await?;
-    state.backend.delete_join_tokens(ei.key).await?;
-    // A terminated call activity takes the process instance it called with it.
-    if ei.element_type == "CALL_ACTIVITY" {
-        for child in state
-            .backend
-            .get_child_process_instance_keys(ei.key)
-            .await?
-        {
-            Box::pin(terminate_process_instance(state, writers, child)).await?;
-        }
-    }
-    writers.events.push(EventToWrite {
-        value_type: "PROCESS_INSTANCE".to_string(),
-        intent: "ELEMENT_TERMINATED".to_string(),
-        key: ei.key,
-        payload: serde_json::json!({
-            "elementInstanceKey": ei.key.to_string(),
-            "processInstanceKey": ei.process_instance_key.to_string(),
-            "elementId": ei.element_id,
-            "elementType": ei.element_type,
-            "bpmnProcessId": ei.bpmn_process_id,
-            "tenantId": ei.tenant_id,
-        }),
-    });
-    Ok(())
+    terminate(state, writers, vec![Terminate::Children(scope.clone())]).await
 }
 
 /// Terminate a called process instance whose error its caller caught.
@@ -391,23 +336,136 @@ async fn terminate_process_instance(
     writers: &mut Writers,
     process_instance_key: i64,
 ) -> EngineResult<()> {
-    let root = state
+    let steps = vec![Terminate::Instance(process_instance_key)];
+    terminate(state, writers, steps).await
+}
+
+/// Terminate the process instances that `ei` called, if it is a call activity.
+pub(crate) async fn terminate_called_instances(
+    state: &EngineState,
+    writers: &mut Writers,
+    ei: &ElementInstance,
+) -> EngineResult<()> {
+    let called = called_instances(state, ei).await?;
+    terminate(state, writers, called).await
+}
+
+/// The steps that terminate the process instances `ei` called.
+async fn called_instances(
+    state: &EngineState,
+    ei: &ElementInstance,
+) -> EngineResult<Vec<Terminate>> {
+    if ei.element_type != "CALL_ACTIVITY" {
+        return Ok(Vec::new());
+    }
+    let called = state
         .backend
-        .get_element_instances_by_process_instance(process_instance_key)
-        .await?
-        .into_iter()
-        .find(|ei| ei.element_type == "PROCESS")
-        .ok_or_else(|| {
-            EngineError::NotFound(format!(
-                "Process element of instance {process_instance_key}"
-            ))
-        })?;
-    terminate_subtree(state, writers, &root).await?;
-    state
-        .backend
-        .update_process_instance_state(process_instance_key, "TERMINATED", Some(state.clock.now()))
+        .get_child_process_instance_keys(ei.key)
         .await?;
-    super::start_event::instance_ended(state, writers, process_instance_key).await
+    Ok(called.into_iter().rev().map(Terminate::Instance).collect())
+}
+
+/// A step of a termination.
+enum Terminate {
+    /// Everything running inside a scope.
+    Children(ElementInstance),
+    /// The join tokens waiting in a scope, once its children are terminated.
+    JoinTokens(i64),
+    /// One element instance, with the process instances it called.
+    Element(ElementInstance),
+    /// The event of an element instance, once what it called is terminated.
+    ElementEvent(ElementInstance),
+    /// A called process instance.
+    Instance(i64),
+    /// The state of a process instance, once its elements are terminated.
+    InstanceEnd(i64),
+}
+
+/// Run termination `steps`, the last one first. A process can call itself any number of
+/// times, so the steps wait on this list: recursion would overflow the stack.
+async fn terminate(
+    state: &EngineState,
+    writers: &mut Writers,
+    mut steps: Vec<Terminate>,
+) -> EngineResult<()> {
+    while let Some(step) = steps.pop() {
+        match step {
+            Terminate::Children(scope) => {
+                let all = state
+                    .backend
+                    .get_element_instances_by_process_instance(scope.process_instance_key)
+                    .await?;
+                // Tokens waiting at a join in the scope go with the rest.
+                steps.push(Terminate::JoinTokens(scope.key));
+                // Innermost on top, as Zeebe terminates a scope after its children.
+                let mut stack = vec![scope.key];
+                while let Some(scope_key) = stack.pop() {
+                    for child in all.iter().filter(|c| {
+                        c.key != scope_key && c.flow_scope_key == Some(scope_key) && is_active(c)
+                    }) {
+                        stack.push(child.key);
+                        steps.push(Terminate::Element(child.clone()));
+                    }
+                }
+            }
+            Terminate::JoinTokens(scope_key) => {
+                state.backend.delete_join_tokens(scope_key).await?;
+            }
+            Terminate::Element(ei) => {
+                state
+                    .backend
+                    .update_element_instance_state(ei.key, "TERMINATED")
+                    .await?;
+                super::catch_event::close_waits(state, ei.key).await?;
+                state.backend.delete_join_tokens(ei.key).await?;
+                // A terminated call activity takes the process instance it called with it.
+                let called = called_instances(state, &ei).await?;
+                steps.push(Terminate::ElementEvent(ei));
+                steps.extend(called);
+            }
+            Terminate::ElementEvent(ei) => writers.events.push(EventToWrite {
+                value_type: "PROCESS_INSTANCE".to_string(),
+                intent: "ELEMENT_TERMINATED".to_string(),
+                key: ei.key,
+                payload: serde_json::json!({
+                    "elementInstanceKey": ei.key.to_string(),
+                    "processInstanceKey": ei.process_instance_key.to_string(),
+                    "elementId": ei.element_id,
+                    "elementType": ei.element_type,
+                    "bpmnProcessId": ei.bpmn_process_id,
+                    "tenantId": ei.tenant_id,
+                }),
+            }),
+            Terminate::Instance(process_instance_key) => {
+                let root = state
+                    .backend
+                    .get_element_instances_by_process_instance(process_instance_key)
+                    .await?
+                    .into_iter()
+                    .find(|ei| ei.element_type == "PROCESS")
+                    .ok_or_else(|| {
+                        EngineError::NotFound(format!(
+                            "Process element of instance {process_instance_key}"
+                        ))
+                    })?;
+                steps.push(Terminate::InstanceEnd(process_instance_key));
+                steps.push(Terminate::Element(root.clone()));
+                steps.push(Terminate::Children(root));
+            }
+            Terminate::InstanceEnd(process_instance_key) => {
+                state
+                    .backend
+                    .update_process_instance_state(
+                        process_instance_key,
+                        "TERMINATED",
+                        Some(state.clock.now()),
+                    )
+                    .await?;
+                super::start_event::instance_ended(state, writers, process_instance_key).await?;
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn raise_unhandled_error_incident(

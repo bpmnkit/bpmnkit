@@ -10,7 +10,7 @@ Writing a BPMN process, DMN decision or form? Read its agent card first: a runna
 - [DMN agent card](.llms/chunks/agent-cards.dmn.md) — 5 chunks, 1331 tokens
 - [Form agent card](.llms/chunks/agent-cards.form.md) — 4 chunks, 876 tokens
 
-Version 1.3.3. 545 chunks documenting @bpmnkit/core, @bpmnkit/canvas, @bpmnkit/editor, @bpmnkit/engine, @bpmnkit/feel, @bpmnkit/plugins, @bpmnkit/api, @bpmnkit/ascii, @bpmnkit/connector-gen, @bpmnkit/connectors, @bpmnkit/patterns, @bpmnkit/worker-client, @bpmnkit/cli.
+Version 1.3.3. 547 chunks documenting @bpmnkit/core, @bpmnkit/canvas, @bpmnkit/editor, @bpmnkit/engine, @bpmnkit/feel, @bpmnkit/plugins, @bpmnkit/api, @bpmnkit/ascii, @bpmnkit/connector-gen, @bpmnkit/connectors, @bpmnkit/patterns, @bpmnkit/worker-client, @bpmnkit/cli.
 
 ```sh
 npm i -D @bpmnkit/docspack
@@ -51,9 +51,10 @@ npx bpmnkit-docs ask "how do I deploy a process"
 - [bpmnkit CLI — BPMN generation pipeline — Run process tests](.llms/chunks/cli.casen.bpmn-generation-pipeline-run-process-tests.md) — 507 tokens
 - [bpmnkit CLI — AIKit Skills](.llms/chunks/cli.casen.aikit-skills.md) — 301 tokens
 - [bpmnkit CLI — Worker commands](.llms/chunks/cli.casen.worker-commands.md) — 233 tokens
-- [bpmnkit CLI — Local engine (Reebe)](.llms/chunks/cli.casen.local-engine-reebe.md) — 369 tokens
+- [bpmnkit CLI — Local engine (Reebe)](.llms/chunks/cli.casen.local-engine-reebe.md) — 430 tokens
 - [bpmnkit CLI — Local proxy](.llms/chunks/cli.casen.local-proxy.md) — 305 tokens
-- [bpmnkit CLI — Local proxy — Who can use the proxy](.llms/chunks/cli.casen.local-proxy-who-can-use-the-proxy.md) — 794 tokens
+- [bpmnkit CLI — Local proxy — Who can use the proxy](.llms/chunks/cli.casen.local-proxy-who-can-use-the-proxy.md) — 952 tokens
+- [bpmnkit CLI — Local proxy — Who can use the proxy (2)](.llms/chunks/cli.casen.local-proxy-who-can-use-the-proxy-2.md) — 105 tokens
 - [bpmnkit CLI — MCP Server Mode](.llms/chunks/cli.casen.mcp-server-mode.md) — 204 tokens
 - [bpmnkit check](.llms/chunks/cli.check.md) — 224 tokens
 - [bpmnkit check — Options](.llms/chunks/cli.check.options.md) — 279 tokens
@@ -210,7 +211,7 @@ npx bpmnkit-docs ask "how do I deploy a process"
 - [BPMN Diagrams in Markdown — What goes in a block](.llms/chunks/guides.bpmn-in-markdown.what-goes-in-a-block.md) — 368 tokens
 - [BPMN Diagrams in Markdown — Astro](.llms/chunks/guides.bpmn-in-markdown.astro.md) — 185 tokens
 - [BPMN Diagrams in Markdown — VitePress](.llms/chunks/guides.bpmn-in-markdown.vitepress.md) — 291 tokens
-- [BPMN Diagrams in Markdown — Plain HTML pipelines](.llms/chunks/guides.bpmn-in-markdown.plain-html-pipelines.md) — 488 tokens
+- [BPMN Diagrams in Markdown — Plain HTML pipelines](.llms/chunks/guides.bpmn-in-markdown.plain-html-pipelines.md) — 516 tokens
 - [BPMN Diagrams in Markdown — Options](.llms/chunks/guides.bpmn-in-markdown.options.md) — 231 tokens
 - [BPMN Diagrams in Markdown — Theming](.llms/chunks/guides.bpmn-in-markdown.theming.md) — 179 tokens
 - [BPMN Diagrams in Markdown — Accessibility](.llms/chunks/guides.bpmn-in-markdown.accessibility.md) — 201 tokens
@@ -327,7 +328,7 @@ npx bpmnkit-docs ask "how do I deploy a process"
 - [BPMN Kit Text — element reference — Events and exceptions — Start events](.llms/chunks/guides.process-text-reference.events-and-exceptions-start-events.md) — 219 tokens
 - [BPMN Kit Text — element reference — Events and exceptions — End events](.llms/chunks/guides.process-text-reference.events-and-exceptions-end-events.md) — 175 tokens
 - [BPMN Kit Text — element reference — Events and exceptions — Intermediate catch and throw](.llms/chunks/guides.process-text-reference.events-and-exceptions-intermediate-catch-and-throw.md) — 179 tokens
-- [BPMN Kit Text — element reference — Events and exceptions — Boundary events](.llms/chunks/guides.process-text-reference.events-and-exceptions-boundary-events.md) — 583 tokens
+- [BPMN Kit Text — element reference — Events and exceptions — Boundary events](.llms/chunks/guides.process-text-reference.events-and-exceptions-boundary-events.md) — 626 tokens
 - [BPMN Kit Text — element reference — Pools, lanes and messages](.llms/chunks/guides.process-text-reference.pools-lanes-and-messages.md) — 428 tokens
 - [BPMN Kit Text — element reference — Ad-hoc, AI agent, note and doc](.llms/chunks/guides.process-text-reference.ad-hoc-ai-agent-note-and-doc.md) — 249 tokens
 - [BPMN Kit Text — element reference — Not in Text: Fluent only](.llms/chunks/guides.process-text-reference.not-in-text-fluent-only.md) — 373 tokens
@@ -527,14 +528,15 @@ npx bpmnkit-docs ask "how do I deploy a process"
 - [@bpmnkit/editor — Internationalisation](.llms/chunks/packages.editor.internationalisation.md) — 837 tokens
 - [@bpmnkit/engine — Overview](.llms/chunks/packages.engine.overview.md) — 955 tokens
 - [@bpmnkit/engine — Overview (2)](.llms/chunks/packages.engine.overview-2.md) — 22 tokens
-- [@bpmnkit/engine — Installation](.llms/chunks/packages.engine.installation.md) — 446 tokens
+- [@bpmnkit/engine — Installation](.llms/chunks/packages.engine.installation.md) — 667 tokens
 - [@bpmnkit/engine — ProcessInstance](.llms/chunks/packages.engine.processinstance.md) — 331 tokens
 - [@bpmnkit/engine — Variable Scoping](.llms/chunks/packages.engine.variable-scoping.md) — 190 tokens
 - [@bpmnkit/engine — Timer Scheduling](.llms/chunks/packages.engine.timer-scheduling.md) — 89 tokens
 - [@bpmnkit/feel — Overview](.llms/chunks/packages.feel.overview.md) — 230 tokens
 - [@bpmnkit/feel — Installation](.llms/chunks/packages.feel.installation.md) — 264 tokens
 - [@bpmnkit/feel — Unary tests](.llms/chunks/packages.feel.unary-tests.md) — 434 tokens
-- [@bpmnkit/feel — Camunda parity](.llms/chunks/packages.feel.camunda-parity.md) — 737 tokens
+- [@bpmnkit/feel — Camunda parity](.llms/chunks/packages.feel.camunda-parity.md) — 583 tokens
+- [@bpmnkit/feel — Camunda parity — Iteration limit](.llms/chunks/packages.feel.camunda-parity-iteration-limit.md) — 380 tokens
 - [@bpmnkit/feel — Formatting and highlighting](.llms/chunks/packages.feel.formatting-and-highlighting.md) — 151 tokens
 - [@bpmnkit/feel — API Reference](.llms/chunks/packages.feel.api-reference.md) — 356 tokens
 - [@bpmnkit/feel — Stability](.llms/chunks/packages.feel.stability.md) — 39 tokens

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { buildArgs as claudeArgs, readStreamJsonLine } from "./claude.js"
-import { buildArgs as copilotArgs } from "./copilot.js"
+import { buildArgs as copilotArgs, userMcpServers } from "./copilot.js"
 import { DENY_ALL_POLICY, buildArgs as geminiArgs } from "./gemini.js"
 import { inEmptyDir, renderConversation, withUntrustedInputRule } from "./shared.js"
 
@@ -28,7 +28,7 @@ export function askText(bin: AiCli, systemPrompt: string, userText: string): Pro
 			args = claudeArgs({ systemPrompt, mcpConfigFile: null, partialMessages: false })
 			stdin = turn
 		} else if (bin === "copilot") {
-			args = copilotArgs({ prompt, mcpConfigFile: null })
+			args = copilotArgs({ prompt, mcpConfigFile: null, userMcpServers: userMcpServers() })
 		} else {
 			const policyFile = join(cwd, "deny-all-tools.toml")
 			writeFileSync(policyFile, DENY_ALL_POLICY)

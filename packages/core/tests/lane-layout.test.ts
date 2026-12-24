@@ -82,3 +82,18 @@ describe("edit path in a laned pool (P4)", () => {
 		)
 	})
 })
+
+describe("graph of many unconnected nodes", () => {
+	it("finds the components in linear time", () => {
+		const process = Bpmn.parse(
+			`<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d" targetNamespace="t"><bpmn:process id="p">${Array.from(
+				{ length: 20_000 },
+				(_, i) => `<bpmn:exclusiveGateway id="g${i}"/>`,
+			).join("")}</bpmn:process></bpmn:definitions>`,
+		).processes[0]
+		const start = performance.now()
+		const graph = buildSemanticGraph(process?.flowElements ?? [], process?.sequenceFlows ?? [])
+		expect(graph.components).toHaveLength(20_000)
+		expect(performance.now() - start).toBeLessThan(5_000)
+	})
+})

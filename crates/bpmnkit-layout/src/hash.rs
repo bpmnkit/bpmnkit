@@ -1,16 +1,48 @@
 //! The maps and sets the layout uses internally.
 //!
 //! Keys are element ids and grid coordinates hashed many times per layout, where
-//! SipHash's DoS resistance buys nothing and costs a large share of the run.
-//! `IndexMap` iterates in insertion order whatever the hasher, so swapping it
+//! SipHash costs a large share of the run. The ids come from the document, so the
+//! hash starts from a seed chosen per process: without one, a file can hold ids
+//! that all share a hash. `IndexMap` iterates in insertion order whatever the hasher, so swapping it
 //! cannot change any output.
 
-use std::hash::{BuildHasherDefault, Hasher};
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::sync::OnceLock;
 
 /// The multiply-rotate hash rustc uses for its own tables.
-#[derive(Default, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct FxHasher {
     hash: u64,
+    /// [`SEED`] mixed with the process's seed.
+    key: u64,
+}
+
+/// Builds hashers that share the process's seed.
+#[derive(Clone, Copy)]
+pub struct FxBuildHasher {
+    seed: u64,
+}
+
+impl Default for FxBuildHasher {
+    #[inline]
+    fn default() -> Self {
+        static PROCESS_SEED: OnceLock<u64> = OnceLock::new();
+        FxBuildHasher {
+            seed: *PROCESS_SEED.get_or_init(|| RandomState::new().hash_one(SEED)),
+        }
+    }
+}
+
+impl BuildHasher for FxBuildHasher {
+    type Hasher = FxHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> FxHasher {
+        FxHasher {
+            hash: self.seed,
+            key: self.seed.rotate_left(32) ^ SEED,
+        }
+    }
 }
 
 const SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
@@ -32,7 +64,7 @@ impl Hasher for FxHasher {
         let mut rest = bytes;
         while rest.len() > 16 {
             let (a, b) = (word(&rest[..8]), word(&rest[8..16]));
-            acc = fold(acc ^ a, b ^ SEED);
+            acc = fold(acc ^ a, b ^ self.key);
             rest = &rest[16..];
         }
         let (a, b) = match rest.len() {
@@ -47,7 +79,7 @@ impl Hasher for FxHasher {
             ),
             _ => (0, 0),
         };
-        self.hash = fold(acc ^ a, b ^ SEED);
+        self.hash = fold(acc ^ a, b ^ self.key);
     }
 
     #[inline]
@@ -100,6 +132,20 @@ fn fold(a: u64, b: u64) -> u64 {
     (full as u64) ^ ((full >> 64) as u64)
 }
 
-pub type FxBuildHasher = BuildHasherDefault<FxHasher>;
 pub type IndexMap<K, V> = indexmap::IndexMap<K, V, FxBuildHasher>;
 pub type IndexSet<T> = indexmap::IndexSet<T, FxBuildHasher>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Eight bytes that cancel the length mixed in first made the rest of the id irrelevant.
+    #[test]
+    fn ids_do_not_share_a_hash() {
+        let hasher = FxBuildHasher::default();
+        let hashes: std::collections::HashSet<u64> = (0..1000)
+            .map(|i| hasher.hash_one(format!("\u{10}\0\0\0\0\0\0\0{i:08}")))
+            .collect();
+        assert!(hashes.len() > 990, "{} hashes for 1000 ids", hashes.len());
+    }
+}

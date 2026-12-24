@@ -11,7 +11,8 @@ use crate::vars::Vars;
 
 pub(super) const TENANT: &str = "<default>";
 
-/// Upper bound for client-given durations (job timeout, long-poll wait, message TTL): 30 days.
+/// Upper bound for client-given durations (job timeout, retry back-off, long-poll wait,
+/// message TTL): 30 days.
 /// Larger values would overflow `Instant + Duration` and the epoch-ms deadline.
 const MAX_DURATION_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 

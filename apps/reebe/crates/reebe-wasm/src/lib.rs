@@ -327,8 +327,7 @@ impl WasmEngine {
 
     /// Advance the virtual clock by `ms` milliseconds, then process due timers.
     pub fn advance_clock(&mut self, ms: f64) -> Result<JsValue, JsValue> {
-        self.clock
-            .advance(chrono::Duration::milliseconds(ms as i64));
+        self.advance_by(ms).map_err(|e| JsValue::from_str(&e))?;
         self.tick()
     }
 
@@ -420,6 +419,15 @@ fn job_complete_payload(
 }
 
 impl WasmEngine {
+    /// Move the virtual clock; `Err` when no date can hold the result.
+    fn advance_by(&self, ms: f64) -> Result<(), String> {
+        let duration = chrono::Duration::try_milliseconds(ms as i64)
+            .filter(|d| self.clock.now().checked_add_signed(*d).is_some())
+            .ok_or_else(|| format!("cannot advance the clock by {ms} ms"))?;
+        self.clock.advance(duration);
+        Ok(())
+    }
+
     /// Submit a command and synchronously drain all follow-up commands until
     /// the engine reaches a waiting state (no more pending commands).
     fn submit_and_drain(
@@ -556,6 +564,18 @@ mod tests {
     fn payload_without_result_matches_complete_job() {
         let p = job_complete_payload(7, "{\"a\":1}", None).unwrap();
         assert_eq!(p, json!({"jobKey":"7","variables":{"a":1}}));
+    }
+
+    #[test]
+    fn the_clock_rejects_a_step_no_date_can_hold() {
+        let engine = WasmEngine::new();
+        let before = engine.clock.now();
+        for ms in [1e30, -1e30, f64::INFINITY] {
+            assert!(engine.advance_by(ms).is_err(), "{ms}");
+        }
+        assert_eq!(engine.clock.now(), before);
+        engine.advance_by(1000.0).unwrap();
+        assert!(engine.clock.now() > before);
     }
 
     #[test]

@@ -16,12 +16,15 @@ services:
   reebe:
     image: reebe:sqlite
     environment:
-      REEBE_DATABASE__URL: "sqlite:/data/reebe.db"
+      REEBE_HOST: "0.0.0.0"
+      # Besides localhost: the name of this service, for other containers.
+      REEBE_ALLOWED_HOSTS: "reebe"
+      REEBE_DATABASE_URL: "sqlite:/data/reebe.db"
       REEBE_PORT: "8080"
     volumes:
       - reebe_data:/data
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
 
 volumes:
   reebe_data:

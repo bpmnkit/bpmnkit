@@ -63,6 +63,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
+const HAS_ID = 1
+const HAS_KIND = 2
+const ALL_KEYS = HAS_ID | HAS_KIND
+
+/** Elements holding more levels of elements than this are not read: each level is parsed again. */
+const MAX_LEVELS = 128
+
+/**
+ * What a string straight inside a literal says about it: an element has an `id`
+ * and a `type`, a flow an `id` and a `from`. A string with an escape may spell any.
+ */
+function keyBits(string: string): number {
+	if (string.includes("\\")) return ALL_KEYS
+	if (string === "id") return HAS_ID
+	return string === "type" || string === "from" ? HAS_KIND : 0
+}
+
 /**
  * Reads a diagram out of a stream of text.
  *
@@ -93,6 +110,11 @@ export function createCompactStream(options?: CompactStreamOptions): CompactStre
 	let read = 0
 	/** Offsets of the `{`s that are still open, outermost first. */
 	const open: number[] = []
+	/** For each of them, which keys were seen, as {@link keyBits}. */
+	const keys: number[] = []
+	/** For each of them, how many levels of elements were seen inside. */
+	const levels: number[] = []
+	let stringStart = 0
 	let inString = false
 	let escaped = false
 	let changed = false
@@ -149,16 +171,28 @@ export function createCompactStream(options?: CompactStreamOptions): CompactStre
 			}
 			if (ch === '"') {
 				inString = !inString
+				if (inString) stringStart = read + 1
+				else if (keys.length > 0) {
+					keys[keys.length - 1] = (keys.at(-1) ?? 0) | keyBits(text.slice(stringStart, read))
+				}
 				continue
 			}
 			if (inString) continue
 			if (ch === "{") {
 				open.push(read)
+				keys.push(0)
+				levels.push(0)
 				continue
 			}
 			if (ch !== "}") continue
 			const start = open.pop()
+			const found = keys.pop()
+			const inside = levels.pop() ?? 0
 			if (start === undefined) continue // a stray brace in prose
+			const seen = found === ALL_KEYS ? inside + 1 : inside
+			if (levels.length > 0) levels[levels.length - 1] = Math.max(levels.at(-1) ?? 0, seen)
+			// Parsing every wrapper again around what it holds adds up in deep nesting
+			if (found !== ALL_KEYS || seen > MAX_LEVELS) continue
 			try {
 				take(JSON.parse(text.slice(start, read + 1)))
 			} catch {

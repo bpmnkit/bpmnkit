@@ -17,6 +17,7 @@
  * @packageDocumentation
  */
 
+import { align, matchByKey } from "./align.js"
 import { escapeAttr, escapeText } from "./xml-parser.js"
 import { type SpannedElement, parseXmlSpans } from "./xml-spans.js"
 
@@ -81,6 +82,9 @@ interface Settings {
 	readonly droppedAttributes: "remove" | "keep"
 	readonly equalNumbers: "rewrite" | "keep"
 	readonly droppedEmptyElements: "remove" | "keep"
+	/** The indentation step of each document, read once: finding it may take the whole file. */
+	readonly originalUnit: string
+	readonly updatedUnit: string
 }
 
 /** Whether two attribute values are the same finite number spelled differently. */
@@ -112,9 +116,11 @@ function whitespaceStart(source: string, offset: number): number {
 
 /** The indentation of the line `offset` sits on, when it starts that line. */
 function indentAt(source: string, offset: number): string {
+	// Only the whitespace is searched: a file on one line has no line start near by
 	const start = whitespaceStart(source, offset)
-	const lineStart = source.lastIndexOf("\n", offset - 1) + 1
-	return start <= lineStart ? source.slice(lineStart, offset) : ""
+	const space = source.slice(start, offset)
+	const newline = space.lastIndexOf("\n")
+	return newline < 0 && start > 0 ? "" : space.slice(newline + 1)
 }
 
 /**
@@ -161,67 +167,6 @@ function childKey(element: SpannedElement): string {
 }
 
 /**
- * Lines up two sequences by longest common subsequence.
- *
- * Returns, for each index in `a`, the index in `b` it pairs with, or -1. An
- * alignment rather than a set of pairs, because reordered children have to come
- * out reordered: matching on keys alone would rewrite each element where it
- * stands and silently keep the old order.
- */
-function align(a: readonly string[], b: readonly string[]): number[] {
-	const rows = a.length
-	const columns = b.length
-	// A standard LCS table. The sequences are one element's children, so the
-	// quadratic cost is bounded by how many children a single element has.
-	const table: number[][] = Array.from({ length: rows + 1 }, () =>
-		new Array<number>(columns + 1).fill(0),
-	)
-	for (let i = rows - 1; i >= 0; i -= 1) {
-		for (let j = columns - 1; j >= 0; j -= 1) {
-			const row = table[i] as number[]
-			const next = table[i + 1] as number[]
-			row[j] =
-				a[i] === b[j]
-					? (next[j + 1] as number) + 1
-					: Math.max(next[j] as number, row[j + 1] as number)
-		}
-	}
-
-	const pairing = new Array<number>(rows).fill(-1)
-	let i = 0
-	let j = 0
-	while (i < rows && j < columns) {
-		if (a[i] === b[j]) {
-			pairing[i] = j
-			i += 1
-			j += 1
-		} else if ((table[i + 1]?.[j] ?? 0) >= (table[i]?.[j + 1] ?? 0)) {
-			i += 1
-		} else {
-			j += 1
-		}
-	}
-	return pairing
-}
-
-/**
- * Pairs each child with the first unused child of the same key, whatever
- * position it holds.
- *
- * Where {@link align} produces the reordering the two sequences differ by, this
- * produces none: an element that moved is patched where it already stands.
- */
-function matchByKey(a: readonly string[], b: readonly string[]): number[] {
-	const available = new Map<string, number[]>()
-	for (const [index, key] of b.entries()) {
-		const list = available.get(key)
-		if (list === undefined) available.set(key, [index])
-		else list.push(index)
-	}
-	return a.map((key) => available.get(key)?.shift() ?? -1)
-}
-
-/**
  * Pairs up leftovers that share a tag name, in order.
  *
  * The key-based passes above only recognise an element that is *identical* or
@@ -252,22 +197,38 @@ function pairRemainingByName(
 	pairing: number[],
 ): void {
 	const taken = new Set(pairing.filter((index) => index >= 0))
+	// Leftovers of `b` in order, by tag name and whether they carry an id. Each list
+	// is read forward only, as the cursor never goes back.
+	const leftovers = new Map<string, { items: number[]; at: number }>()
+	const listKey = (element: SpannedElement, withId: boolean) =>
+		`${withId ? "id" : "no"} ${element.name}`
+	for (const [index, candidate] of b.entries()) {
+		if (taken.has(index)) continue
+		const key = listKey(candidate, candidate.attributes.has("id"))
+		const list = leftovers.get(key)
+		if (list === undefined) leftovers.set(key, { items: [index], at: 0 })
+		else list.items.push(index)
+	}
 	let cursor = 0
+	const nextIn = (key: string): number => {
+		const list = leftovers.get(key)
+		if (list === undefined) return Number.POSITIVE_INFINITY
+		while (list.at < list.items.length && (list.items[list.at] as number) < cursor) list.at += 1
+		return list.items[list.at] ?? Number.POSITIVE_INFINITY
+	}
 	for (const [index, child] of a.entries()) {
 		if ((pairing[index] ?? -1) >= 0) {
 			// Never pair across an existing match: doing so would reorder edits.
 			cursor = Math.max(cursor, (pairing[index] as number) + 1)
 			continue
 		}
-		for (let j = cursor; j < b.length; j += 1) {
-			const candidate = b[j] as SpannedElement
-			if (taken.has(j) || candidate.name !== child.name) continue
-			if (child.attributes.has("id") && candidate.attributes.has("id")) continue
-			pairing[index] = j
-			taken.add(j)
-			cursor = j + 1
-			break
-		}
+		const withoutId = nextIn(listKey(child, false))
+		const j = child.attributes.has("id")
+			? withoutId
+			: Math.min(withoutId, nextIn(listKey(child, true)))
+		if (j === Number.POSITIVE_INFINITY) continue
+		pairing[index] = j
+		cursor = j + 1
 	}
 }
 
@@ -379,14 +340,18 @@ function diffChildren(
 	const bKeys = b.children.map(childKey)
 	const pairing = settings.siblingOrder === "keep" ? matchByKey(aKeys, bKeys) : align(aKeys, bKeys)
 	pairRemainingByName(a.children, b.children, pairing)
-	const matchedInB = new Set(pairing.filter((index) => index >= 0))
+	const inOriginal = new Map<number, SpannedElement>()
+	for (const [index, child] of a.children.entries()) {
+		const match = pairing[index] ?? -1
+		if (match >= 0) inOriginal.set(match, child)
+	}
 
 	// What indentation new children should take: whatever the existing ones use,
 	// and failing that one step in from the parent.
 	const sample = a.children[0]
 	const indent =
 		sample === undefined
-			? `${indentAt(original, a.start)}${indentUnit(original)}`
+			? `${indentAt(original, a.start)}${settings.originalUnit}`
 			: indentAt(original, sample.start)
 
 	for (const [index, child] of a.children.entries()) {
@@ -401,41 +366,26 @@ function diffChildren(
 		diffElement(original, updated, child, b.children[match] as SpannedElement, edits, settings)
 	}
 
+	// A new child goes straight after the original sibling paired with the nearest
+	// kept child before it. With none kept before it, it goes in front of the first
+	// surviving child, or at the end of the parent's content when none survive.
+	const first = b.children.findIndex((_, index) => inOriginal.has(index))
+	let at = whitespaceStart(original, inOriginal.get(first)?.start ?? a.contentEnd)
 	for (const [index, child] of b.children.entries()) {
-		if (matchedInB.has(index)) continue
-		const at = insertionPoint(original, a, pairing, b, index)
+		const kept = inOriginal.get(index)
+		if (kept !== undefined) {
+			at = kept.end
+			continue
+		}
 		const written = reindent(
 			updated.slice(child.start, child.end),
 			indentAt(updated, child.start),
 			indent,
-			indentUnit(updated),
-			indentUnit(original),
+			settings.updatedUnit,
+			settings.originalUnit,
 		)
 		edits.push({ start: at, end: at, text: `\n${indent}${written}` })
 	}
-}
-
-/** Where a new child belongs in the original text. */
-function insertionPoint(
-	original: string,
-	a: SpannedElement,
-	pairing: readonly number[],
-	b: SpannedElement,
-	index: number,
-): number {
-	// Straight after the original sibling paired with the nearest kept child
-	// before it.
-	for (let before = index - 1; before >= 0; before -= 1) {
-		const inA = pairing.indexOf(before)
-		if (inA >= 0) return (a.children[inA] as SpannedElement).end
-	}
-	// Nothing kept before it, so in front of the first surviving child — or at
-	// the end of the parent's content, when none survive.
-	for (let after = index + 1; after < b.children.length; after += 1) {
-		const inA = pairing.indexOf(after)
-		if (inA >= 0) return whitespaceStart(original, (a.children[inA] as SpannedElement).start)
-	}
-	return whitespaceStart(original, a.contentEnd)
 }
 
 /** The document's own indentation step, read from its first indented line. */
@@ -541,6 +491,8 @@ export function preserveFormatting(
 			droppedAttributes: options.droppedAttributes ?? "remove",
 			equalNumbers: options.equalNumbers ?? "rewrite",
 			droppedEmptyElements: options.droppedEmptyElements ?? "remove",
+			originalUnit: indentUnit(original),
+			updatedUnit: indentUnit(updated),
 		})
 		if (edits.length === 0) return original
 		return applyEdits(original, edits)

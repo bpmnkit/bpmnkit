@@ -101,12 +101,67 @@ fn yaml_to_json(y: &yaml_rust2::Yaml) -> Value {
     }
 }
 
+/// Deepest YAML nesting read, `serde_json`'s limit for JSON: the loader and every later walk recurse.
+const MAX_YAML_DEPTH: usize = 128;
+
+/// Most nodes YAML aliases may add. The loader copies the anchor's value for each alias, so
+/// aliases of aliases multiply; a spec without aliases is never limited by this.
+const MAX_ALIAS_NODES: usize = 1_000_000;
+
+/// Walks the parser's events (which neither recurse nor expand aliases) before anything is loaded.
+fn check_yaml(text: &str) -> Result<()> {
+    use yaml_rust2::parser::{Event, Parser};
+    let err = |e: String| Error::Spec(format!("Failed to parse OpenAPI YAML: {e}"));
+    let mut parser = Parser::new_from_str(text);
+    // Anchor id and nodes so far of every open collection; expanded size of every anchor.
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    let mut sizes = std::collections::HashMap::new();
+    let mut copied = 0usize;
+    loop {
+        let (event, _) = parser.next_token().map_err(|e| err(e.to_string()))?;
+        let (anchor, nodes) = match event {
+            Event::StreamEnd => return Ok(()),
+            Event::SequenceStart(anchor, _) | Event::MappingStart(anchor, _) => {
+                if open.len() >= MAX_YAML_DEPTH {
+                    return Err(err(format!("nested deeper than {MAX_YAML_DEPTH} levels")));
+                }
+                open.push((anchor, 1));
+                continue;
+            }
+            Event::SequenceEnd | Event::MappingEnd => match open.pop() {
+                Some(closed) => closed,
+                None => continue,
+            },
+            Event::Scalar(_, _, anchor, _) => (anchor, 1),
+            Event::Alias(id) => {
+                let nodes = sizes.get(&id).copied().unwrap_or(1);
+                copied = copied.saturating_add(nodes);
+                if copied > MAX_ALIAS_NODES {
+                    return Err(err(format!(
+                        "aliases add more than {MAX_ALIAS_NODES} nodes"
+                    )));
+                }
+                (0, nodes)
+            }
+            _ => continue,
+        };
+        // Id 0 is "no anchor".
+        if anchor != 0 {
+            sizes.insert(anchor, nodes);
+        }
+        if let Some((_, parent)) = open.last_mut() {
+            *parent += nodes;
+        }
+    }
+}
+
 fn parse_spec_text(text: &str) -> Result<Value> {
     let trimmed = text.trim_start_matches(is_js_space);
     if trimmed.starts_with('{') || trimmed.starts_with('[') {
         return serde_json::from_str(text)
             .map_err(|e| Error::Spec(format!("Failed to parse OpenAPI JSON: {e}")));
     }
+    check_yaml(text)?;
     let docs = yaml_rust2::YamlLoader::load_from_str(text)
         .map_err(|e| Error::Spec(format!("Failed to parse OpenAPI YAML: {e}")))?;
     match docs.as_slice() {

@@ -109,6 +109,8 @@ export function buildSemanticGraph(
 
 /** Weakly connected components, discovered in declaration order. */
 function findComponents(graph: SemanticGraph): void {
+	// Declaration order within a component keeps ties deterministic.
+	const order = new Map(graph.nodes.map((n, i) => [n.id, i]))
 	const seen = new Set<string>()
 	for (const node of graph.nodes) {
 		if (seen.has(node.id)) continue
@@ -122,8 +124,6 @@ function findComponents(graph: SemanticGraph): void {
 			for (const f of graph.outgoing.get(id) ?? []) stack.push(f.targetRef)
 			for (const f of graph.incoming.get(id) ?? []) stack.push(effectiveSource(f, graph.byId))
 		}
-		// Declaration order within the component keeps ties deterministic.
-		const order = new Map(graph.nodes.map((n, i) => [n.id, i]))
 		members.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
 		graph.components.push(members)
 		graph.starts.push(pickStart(members, graph))

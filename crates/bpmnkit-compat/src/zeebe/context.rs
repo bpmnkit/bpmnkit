@@ -125,6 +125,11 @@ pub struct ZeebeContext<'a> {
     pub flows: Vec<FlowEntry<'a>>,
     node_index: HashMap<&'a str, usize>,
     flow_index: HashMap<&'a str, usize>,
+    /// Indices into `flows` by `targetRef` and by `sourceRef`, and into `nodes` of the
+    /// boundary events by `attachedToRef`: the checks ask for them once per node.
+    incoming: HashMap<&'a str, Vec<usize>>,
+    outgoing: HashMap<&'a str, Vec<usize>>,
+    attached: HashMap<&'a str, Vec<usize>>,
     order: HashMap<String, usize>,
     findings: Vec<FindingData>,
 }
@@ -143,6 +148,9 @@ impl<'a> ZeebeContext<'a> {
             flows: vec![],
             node_index: HashMap::new(),
             flow_index: HashMap::new(),
+            incoming: HashMap::new(),
+            outgoing: HashMap::new(),
+            attached: HashMap::new(),
             order: HashMap::new(),
             findings: vec![],
         };
@@ -184,6 +192,12 @@ impl<'a> ZeebeContext<'a> {
             self.node_index
                 .entry(node.base().id.as_str())
                 .or_insert(entry);
+            if let BpmnFlowElement::BoundaryEvent(b) = node {
+                self.attached
+                    .entry(&b.attached_to_ref)
+                    .or_default()
+                    .push(entry);
+            }
             self.mark(&node.base().id);
             if let Some(contents) = node.contents() {
                 self.walk(Scope {
@@ -200,6 +214,14 @@ impl<'a> ZeebeContext<'a> {
             let entry = self.flows.len();
             self.flows.push(FlowEntry { flow, scope: index });
             self.flow_index.entry(flow.id.as_str()).or_insert(entry);
+            self.incoming
+                .entry(&flow.target_ref)
+                .or_default()
+                .push(entry);
+            self.outgoing
+                .entry(&flow.source_ref)
+                .or_default()
+                .push(entry);
             self.mark(&flow.id);
         }
     }
@@ -227,31 +249,23 @@ impl<'a> ZeebeContext<'a> {
 
     /// Sequence flows whose `targetRef` is the node.
     pub fn incoming(&self, node_id: &str) -> Vec<FlowEntry<'a>> {
-        self.flows
-            .iter()
-            .filter(|f| f.flow.target_ref == node_id)
-            .copied()
-            .collect()
+        self.flows_at(self.incoming.get(node_id))
     }
 
     /// Sequence flows whose `sourceRef` is the node.
     pub fn outgoing(&self, node_id: &str) -> Vec<FlowEntry<'a>> {
-        self.flows
-            .iter()
-            .filter(|f| f.flow.source_ref == node_id)
-            .copied()
-            .collect()
+        self.flows_at(self.outgoing.get(node_id))
     }
 
     /// Boundary events attached to the activity.
     pub fn boundaries(&self, activity_id: &str) -> Vec<NodeEntry<'a>> {
-        self.nodes
-            .iter()
-            .filter(|n| {
-                matches!(n.node, BpmnFlowElement::BoundaryEvent(b) if b.attached_to_ref == activity_id)
-            })
-            .copied()
-            .collect()
+        let entries = self.attached.get(activity_id).into_iter().flatten();
+        entries.map(|&i| self.nodes[i]).collect()
+    }
+
+    fn flows_at(&self, entries: Option<&Vec<usize>>) -> Vec<FlowEntry<'a>> {
+        let entries = entries.into_iter().flatten();
+        entries.map(|&i| self.flows[i]).collect()
     }
 
     pub fn message(&self, id: Option<&str>) -> Option<&'a BpmnMessage> {

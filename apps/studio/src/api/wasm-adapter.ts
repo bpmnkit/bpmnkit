@@ -10,7 +10,7 @@ import { resolveSecretString } from "@bpmnkit/engine"
 import type { WasmEngine } from "@bpmnkit/reebe-wasm"
 import { proxySecretResolver } from "../stores/secrets.js"
 import { queryClient } from "./queryClient.js"
-import { tryItDecision } from "./try-it.js"
+import { secretsDecision, tryItDecision } from "./try-it.js"
 import type {
 	ElementInstance,
 	Incident,
@@ -108,7 +108,7 @@ export interface JobResult {
 	kind: "simulated" | "rest-ok" | "rest-error"
 	status?: number
 	error?: string
-	/** Why a job was simulated rather than run, e.g. a POST a Try it run does not send. */
+	/** Why a job was simulated rather than run, e.g. a request that uses secrets. */
 	note?: string
 	processInstanceKey: number
 }
@@ -217,7 +217,7 @@ async function applySecrets(value: string): Promise<string> {
 	return resolveSecretString(value, proxySecretResolver)
 }
 
-async function handleHttpJob(
+export async function handleHttpJob(
 	eng: WasmEngine,
 	job: WasmJob,
 	allVars: WasmVariable[],
@@ -233,10 +233,20 @@ async function handleHttpJob(
 	}
 
 	const rawUrl = typeof varMap.url === "string" ? varMap.url : undefined
-	const url = rawUrl ? await applySecrets(rawUrl) : undefined
 	const method = typeof varMap.method === "string" ? varMap.method.toUpperCase() : "GET"
-	const decision = trying ? tryItDecision(job.job_type, method) : undefined
-	if (decision && !decision.send) {
+	// Decided on the unresolved values, so a simulated request never fetches a secret.
+	const request = [
+		rawUrl,
+		varMap.headers,
+		varMap.authentication,
+		varMap.queryParameters,
+		varMap.body,
+		job.custom_headers,
+	]
+	const decision = trying
+		? tryItDecision(job.job_type, method, request)
+		: secretsDecision(method, request, "a run in the browser")
+	if (!decision.send) {
 		try {
 			eng.complete_job(
 				job.key,
@@ -255,6 +265,7 @@ async function handleHttpJob(
 		})
 		return
 	}
+	const url = rawUrl ? await applySecrets(rawUrl) : undefined
 	const reqBody =
 		method !== "GET" && method !== "HEAD" && varMap.body !== undefined
 			? JSON.stringify(varMap.body)

@@ -15,9 +15,14 @@
 //! | `GET /v2/process-definitions/{key}`, `.../{key}/xml` | the one definition; the embedded BPMN document (404 without) |
 //! | `GET /_bpmnkit/meta` | process ids, job types seen, message names, partition, `activeInstances`, `nextTimerAt`, `definitionHash` (for a gateway) |
 //!
+//! Anything but `GET`, `HEAD` and `OPTIONS` that a browser sends for a page of another origin is
+//! refused with 403: a body is read whatever its content type, so such a page needs no CORS
+//! answer to start an instance. Clients that send no `Origin` are not affected.
+//!
 //! Terminal instances stay readable up to `BPMNKIT_RETAIN_TERMINAL` (default 1000); the oldest
 //! are evicted from memory and from the state dir.
 
+mod access;
 mod instances;
 mod jobs;
 mod messages;
@@ -95,6 +100,7 @@ pub fn router_with<P: Process>(engine: Arc<Engine<P>>) -> Router {
         .route("/v2/jobs/search", post(search::jobs::<P>))
         .fallback(system::not_found_any)
         .method_not_allowed_fallback(system::method_not_allowed)
+        .layer(axum::middleware::from_fn(access::guard))
         .with_state(engine)
 }
 

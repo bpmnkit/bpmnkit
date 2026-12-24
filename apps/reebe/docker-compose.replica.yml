@@ -22,7 +22,7 @@ services:
     volumes:
       - postgres_primary_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U reebe"]
       interval: 5s
@@ -44,7 +44,7 @@ services:
     volumes:
       - postgres_replica_data:/var/lib/postgresql/data
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     depends_on:
       postgres-primary:
         condition: service_healthy
@@ -52,11 +52,14 @@ services:
   reebe:
     image: reebe:latest
     environment:
-      REEBE_DATABASE__URL: postgres://reebe:reebe@postgres-primary:5432/reebe
+      REEBE_HOST: "0.0.0.0"
+      # Besides localhost: the name of this service, for other containers.
+      REEBE_ALLOWED_HOSTS: "reebe"
+      REEBE_DATABASE_URL: postgres://reebe:reebe@postgres-primary:5432/reebe
       REEBE_DATABASE__REPLICA_URL: postgres://reebe:reebe@postgres-replica:5432/reebe
       REEBE_PORT: "8080"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       postgres-primary:
         condition: service_healthy

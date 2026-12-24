@@ -3,7 +3,9 @@ export interface SecretResolver {
 	resolve(name: string): Promise<string | undefined>
 }
 
-const SECRET_RE = /\{\{secrets\.([^}]+)\}\}/g
+// The closing braces are optional so that an unclosed placeholder consumes its whole run:
+// no later start inside it could close either, and rescanning from each one is quadratic.
+const SECRET_RE = /\{\{secrets\.([^}]*)(\}\}|)/g
 
 /**
  * Replace all `{{secrets.NAME}}` placeholders in `value` using the given resolver.
@@ -19,7 +21,7 @@ export async function resolveSecretString(
 	// Collect all unique names first to allow parallel resolution
 	const names = new Set<string>()
 	for (const m of value.matchAll(SECRET_RE)) {
-		if (m[1]) names.add(m[1])
+		if (m[1] && m[2]) names.add(m[1])
 	}
 
 	const resolved = new Map<string, string>()
@@ -33,7 +35,9 @@ export async function resolveSecretString(
 		}),
 	)
 
-	return value.replace(SECRET_RE, (_match, name: string) => resolved.get(name) ?? "")
+	return value.replace(SECRET_RE, (match, name: string, close: string) =>
+		name && close ? (resolved.get(name) ?? "") : match,
+	)
 }
 
 /**

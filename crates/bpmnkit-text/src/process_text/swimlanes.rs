@@ -3,15 +3,19 @@
 //! lines as compact lanes, participants and message flows.
 //!
 //! TS shares lane objects between maps and mutates them; here lanes are a `Vec` and the
-//! maps hold indices into it.
+//! maps hold indices into it. A lane's members are keyed by the order they were listed in,
+//! so that one moving to another lane does not cost a pass over the list.
 
 use bpmnkit_bpmn::slug::unique_id;
 use bpmnkit_bpmn::swimlanes::message_end_problem;
 use indexmap::{IndexMap, IndexSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
 use super::assemble::problem;
+use super::flow_edges::FlowEdges;
 use super::reader::{Reader, WrittenRef};
-use super::tokens::{name_from_id, Edge, Node};
+use super::tokens::{name_from_id, Node};
 use super::ProcessTextProblem;
 use crate::compact::{CompactElement, CompactLane, CompactMessageFlow, CompactParticipant};
 
@@ -19,8 +23,11 @@ use crate::compact::{CompactElement, CompactLane, CompactMessageFlow, CompactPar
 struct Lane {
     id: String,
     name: Option<String>,
-    members: Vec<String>,
+    members: BTreeMap<usize, String>,
 }
+
+/// The lane each listed node is in, and its key among that lane's members.
+type Placed = IndexMap<String, (usize, usize)>;
 
 /// `clashOwner`: what an id already in use names, for a problem.
 fn clash_owner<'a>(
@@ -51,7 +58,14 @@ pub(crate) fn read_lanes(
 ) -> Vec<CompactLane> {
     let mut lanes: Vec<Lane> = Vec::new();
     let mut by_written: IndexMap<&str, usize> = IndexMap::new();
-    let mut lane_of_node: IndexMap<String, usize> = IndexMap::new();
+    let mut lane_of_node: Placed = IndexMap::new();
+    let mut listed = 0;
+    let mut containers: HashMap<&str, Option<&str>> = HashMap::new();
+    for child in child_nodes {
+        containers
+            .entry(&child.element.id)
+            .or_insert(child.inside.as_deref());
+    }
     let mut listed_on: IndexMap<String, u32> = IndexMap::new();
     for line in &reader.lanes {
         let lane = match by_written.get(line.written.as_str()) {
@@ -92,7 +106,7 @@ pub(crate) fn read_lanes(
                 lanes.push(Lane {
                     id,
                     name,
-                    members: Vec::new(),
+                    members: BTreeMap::new(),
                 });
                 by_written.insert(&line.written, lanes.len() - 1);
                 lanes.len() - 1
@@ -101,10 +115,7 @@ pub(crate) fn read_lanes(
         for r in &line.members {
             let id = reader.resolve(r);
             if !nodes.contains_key(&id) {
-                let container = child_nodes
-                    .iter()
-                    .find(|child| child.element.id == id)
-                    .and_then(|child| child.inside.as_deref());
+                let container = containers.get(id.as_str()).copied().flatten();
                 if let Some(container) = container {
                     problems.push(problem(
                         line.line,
@@ -125,11 +136,11 @@ pub(crate) fn read_lanes(
                 continue;
             }
             let before = lane_of_node.get(&id).copied();
-            if before == Some(lane) {
+            if before.is_some_and(|(before, _)| before == lane) {
                 continue;
             }
-            if let Some(before) = before {
-                lanes[before].members.retain(|member| *member != id);
+            if let Some((before, at)) = before {
+                lanes[before].members.remove(&at);
                 problems.push(problem(
                     line.line,
                     format!(
@@ -138,18 +149,26 @@ pub(crate) fn read_lanes(
                     ),
                 ));
             }
-            lanes[lane].members.push(id.clone());
-            lane_of_node.insert(id.clone(), lane);
+            listed += 1;
+            lanes[lane].members.insert(listed, id.clone());
+            lane_of_node.insert(id.clone(), (lane, listed));
             listed_on.insert(id, line.line);
         }
     }
-    keep_boundaries_with_hosts(&mut lanes, &mut lane_of_node, nodes, &listed_on, problems);
+    keep_boundaries_with_hosts(
+        &mut lanes,
+        &mut lane_of_node,
+        listed,
+        nodes,
+        &listed_on,
+        problems,
+    );
     lanes
         .into_iter()
         .map(|lane| CompactLane {
             id: lane.id,
             name: lane.name,
-            members: Some(lane.members),
+            members: Some(lane.members.into_values().collect()),
             lanes: None,
         })
         .collect()
@@ -160,25 +179,27 @@ pub(crate) fn read_lanes(
 /// a node it does not contain.
 fn keep_boundaries_with_hosts(
     lanes: &mut [Lane],
-    lane_of_node: &mut IndexMap<String, usize>,
+    lane_of_node: &mut Placed,
+    mut listed: usize,
     nodes: &IndexMap<String, Node>,
     listed_on: &IndexMap<String, u32>,
     problems: &mut Vec<ProcessTextProblem>,
 ) {
     for lane in 0..lanes.len() {
-        for id in lanes[lane].members.clone() {
+        for (at, id) in lanes[lane].members.clone() {
             let Some(host) = nodes
                 .get(&id)
                 .and_then(|node| node.element.attached_to.as_deref())
             else {
                 continue;
             };
-            let Some(&host_lane) = lane_of_node.get(host).filter(|&&h| h != lane) else {
+            let Some(&(host_lane, _)) = lane_of_node.get(host).filter(|&&(h, _)| h != lane) else {
                 continue;
             };
-            lanes[lane].members.retain(|member| *member != id);
-            lanes[host_lane].members.push(id.clone());
-            lane_of_node.insert(id.clone(), host_lane);
+            lanes[lane].members.remove(&at);
+            listed += 1;
+            lanes[host_lane].members.insert(listed, id.clone());
+            lane_of_node.insert(id.clone(), (host_lane, listed));
             problems.push(problem(
                 listed_on.get(&id).copied().unwrap_or(0),
                 format!(
@@ -197,80 +218,156 @@ fn keep_boundaries_with_hosts(
 pub(crate) fn fill_lanes(
     lanes: &mut [CompactLane],
     nodes: &IndexMap<String, Node>,
-    edges: &[Edge],
+    edges: &FlowEdges,
     fixes: &mut Vec<String>,
 ) {
-    let mut lane_of: IndexMap<String, usize> = IndexMap::new();
-    for (index, lane) in lanes.iter().enumerate() {
+    let count = nodes.len();
+    let mut fill = Filling {
+        lanes,
+        nodes,
+        edges,
+        fixes,
+        lane_of: HashMap::new(),
+        attached: HashMap::new(),
+        ready: BinaryHeap::new(),
+        leading: BinaryHeap::new(),
+    };
+    for (index, lane) in fill.lanes.iter().enumerate() {
         for id in lane.members.iter().flatten() {
-            lane_of.insert(id.clone(), index);
+            fill.lane_of.insert(id.clone(), index);
         }
     }
-    let mut put = |id: &str,
-                   lane: usize,
-                   lanes: &mut [CompactLane],
-                   lane_of: &mut IndexMap<String, usize>| {
-        lanes[lane]
+    for (id, node) in nodes {
+        if let Some(host) = node.element.attached_to.as_deref() {
+            fill.attached.entry(host).or_default().push(id);
+        }
+    }
+    // Passes over the nodes in order, each placing every node with a placed neighbour,
+    // until none is left. `ready` holds only the nodes a pass would place, by the pass and
+    // position it would reach them at (`pass * count + position`), so a pass costs what it
+    // places. `after` is the first such time still to come.
+    for id in nodes.keys() {
+        if fill.lane_of.contains_key(id) {
+            fill.ready_neighbours(id, 0);
+        }
+    }
+    let mut after = 0;
+    loop {
+        while let Some(Reverse(time)) = fill.ready.pop() {
+            after = time + 1;
+            let Some((id, node)) = nodes.get_index(time % count) else {
+                continue;
+            };
+            if fill.lane_of.contains_key(id) {
+                continue;
+            }
+            let lane = match node.element.attached_to.as_deref() {
+                Some(host) => fill.lane_of.get(host).copied(),
+                None => fill.by_neighbour(id, true),
+            };
+            let Some(lane) = lane else {
+                continue;
+            };
+            fill.put(id, lane);
+            fill.ready_neighbours(id, after);
+        }
+        // No predecessor left to follow: the first node with a placed successor
+        let next = std::iter::from_fn(|| fill.leading.pop())
+            .filter_map(|Reverse(index)| nodes.get_index(index))
+            .map(|(id, _)| id)
+            .find(|id| !fill.lane_of.contains_key(*id));
+        let Some(id) = next else {
+            break;
+        };
+        let Some(lane) = fill.by_neighbour(id, false) else {
+            continue;
+        };
+        fill.put(id, lane);
+        // From the start of the next pass.
+        after = after.div_ceil(count) * count;
+        fill.ready_neighbours(id, after);
+    }
+    if !fill.lanes.is_empty() {
+        for id in nodes.keys() {
+            if !fill.lane_of.contains_key(id) {
+                fill.put(id, 0);
+            }
+        }
+    }
+}
+
+struct Filling<'a> {
+    lanes: &'a mut [CompactLane],
+    nodes: &'a IndexMap<String, Node>,
+    edges: &'a FlowEdges,
+    fixes: &'a mut Vec<String>,
+    lane_of: HashMap<String, usize>,
+    /// The boundary events on each host.
+    attached: HashMap<&'a str, Vec<&'a str>>,
+    ready: BinaryHeap<Reverse<usize>>,
+    /// Positions of the nodes with a placed successor, which count once `ready` is empty.
+    leading: BinaryHeap<Reverse<usize>>,
+}
+
+impl Filling<'_> {
+    fn put(&mut self, id: &str, lane: usize) {
+        self.lanes[lane]
             .members
             .get_or_insert_with(Vec::new)
             .push(id.to_owned());
-        lane_of.insert(id.to_owned(), lane);
-        fixes.push(format!(
+        self.lane_of.insert(id.to_owned(), lane);
+        self.fixes.push(format!(
             "put \"{id}\", which no lane named, in lane {}",
-            lanes[lane].id
+            self.lanes[lane].id
         ));
-    };
-    let unassigned = |lane_of: &IndexMap<String, usize>| -> Vec<String> {
-        nodes
-            .keys()
-            .filter(|id| !lane_of.contains_key(*id))
-            .cloned()
-            .collect()
-    };
-    // The lane of the first edge end on `side` whose other end is `id`.
-    let by_neighbour = |id: &str, from_side: bool, lane_of: &IndexMap<String, usize>| {
-        edges.iter().find_map(|edge| {
-            let (this, other) = if from_side {
-                (&edge.to, &edge.from)
-            } else {
-                (&edge.from, &edge.to)
-            };
-            (this == id).then(|| lane_of.get(other).copied()).flatten()
-        })
-    };
-    // Each pass places at least one node or stops, so this ends within nodes.len() passes.
-    for _ in 0..=nodes.len() {
-        let mut placed = false;
-        for id in unassigned(&lane_of) {
-            let host = nodes
-                .get(&id)
-                .and_then(|node| node.element.attached_to.as_deref());
-            let lane = match host {
-                Some(host) => lane_of.get(host).copied(),
-                None => by_neighbour(&id, true, &lane_of),
-            };
-            if let Some(lane) = lane {
-                put(&id, lane, lanes, &mut lane_of);
-                placed = true;
-            }
-        }
-        if placed {
-            continue;
-        }
-        for id in unassigned(&lane_of) {
-            if let Some(lane) = by_neighbour(&id, false, &lane_of) {
-                put(&id, lane, lanes, &mut lane_of);
-                placed = true;
-                break;
-            }
-        }
-        if !placed {
-            break;
-        }
     }
-    if !lanes.is_empty() {
-        for id in unassigned(&lane_of) {
-            put(&id, 0, lanes, &mut lane_of);
+
+    /// The lane of the first edge end on the predecessor (`before`) or successor side of
+    /// `id` that has one.
+    fn by_neighbour(&self, id: &str, before: bool) -> Option<usize> {
+        let edges = if before {
+            self.edges.in_to(id)
+        } else {
+            self.edges.out_of(id)
+        };
+        edges.into_iter().find_map(|e| {
+            let edge = &self.edges[e];
+            let other = if before { &edge.from } else { &edge.to };
+            self.lane_of.get(other).copied()
+        })
+    }
+
+    /// Queues what placing `id` made placeable, at or after the time `after`.
+    fn ready_neighbours(&mut self, id: &str, after: usize) {
+        let count = self.nodes.len();
+        let hosted = self.attached.get(id).into_iter().flatten().copied();
+        let following: Vec<usize> = self.edges.out_of(id);
+        let following = following
+            .iter()
+            .map(|&e| self.edges[e].to.as_str())
+            .filter(|to| {
+                self.nodes
+                    .get(*to)
+                    .is_none_or(|n| n.element.attached_to.is_none())
+            });
+        for other in hosted.chain(following) {
+            let Some(index) = self.nodes.get_index_of(other) else {
+                continue;
+            };
+            if self.lane_of.contains_key(other) {
+                continue;
+            }
+            // The first time from `after` on that a pass is at this position
+            let pass = after.saturating_sub(index).div_ceil(count);
+            self.ready.push(Reverse(pass * count + index));
+        }
+        for e in self.edges.in_to(id) {
+            let from = &self.edges[e].from;
+            if let Some(index) = self.nodes.get_index_of(from) {
+                if !self.lane_of.contains_key(from) {
+                    self.leading.push(Reverse(index));
+                }
+            }
         }
     }
 }

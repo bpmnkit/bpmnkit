@@ -242,3 +242,23 @@ fn primary_process_pin_is_written_only_where_it_changes_the_choice() {
     pinned.primary_process_id = Some("a".to_owned());
     assert_eq!(serialize_bpmn(&pinned), serialize_bpmn(&bare));
 }
+
+#[test]
+fn deep_nesting_is_an_error() {
+    let nested = |tag: &str, n: usize| {
+        format!(
+            r#"<bpmn:definitions id="d" targetNamespace="t"><bpmn:process id="p">{}{}</bpmn:process></bpmn:definitions>"#,
+            format!(r#"<bpmn:{tag} id="s">"#).repeat(n),
+            format!("</bpmn:{tag}>").repeat(n)
+        )
+    };
+    for tag in ["subProcess", "extensionElements", "childLaneSet"] {
+        let e = err(&nested(tag, 5_000));
+        assert!(e.contains("levels deep"), "{tag}: {e}");
+    }
+    let defs = parse_bpmn(&nested("subProcess", 20)).expect("parses");
+    assert_eq!(
+        serialize_bpmn(&defs).matches("<bpmn:subProcess").count(),
+        20
+    );
+}
