@@ -10,4 +10,6 @@ export PATH="$HOME/.cargo/bin:$PATH"
 # conflict"). Building them one at a time first lets the second find the first's install; the
 # test run below then hits turbo's cache for these tasks.
 pnpm turbo run build:wasm --concurrency=1
-exec pnpm turbo run test "$@"
+# Three packages at once, as in `pnpm test`: each starts several Vitest workers, and timing tests fail
+# when they starve.
+exec pnpm turbo run test --concurrency=3 "$@"
