@@ -12,6 +12,8 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   publish:
     name: Publish server.json
@@ -23,6 +25,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # server.json names a version; the published CLI's version is the one to list.
       - name: Sync version and check it is on npm

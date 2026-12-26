@@ -1,5 +1,10 @@
 # Progress
 
+## 2026-12-24 — CI: keelstack advice for workflows
+
+- Checkouts keep no git token unless the job pushes; `download-artifact` is pinned to a commit; `release`, `release-vscode` and `publish-mcp` start without permissions; the extension's publish tokens reach only their publish step.
+- Jobs that deploy or publish restore no pnpm or Rust cache, so each builds from scratch (a few minutes longer).
+
 ## 2026-12-24 — keelstack advice: headers, time limits, release settings
 
 - landing, learn, demo and studio send HSTS, `nosniff`, a referrer policy and a CSP (`_headers`); studio and demo allow scripts from their own origin only. The landing page's hashed assets are cached for a year.
