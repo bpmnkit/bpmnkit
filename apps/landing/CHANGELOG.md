@@ -1,5 +1,11 @@
 # @bpmnkit/landing
 
+## 0.0.77
+
+### Patch Changes
+
+- 072001d: Calls to a cluster, the npm registry and Turnstile end after a time limit, so a server that never answers cannot hold a worker or a command. `worker start` runs npm without a shell. The hosted sites send security headers.
+
 ## 0.0.76
 
 ### Patch Changes

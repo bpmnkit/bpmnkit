@@ -1,5 +1,14 @@
 # @bpmnkit/cli
 
+## 1.10.3
+
+### Patch Changes
+
+- 072001d: Calls to a cluster, the npm registry and Turnstile end after a time limit, so a server that never answers cannot hold a worker or a command. `worker start` runs npm without a shell. The hosted sites send security headers.
+- Updated dependencies [072001d]
+  - @bpmnkit/proxy@0.9.1
+  - @bpmnkit/profiles@0.2.2
+
 ## 1.10.2
 
 ### Patch Changes

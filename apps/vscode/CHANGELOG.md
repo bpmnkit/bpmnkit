@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.27
+
+### Patch Changes
+
+- Updated dependencies [072001d]
+  - @bpmnkit/profiles@0.2.2
+
 ## 0.5.26
 
 ### Patch Changes
