@@ -3,6 +3,11 @@ import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import type { Command } from "../types.js"
 
+/** On Windows npm is a `.cmd` file, which Node starts only through `cmd.exe`. */
+export function npmStartCommand(platform: NodeJS.Platform): [command: string, args: string[]] {
+	return platform === "win32" ? ["cmd.exe", ["/d", "/c", "npm", "start"]] : ["npm", ["start"]]
+}
+
 /**
  * Start scaffolded workers from the ./workers/ directory.
  * Workers must have a package.json with a `bpmnkit.jobType` field (written by worker_scaffold).
@@ -81,11 +86,8 @@ export const workerStartCmd: Command = {
 
 			ctx.output.info(`  [${entry.name}] starting — job type: ${jobType}`)
 
-			const child = spawn("npm", ["start"], {
-				cwd: workerDir,
-				stdio: "inherit",
-				shell: true,
-			})
+			const [command, args] = npmStartCommand(process.platform)
+			const child = spawn(command, args, { cwd: workerDir, stdio: "inherit" })
 
 			child.on("error", (err) => {
 				process.stderr.write(

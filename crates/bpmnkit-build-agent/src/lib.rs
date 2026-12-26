@@ -32,6 +32,7 @@ use tokio::{
 use tokio_stream::wrappers::ReceiverStream;
 
 const DEFAULT_TARGET: &str = "x86_64-unknown-linux-musl";
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Clone)]
 pub struct Config {
@@ -338,6 +339,7 @@ async fn run_build(
         .bearer_auth(upload_token)
         .header("content-type", "application/octet-stream")
         .body(bytes)
+        .timeout(UPLOAD_TIMEOUT)
         .send()
         .await
         .map_err(|e| format!("upload: {e}"))?;

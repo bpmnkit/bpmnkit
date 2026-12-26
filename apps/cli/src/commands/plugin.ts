@@ -39,7 +39,7 @@ export interface NpmSearchObject {
 export async function searchNpmRegistry(query: string): Promise<NpmSearchObject[]> {
 	const text = `keywords:casen-plugin${query ? ` ${query}` : ""}`
 	const url = `https://registry.npmjs.org/-/v1/search?text=${encodeURIComponent(text)}&size=50`
-	const res = await fetch(url)
+	const res = await fetch(url, { signal: AbortSignal.timeout(15_000) })
 	if (!res.ok) throw new Error(`npm registry returned HTTP ${res.status}`)
 	const data = (await res.json()) as { objects: NpmSearchObject[] }
 	return data.objects
