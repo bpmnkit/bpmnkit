@@ -13,6 +13,7 @@ import type { FSWatcher } from "node:fs"
 import { homedir } from "node:os"
 import { basename, join, relative } from "node:path"
 import { clusterApiUrl, getAuthHeader } from "@bpmnkit/profiles"
+import { clusterFetch } from "../cluster-fetch.js"
 import { getServedCluster } from "../worker-cluster.js"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -67,7 +68,7 @@ async function fireProcess(
 		// proceed unauthenticated
 	}
 
-	const res = await fetch(clusterApiUrl(baseUrl, "/process-instances"), {
+	const res = await clusterFetch(clusterApiUrl(baseUrl, "/process-instances"), {
 		method: "POST",
 		headers: { authorization: authHeader, "content-type": "application/json" },
 		body: JSON.stringify({ processDefinitionId: processId, variables }),
@@ -169,7 +170,7 @@ export async function fetchDeployedProcesses(
 	baseUrl: string,
 	authHeader: string,
 ): Promise<DeployedProcess[]> {
-	const res = await fetch(clusterApiUrl(baseUrl, "/process-definitions/search"), {
+	const res = await clusterFetch(clusterApiUrl(baseUrl, "/process-definitions/search"), {
 		method: "POST",
 		headers: { authorization: authHeader, "content-type": "application/json" },
 		body: JSON.stringify({ page: { limit: 100 } }),
@@ -200,7 +201,7 @@ export async function fetchProcessXml(
 	authHeader: string,
 	processDefinitionKey: string,
 ): Promise<string | null> {
-	const res = await fetch(
+	const res = await clusterFetch(
 		clusterApiUrl(baseUrl, `/process-definitions/${encodeURIComponent(processDefinitionKey)}/xml`),
 		{ headers: { authorization: authHeader, accept: "text/xml" } },
 	)

@@ -7,6 +7,8 @@ import type { Command, CommandGroup } from "../types.js"
 
 const ZEEBE_ADDRESS = (process.env.ZEEBE_ADDRESS ?? "http://localhost:26500").replace(/\/$/, "")
 
+const DEPLOY_TIMEOUT_MS = 60_000
+
 /**
  * Refuses a `.bpmn` file Zeebe would reject before anything is sent, with the gate's
  * lines: the engine's own error names one problem at a time, after a round trip.
@@ -85,6 +87,7 @@ export async function deployResources(
 			method: "POST",
 			headers: authHeader ? { authorization: authHeader } : {},
 			body: formData,
+			signal: AbortSignal.timeout(DEPLOY_TIMEOUT_MS),
 		})
 		if (!res.ok) throw new Error(`Camunda 8 deploy failed: ${res.status} ${await res.text()}`)
 		return { target: "camunda8", result: await res.json() }
@@ -92,7 +95,11 @@ export async function deployResources(
 
 	let res: Response
 	try {
-		res = await fetch(`${ZEEBE_ADDRESS}/v2/deployments`, { method: "POST", body: formData })
+		res = await fetch(`${ZEEBE_ADDRESS}/v2/deployments`, {
+			method: "POST",
+			body: formData,
+			signal: AbortSignal.timeout(DEPLOY_TIMEOUT_MS),
+		})
 	} catch (err) {
 		throw new Error(
 			`Cannot reach Reebe at ${ZEEBE_ADDRESS}. Start it with: bpmnkit reebe start, or set ZEEBE_REST_ADDRESS for a cluster\n${String(err)}`,

@@ -104,3 +104,7 @@ reebe-dmn = { path = "crates/reebe-dmn", default-features = false }
 reebe-db = { path = "crates/reebe-db", default-features = false }
 reebe-engine = { path = "crates/reebe-engine", default-features = false }
 reebe-api = { path = "crates/reebe-api", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

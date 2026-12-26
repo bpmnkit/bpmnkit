@@ -7,6 +7,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { clusterApiUrl, getActiveProfile, getAuthHeader } from "@bpmnkit/profiles"
+import { clusterFetch } from "../cluster-fetch.js"
 import { readBody } from "../read-body.js"
 
 // ── Request matcher ───────────────────────────────────────────────────────────
@@ -69,7 +70,7 @@ export async function handleWebhook(
 		// proceed without auth
 	}
 
-	const startRes = await fetch(clusterApiUrl(baseUrl, "/process-instances"), {
+	const startRes = await clusterFetch(clusterApiUrl(baseUrl, "/process-instances"), {
 		method: "POST",
 		headers: { authorization: authHeader, "content-type": "application/json" },
 		body: JSON.stringify({ processDefinitionId: processId, variables }),

@@ -6,7 +6,11 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
+
+/// For the whole artifact, body included.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
 pub struct Config {
     pub sha: String,
@@ -60,7 +64,7 @@ pub async fn ensure_artifact(cfg: &Config) -> Result<PathBuf, String> {
         .url
         .as_deref()
         .ok_or("artifact not cached and ARTIFACT_URL is not set")?;
-    let mut req = reqwest::Client::new().get(url);
+    let mut req = reqwest::Client::new().get(url).timeout(DOWNLOAD_TIMEOUT);
     if let Some(t) = &cfg.token {
         req = req.bearer_auth(t);
     }

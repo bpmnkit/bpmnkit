@@ -160,6 +160,21 @@ describe("dispatchJob", () => {
 		expect(printed).toContain("failed: bad")
 		expectNoSecret(printed)
 	})
+
+	it("does not fail a finished job when the completion times out", async () => {
+		const calls: string[] = []
+		vi.stubGlobal("fetch", async (url: string) => {
+			calls.push(new URL(url).pathname)
+			throw new DOMException("timed out", "TimeoutError")
+		})
+		try {
+			await dispatchJob(base, "", job({}), async () => ({}))
+		} finally {
+			vi.unstubAllGlobals()
+		}
+		expect(calls).toHaveLength(1)
+		expect(calls[0]).toMatch(/completion$/)
+	})
 })
 
 describe("js worker", () => {

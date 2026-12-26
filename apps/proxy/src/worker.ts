@@ -6,6 +6,7 @@
  * on another machine only with BPMNKIT_WORKERS_REMOTE=true.
  */
 import { clusterApiUrl, getAuthHeader } from "@bpmnkit/profiles"
+import { clusterFetch } from "./cluster-fetch.js"
 import { onJobComplete, onJobFail, onJobStart } from "./routes/run-history.js"
 import { getServedCluster } from "./worker-cluster.js"
 import * as cliWorker from "./workers/cli.js"
@@ -120,7 +121,7 @@ async function activateJobs(
 	authHeader: string,
 	type: string,
 ): Promise<WorkerJob[]> {
-	const res = await fetch(clusterApiUrl(baseUrl, "/jobs/activation"), {
+	const res = await clusterFetch(clusterApiUrl(baseUrl, "/jobs/activation"), {
 		method: "POST",
 		headers: { authorization: authHeader, "content-type": "application/json" },
 		body: JSON.stringify({
@@ -148,7 +149,7 @@ async function completeJob(
 	jobKey: string,
 	variables: Record<string, unknown>,
 ): Promise<void> {
-	await fetch(clusterApiUrl(baseUrl, `/jobs/${jobKey}/completion`), {
+	await clusterFetch(clusterApiUrl(baseUrl, `/jobs/${jobKey}/completion`), {
 		method: "POST",
 		headers: { authorization: authHeader, "content-type": "application/json" },
 		body: JSON.stringify({ variables }),
@@ -162,7 +163,7 @@ async function failJob(
 	message: string,
 	retries: number,
 ): Promise<void> {
-	await fetch(clusterApiUrl(baseUrl, `/jobs/${jobKey}/failure`), {
+	await clusterFetch(clusterApiUrl(baseUrl, `/jobs/${jobKey}/failure`), {
 		method: "POST",
 		headers: { authorization: authHeader, "content-type": "application/json" },
 		body: JSON.stringify({ retries, errorMessage: message }),
@@ -184,7 +185,17 @@ export async function dispatchJob(
 	try {
 		const outputs = await handler(job)
 		const durationMs = Date.now() - startMs
-		await completeJob(baseUrl, authHeader, job.jobKey, outputs)
+		try {
+			await completeJob(baseUrl, authHeader, job.jobKey, outputs)
+		} catch (err) {
+			if (!(err instanceof DOMException && err.name === "TimeoutError")) throw err
+			// The work is done and the cluster may still record it: failing the job here could turn a
+			// finished one into an incident. If it did not, the job comes back when its lease ends.
+			const message = "The cluster did not confirm the completion in time"
+			console.error(`[worker] job ${job.jobKey}: ${message}`)
+			onJobFail(job, message, durationMs)
+			return
+		}
 		onJobComplete(job, outputs, durationMs)
 		console.log(`[worker] job ${job.jobKey} completed in ${durationMs}ms`)
 	} catch (err) {
