@@ -157,7 +157,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "apps/cli",
 		name: "@bpmnkit/cli-legacy",
-		version: "1.10.2",
+		version: "1.10.3",
 		description: "Legacy Node CLI for Camunda 8, the fallback behind the native bpmnkit binary for commands not ported yet",
 		tier: "core",
 		npm: "https://www.npmjs.com/package/@bpmnkit/cli-legacy",
@@ -347,7 +347,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "packages/profiles",
 		name: "@bpmnkit/profiles",
-		version: "0.2.1",
+		version: "0.2.2",
 		description: "Shared auth, profile storage, and client factories for the BPMN Kit CLI and proxy server",
 		tier: "tools",
 		npm: "https://www.npmjs.com/package/@bpmnkit/profiles",
@@ -357,7 +357,7 @@ export const PACKAGE_FACTS: readonly PackageFact[] = [
 	{
 		dir: "apps/proxy",
 		name: "@bpmnkit/proxy",
-		version: "0.9.0",
+		version: "0.9.1",
 		description: "Local proxy server for BPMN Kit — AI bridge (SSE/MCP) and Camunda API proxy using stored CLI profiles",
 		tier: "tools",
 		npm: "https://www.npmjs.com/package/@bpmnkit/proxy",
@@ -432,7 +432,7 @@ export const APP_FACTS: readonly AppFact[] = [
 	{
 		dir: "apps/vscode",
 		name: "BPMN Kit for VS Code",
-		version: "0.5.26",
+		version: "0.5.27",
 		description: "View, edit, lint, diff and simulate BPMN, DMN and Forms in VS Code",
 		tier: "tools",
 		github: "https://github.com/bpmnkit/bpmnkit/tree/main/apps/vscode",
@@ -441,7 +441,7 @@ export const APP_FACTS: readonly AppFact[] = [
 	{
 		dir: "apps/drop",
 		name: "Drop",
-		version: "0.4.26",
+		version: "0.4.27",
 		description: "Share a BPMN, DMN or Form file as a link at bpmnkit.com/drop",
 		tier: "tools",
 		github: "https://github.com/bpmnkit/bpmnkit/tree/main/apps/drop",
@@ -459,7 +459,7 @@ export const APP_FACTS: readonly AppFact[] = [
 	{
 		dir: "apps/studio",
 		name: "Studio",
-		version: "0.2.23",
+		version: "0.2.24",
 		description: "Browser workspace for models, a local WASM engine and cluster monitoring",
 		tier: "experimental",
 		github: "https://github.com/bpmnkit/bpmnkit/tree/main/apps/studio",
